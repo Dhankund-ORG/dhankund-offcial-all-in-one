@@ -43,6 +43,7 @@ class StatusCircle extends StatelessWidget {
         margin: const EdgeInsets.only(right: 16),
         width: 70,
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               padding: const EdgeInsets.all(3),
@@ -57,7 +58,7 @@ class StatusCircle extends StatelessWidget {
                 child: Stack(
                   children: [
                     CircleAvatar(
-                      radius: 28,
+                      radius: 26,
                       backgroundColor: const Color(0x1A4A3AFF),
                       backgroundImage: profilePictureUrl != null ? CachedNetworkImageProvider(profilePictureUrl!) : null,
                       child: profilePictureUrl == null ? const Icon(Icons.person, color: Color(0xFF4A3AFF)) : null,
@@ -67,7 +68,7 @@ class StatusCircle extends StatelessWidget {
                         bottom: 0,
                         right: 0,
                         child: Container(
-                          padding: const EdgeInsets.all(4),
+                          padding: const EdgeInsets.all(3),
                           decoration: const BoxDecoration(color: Color(0xFF4A3AFF), shape: BoxShape.circle),
                           child: const Icon(Icons.add, color: Colors.white, size: 12),
                         ),
@@ -76,11 +77,12 @@ class StatusCircle extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Colors.black87),
             ),
           ],

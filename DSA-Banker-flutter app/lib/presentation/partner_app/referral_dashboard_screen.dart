@@ -142,7 +142,7 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
                     physics: const NeverScrollableScrollPhysics(),
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 12,
-                    childAspectRatio: 1.6,
+                    childAspectRatio: 1.35,
                     children: [
                       _buildStatCard('Total Referrals', total, const Color(0xFF4A3AFF)),
                       _buildStatCard('Invited / In Review', invited, Colors.orange),
@@ -229,7 +229,7 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
 
   Widget _buildStatCard(String label, int count, Color color) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -239,9 +239,17 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(count.toString(), style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: color)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(count.toString(), style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: color)),
+          ),
           const SizedBox(height: 4),
-          Text(label, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+          Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.grey[600], fontSize: 12, height: 1.2),
+          ),
         ],
       ),
     );

@@ -483,6 +483,60 @@ async function ensureInsuranceSchema(env) {
   }
 }
 
+let newsFeedSchemaEnsured = false;
+async function ensureNewsFeedSchema(env) {
+  if (newsFeedSchemaEnsured || !env || !env.DB) return;
+  try {
+    const cols = await all(env, 'PRAGMA table_info(news_feed)');
+    const colNames = new Set((cols || []).map(function (c) { return c.name; }));
+    if (colNames.size > 0 && !colNames.has('comments')) {
+      await run(env, 'ALTER TABLE news_feed ADD COLUMN comments TEXT');
+    }
+    newsFeedSchemaEnsured = true;
+  } catch (err) {
+    console.error('ensureNewsFeedSchema warning:', err);
+  }
+}
+
+let bankerSharedFilesSchemaEnsured = false;
+async function ensureBankerSharedFilesSchema(env) {
+  if (bankerSharedFilesSchemaEnsured || !env || !env.DB) return;
+  try {
+    await run(env, `CREATE TABLE IF NOT EXISTS banker_shared_files (
+      id TEXT PRIMARY KEY,
+      banker_id TEXT NOT NULL,
+      banker_name TEXT,
+      banker_email TEXT,
+      banker_mobile TEXT,
+      bank_name TEXT,
+      lead_id TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      customer_mobile TEXT NOT NULL,
+      customer_email TEXT,
+      loan_type TEXT NOT NULL,
+      loan_amount REAL NOT NULL,
+      cibil_score INTEGER,
+      monthly_income REAL,
+      employment_type TEXT,
+      city TEXT,
+      document_url TEXT,
+      matched_policy_id TEXT,
+      policy_notes TEXT,
+      status TEXT NOT NULL DEFAULT 'New',
+      banker_remarks TEXT,
+      shared_by_uid TEXT,
+      shared_by_name TEXT,
+      created_at TEXT,
+      updated_at TEXT
+    )`);
+    await run(env, 'CREATE INDEX IF NOT EXISTS idx_bsf_banker ON banker_shared_files (banker_id)');
+    await run(env, 'CREATE INDEX IF NOT EXISTS idx_bsf_lead ON banker_shared_files (lead_id)');
+    bankerSharedFilesSchemaEnsured = true;
+  } catch (err) {
+    console.error('ensureBankerSharedFilesSchema warning:', err);
+  }
+}
+
 function policyColumns(b) {
   return {
     bank_name: b.bank_name || null,
@@ -1094,14 +1148,176 @@ app.delete('/api/v1/statuses/:id', auth, async function (c) {
   return c.json({ success: true });
 });
 
-app.get('/api/v1/news-feed', auth, async function (c) { const rows = await all(c.env, 'SELECT * FROM news_feed ORDER BY timestamp DESC'); return c.json(parseJsonList(rows, 'likes')); });
+app.get('/api/v1/news-feed', auth, async function (c) {
+  await ensureNewsFeedSchema(c.env);
+  const rows = await all(c.env, 'SELECT * FROM news_feed ORDER BY timestamp DESC');
+  const withLikes = parseJsonList(rows, 'likes');
+  return c.json(parseJsonList(withLikes, 'comments'));
+});
 app.post('/api/v1/news-feed', auth, async function (c) {
+  await ensureNewsFeedSchema(c.env);
   const me = c.get('user'); const b = await readJson(c); const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]); const data = user ? safeJson(user.data, {}) : {}; const id = randomId();
-  await insertRow(c.env, 'news_feed', { id: id, uid: me.sub, name: data.name || me.name || 'User', role: (user && user.role) || 'User', company: data.company || 'Independent', profilePictureUrl: data.profilePictureUrl || null, mobile: data.mobile || (user && user.mobile) || '', content: (b.content || '').toString(), imageUrl: b.imageUrl || null, likes: '[]', timestamp: nowIso() });
+  await insertRow(c.env, 'news_feed', { id: id, uid: me.sub, name: data.name || me.name || (user && user.name) || 'User', role: (user && user.role) || 'User', company: data.company || 'Independent', profilePictureUrl: data.profilePictureUrl || (user && user.profile_picture_url) || null, mobile: data.mobile || (user && user.mobile) || '', content: (b.content || '').toString(), imageUrl: b.imageUrl || null, likes: '[]', comments: '[]', timestamp: nowIso() });
   return c.json({ success: true, id: id });
 });
 app.delete('/api/v1/news-feed/:id', auth, async function (c) { const me = c.get('user'); const id = c.req.param('id'); if (isAdminRole(me.role)) { await run(c.env, 'DELETE FROM news_feed WHERE id = ?', [id]); } else { await run(c.env, 'DELETE FROM news_feed WHERE id = ? AND uid = ?', [id, me.sub]); } return c.json({ success: true }); });
 app.patch('/api/v1/news-feed/:id/like', auth, async function (c) { const me = c.get('user'); const id = c.req.param('id'); const row = await first(c.env, 'SELECT likes FROM news_feed WHERE id = ?', [id]); if (!row) return c.json({ error: 'Not found' }, 404); let likes = safeJson(row.likes, []); const uid = me.sub; const idx = likes.indexOf(uid); if (idx >= 0) likes.splice(idx, 1); else likes.push(uid); await updateRow(c.env, 'news_feed', 'id', id, { likes: JSON.stringify(likes) }); return c.json({ success: true, likes: likes }); });
+app.post('/api/v1/news-feed/:id/comments', auth, async function (c) {
+  await ensureNewsFeedSchema(c.env);
+  const me = c.get('user');
+  const id = c.req.param('id');
+  const b = await readJson(c);
+  if (!b.text || !b.text.toString().trim()) return c.json({ error: 'Comment text is required' }, 400);
+  const row = await first(c.env, 'SELECT comments FROM news_feed WHERE id = ?', [id]);
+  if (!row) return c.json({ error: 'Post not found' }, 404);
+  const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]);
+  const data = user ? safeJson(user.data, {}) : {};
+  let comments = safeJson(row.comments, []);
+  const newComment = {
+    id: randomId(),
+    uid: me.sub,
+    name: data.name || me.name || (user && user.name) || 'User',
+    role: (user && user.role) || 'User',
+    profilePictureUrl: data.profilePictureUrl || (user && user.profile_picture_url) || null,
+    text: b.text.toString().trim(),
+    timestamp: nowIso(),
+  };
+  comments.push(newComment);
+  await updateRow(c.env, 'news_feed', 'id', id, { comments: JSON.stringify(comments) });
+  return c.json({ success: true, comment: newComment, comments: comments });
+});
+
+// ---------- Banker Shared Customer Files ----------
+app.get('/api/v1/banker/shared-files', auth, async function (c) {
+  await ensureBankerSharedFilesSchema(c.env);
+  const me = c.get('user');
+  const rows = await all(c.env, 'SELECT * FROM banker_shared_files WHERE banker_id = ? ORDER BY created_at DESC', [me.sub]);
+  return c.json(rows || []);
+});
+
+app.patch('/api/v1/banker/shared-files/:id/status', auth, async function (c) {
+  await ensureBankerSharedFilesSchema(c.env);
+  const me = c.get('user');
+  const id = c.req.param('id');
+  const b = await readJson(c);
+  const existing = await first(c.env, 'SELECT * FROM banker_shared_files WHERE id = ?', [id]);
+  if (!existing) return c.json({ error: 'Record not found' }, 404);
+  if (existing.banker_id !== me.sub && !isAdminRole(me.role)) {
+    return c.json({ error: 'Forbidden' }, 403);
+  }
+  const updates = { updated_at: nowIso() };
+  if (b.status) updates.status = b.status;
+  if (b.banker_remarks != null) updates.banker_remarks = b.banker_remarks;
+  await updateRow(c.env, 'banker_shared_files', 'id', id, updates);
+  return c.json({ success: true, updated: updates });
+});
+
+app.post('/api/v1/crm/share-file-banker', auth, async function (c) {
+  await ensureBankerSharedFilesSchema(c.env);
+  const me = c.get('user');
+  const b = await readJson(c);
+  if (!b.banker_id || !b.lead_id || !b.customer_name) {
+    return c.json({ error: 'banker_id, lead_id, customer_name are required' }, 400);
+  }
+  const id = randomId();
+  const row = {
+    id: id,
+    banker_id: b.banker_id,
+    banker_name: b.banker_name || null,
+    banker_email: b.banker_email || null,
+    banker_mobile: b.banker_mobile || null,
+    bank_name: b.bank_name || null,
+    lead_id: b.lead_id,
+    customer_name: b.customer_name,
+    customer_mobile: b.customer_mobile || '',
+    customer_email: b.customer_email || null,
+    loan_type: b.loan_type || 'Personal Loan',
+    loan_amount: Number(b.loan_amount) || 0,
+    cibil_score: (b.cibil_score != null) ? Number(b.cibil_score) : null,
+    monthly_income: (b.monthly_income != null) ? Number(b.monthly_income) : null,
+    employment_type: b.employment_type || null,
+    city: b.city || null,
+    document_url: b.document_url || null,
+    matched_policy_id: b.matched_policy_id || null,
+    policy_notes: b.policy_notes || null,
+    status: b.status || 'New',
+    banker_remarks: b.banker_remarks || null,
+    shared_by_uid: me.sub,
+    shared_by_name: me.name || 'Dhankund Admin',
+    created_at: nowIso(),
+    updated_at: nowIso(),
+  };
+  await insertRow(c.env, 'banker_shared_files', row);
+  try {
+    const bankerUser = await first(c.env, 'SELECT fcm_token FROM users WHERE id = ?', [b.banker_id]);
+    if (bankerUser && bankerUser.fcm_token) {
+      await sendFcmNotification(c.env, bankerUser.fcm_token, {
+        title: 'New Customer Lead For You!',
+        body: `Lead ${b.lead_id} (${b.customer_name} - ₹${b.loan_amount || ''}) forwarded to your bank policy.`,
+        data: { type: 'banker_shared_file', file_id: id, lead_id: b.lead_id },
+      });
+    }
+  } catch (err) {
+    console.error('FCM notify banker error:', err);
+  }
+  return c.json({ success: true, id: id });
+});
+
+app.get('/api/v1/crm/banker-shared-files', auth, async function (c) {
+  await ensureBankerSharedFilesSchema(c.env);
+  const rows = await all(c.env, 'SELECT * FROM banker_shared_files ORDER BY created_at DESC');
+  return c.json(rows || []);
+});
+
+app.get('/api/v1/crm/bankers-matching-policy', auth, async function (c) {
+  await ensureBankPolicySchema(c.env);
+  const loanType = (c.req.query('loan_type') || '').trim().toLowerCase();
+  const loanAmount = Number(c.req.query('loan_amount')) || 0;
+  const cibil = Number(c.req.query('cibil_score')) || 0;
+
+  const bankers = await all(c.env, "SELECT id, name, mobile, email, company, bank_name, data FROM users WHERE lower(role) = 'banker'");
+  const policies = await all(c.env, "SELECT * FROM bank_policies WHERE status = 'approved' OR status = 'active'");
+
+  const results = (bankers || []).map(function (b) {
+    const bData = safeJson(b.data, {});
+    const bankerBank = (b.bank_name || bData.bank_name || b.company || bData.company || '').toLowerCase();
+
+    const matchedPolicies = (policies || []).filter(function (p) {
+      const pBank = (p.bank_name || '').toLowerCase();
+      const pType = (p.loan_type || '').toLowerCase();
+      const pMaxAmount = Number(p.max_loan_amount) || 999999999;
+      const pMinCibil = Number(p.min_cibil) || 0;
+
+      const bankMatch = !bankerBank || pBank.includes(bankerBank) || bankerBank.includes(pBank);
+      const typeMatch = !loanType || pType.includes(loanType) || loanType.includes(pType);
+      const amountMatch = !loanAmount || loanAmount <= pMaxAmount;
+      const cibilMatch = !cibil || cibil >= pMinCibil;
+
+      return bankMatch && (typeMatch || !loanType) && amountMatch && cibilMatch;
+    });
+
+    return {
+      banker_id: b.id,
+      banker_name: b.name || bData.name || 'Banker',
+      banker_mobile: b.mobile || bData.mobile || '',
+      banker_email: b.email || '',
+      bank_name: b.bank_name || bData.bank_name || b.company || 'Bank Partner',
+      matching_policies: matchedPolicies.map(function (mp) {
+        return {
+          id: mp.id,
+          bank_name: mp.bank_name,
+          loan_type: mp.loan_type,
+          max_loan_amount: mp.max_loan_amount,
+          min_cibil: mp.min_cibil,
+          roi: mp.roi || mp.interest_rate,
+        };
+      }),
+      is_policy_matched: matchedPolicies.length > 0,
+    };
+  });
+
+  return c.json(results);
+});
 
 app.get('/api/v1/admin-posts', auth, async function (c) { const rows = await all(c.env, 'SELECT * FROM admin_posts ORDER BY timestamp DESC'); return c.json(rows); });
 app.post('/api/v1/admin-posts', auth, async function (c) { const me = c.get('user'); const b = await readJson(c); const id = randomId(); await insertRow(c.env, 'admin_posts', { id: id, uid: me.sub, name: isAdminRole(me.role) ? 'Admin' : (me.name || 'User'), title: b.title || null, content: b.content || null, imageUrl: b.imageUrl || null, timestamp: nowIso() }); return c.json({ success: true, id: id }); });

@@ -55,10 +55,30 @@ class _EmiCalculatorScreenState extends State<EmiCalculatorScreen> {
   CalculatorMode _activeMode = CalculatorMode.calculateEmi;
 
   // Controllers for editable inputs
-  final _amountController = TextEditingController(text: '2500000');
+  final _amountController = TextEditingController(text: '25,00,000/-');
   final _rateController = TextEditingController(text: '8.5');
   final _tenureController = TextEditingController(text: '20');
-  final _emiController = TextEditingController(text: '21696');
+  final _emiController = TextEditingController(text: '21,696/-');
+
+  String _formatIndianCurrency(num amount, {bool withSuffix = true}) {
+    final int val = amount.round();
+    final String s = val.abs().toString();
+    if (s.length <= 3) {
+      return '$s${withSuffix ? '/-' : ''}';
+    }
+    final String lastThree = s.substring(s.length - 3);
+    String otherNumbers = s.substring(0, s.length - 3);
+    final List<String> parts = [];
+    while (otherNumbers.length > 2) {
+      parts.insert(0, otherNumbers.substring(otherNumbers.length - 2));
+      otherNumbers = otherNumbers.substring(0, otherNumbers.length - 2);
+    }
+    if (otherNumbers.isNotEmpty) {
+      parts.insert(0, otherNumbers);
+    }
+    final String formatted = '${parts.join(',')},$lastThree';
+    return '$formatted${withSuffix ? '/-' : ''}';
+  }
 
   // Input values
   double _amount = 2500000;
@@ -665,11 +685,12 @@ class _EmiCalculatorScreenState extends State<EmiCalculatorScreen> {
               max: 100000000, // 10 Crore
               onChanged: (val) {
                 _amount = val;
-                _amountController.text = val.round().toString();
+                _amountController.text = _formatIndianCurrency(val);
                 _recalculate();
               },
               onTextChanged: (text) {
-                final parsed = double.tryParse(text) ?? _amount;
+                final clean = text.replaceAll(RegExp(r'[^0-9.]'), '');
+                final parsed = double.tryParse(clean) ?? _amount;
                 _amount = parsed.clamp(50000, 100000000);
                 _recalculate();
               },
@@ -694,11 +715,12 @@ class _EmiCalculatorScreenState extends State<EmiCalculatorScreen> {
               max: 1000000,
               onChanged: (val) {
                 _targetEmi = val;
-                _emiController.text = val.round().toString();
+                _emiController.text = _formatIndianCurrency(val);
                 _recalculate();
               },
               onTextChanged: (text) {
-                final parsed = double.tryParse(text) ?? _targetEmi;
+                final clean = text.replaceAll(RegExp(r'[^0-9.]'), '');
+                final parsed = double.tryParse(clean) ?? _targetEmi;
                 _targetEmi = parsed.clamp(2000, 1000000);
                 _recalculate();
               },
@@ -766,9 +788,15 @@ class _EmiCalculatorScreenState extends State<EmiCalculatorScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87)),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+              ),
+            ),
+            const SizedBox(width: 8),
             Container(
-              width: 140,
+              width: 130,
               height: 38,
               decoration: BoxDecoration(
                 color: const Color(0xFFF3F5F9),
@@ -779,7 +807,7 @@ class _EmiCalculatorScreenState extends State<EmiCalculatorScreen> {
                 controller: controller,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF4A3AFF)),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF4A3AFF)),
                 decoration: const InputDecoration(border: InputBorder.none, contentPadding: EdgeInsets.only(bottom: 10)),
                 onChanged: onTextChanged,
               ),

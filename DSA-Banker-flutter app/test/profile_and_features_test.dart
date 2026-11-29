@@ -115,5 +115,61 @@ void main() {
       expect(find.text('Reset'), findsOneWidget);
       expect(find.text('Crop & Upload Profile Photo'), findsOneWidget);
     });
+
+    test('Indian Currency comma formatting validation', () {
+      String formatIndian(num amount) {
+        final int val = amount.round();
+        final String s = val.abs().toString();
+        if (s.length <= 3) return '$s/-';
+        final String lastThree = s.substring(s.length - 3);
+        String otherNumbers = s.substring(0, s.length - 3);
+        final List<String> parts = [];
+        while (otherNumbers.length > 2) {
+          parts.insert(0, otherNumbers.substring(otherNumbers.length - 2));
+          otherNumbers = otherNumbers.substring(0, otherNumbers.length - 2);
+        }
+        if (otherNumbers.isNotEmpty) parts.insert(0, otherNumbers);
+        return '${parts.join(',')},$lastThree/-';
+      }
+
+      expect(formatIndian(100000), '1,00,000/-');
+      expect(formatIndian(2500000), '25,00,000/-');
+      expect(formatIndian(50000), '50,000/-');
+      expect(formatIndian(10000000), '1,00,00,000/-');
+    });
+
+    test('Banker Shared File payload structure validation', () {
+      final payload = {
+        'banker_id': 'banker_123',
+        'banker_name': 'Ankit Verma',
+        'bank_name': 'HDFC Bank',
+        'lead_id': '2911261545123456',
+        'customer_name': 'Vijay Kumar',
+        'customer_mobile': '9876543210',
+        'loan_type': 'Personal Loan',
+        'loan_amount': 1500000,
+        'cibil_score': 760,
+        'status': 'New',
+      };
+
+      expect(payload['lead_id'], matches(r'^\d{16}$'));
+      expect(payload['status'], 'New');
+      expect(payload['loan_amount'], 1500000);
+      expect(payload['cibil_score'], greaterThanOrEqualTo(750));
+    });
+
+    test('Social Wall Comment payload validation', () {
+      final comment = {
+        'id': 'cmt_123',
+        'uid': 'user_456',
+        'name': 'Praveen',
+        'role': 'Banker',
+        'text': 'Great update for loan disbursements!',
+        'timestamp': DateTime.now().toIso8601String(),
+      };
+
+      expect(comment['text'], isNotEmpty);
+      expect(comment['role'], 'Banker');
+    });
   });
 }

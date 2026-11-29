@@ -15,6 +15,7 @@ import 'package:my_flutter_app/presentation/auth/welcome_screen.dart';
 import 'package:my_flutter_app/presentation/shared/edit_profile_screen.dart';
 import 'package:my_flutter_app/presentation/shared/manage_banners_screen.dart' as manage_banners;
 import 'package:my_flutter_app/presentation/b2b_network/banker_policy_upload_screen.dart';
+import 'package:my_flutter_app/presentation/b2b_network/banker_new_customers_screen.dart';
 
 class MyProfileScreen extends StatefulWidget {
   final VoidCallback? onProfileUpdated;
@@ -1136,6 +1137,30 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                     ),
                     trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
                     onTap: _openBankerPolicyForm,
+                  ),
+                  const Divider(height: 1, indent: 60),
+                  ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF27AE60).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(Icons.person_pin_circle_outlined, color: Color(0xFF27AE60), size: 20),
+                    ),
+                    title: const Text(
+                      'NEW CUSTOMER FOR YOU',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Customer loan files matching your bank policy forwarded from Dhankund',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (context) => const BankerNewCustomersScreen()),
+                    ),
                   ),
                 ],
                 if (ApiClient.currentUserRole?.toLowerCase() == 'admin' || _profile['role']?.toString().toLowerCase() == 'admin') ...[
