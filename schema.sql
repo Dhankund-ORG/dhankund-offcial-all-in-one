@@ -79,6 +79,10 @@ CREATE TABLE IF NOT EXISTS registrations (
 
 CREATE TABLE IF NOT EXISTS loan_applications (
   id TEXT PRIMARY KEY,
+  lead_id TEXT,
+  referral_id TEXT,
+  referrer_id TEXT,
+  referrer_name TEXT,
   loan_type TEXT,
   full_name TEXT,
   pan_number TEXT,
@@ -302,7 +306,10 @@ CREATE INDEX IF NOT EXISTS idx_registrations_status_lower ON registrations (lowe
 CREATE INDEX IF NOT EXISTS idx_fcm_tokens_user ON fcm_tokens (user_id);
 CREATE INDEX IF NOT EXISTS idx_loans_submitted_at ON loan_applications (submitted_at);
 CREATE INDEX IF NOT EXISTS idx_loans_email ON loan_applications (email);
+CREATE INDEX IF NOT EXISTS idx_loans_lead_id ON loan_applications (lead_id);
+CREATE INDEX IF NOT EXISTS idx_loans_referrer ON loan_applications (referrer_id);
 CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals (referrer_id);
+CREATE INDEX IF NOT EXISTS idx_referrals_lead_id ON referrals (lead_id);
 
 CREATE TABLE IF NOT EXISTS banners (
   id TEXT PRIMARY KEY,

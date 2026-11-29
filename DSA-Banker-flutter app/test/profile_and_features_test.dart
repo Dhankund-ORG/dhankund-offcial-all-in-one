@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_flutter_app/presentation/shared/my_profile_screen.dart';
+import 'package:my_flutter_app/services/api_service.dart';
 
 void main() {
   group('Profile, Role Identification & Banners Validation', () {
@@ -67,6 +72,48 @@ void main() {
 
       expect(leadId, '0211261430000001');
       expect(leadId.length, 16);
+    });
+
+    test('ApiClient.isTokenExpiredOrExpiring detects expired and valid JWTs', () {
+      String makeJwt(int expSeconds) {
+        final header = base64Url.encode(utf8.encode('{"alg":"HS256","typ":"JWT"}')).replaceAll('=', '');
+        final payload = base64Url.encode(utf8.encode('{"sub":"u1","exp":$expSeconds}')).replaceAll('=', '');
+        return '$header.$payload.sig';
+      }
+      final nowSec = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+      expect(ApiClient.isTokenExpiredOrExpiring(makeJwt(nowSec - 60)), isTrue);
+      expect(ApiClient.isTokenExpiredOrExpiring(makeJwt(nowSec + 60)), isTrue); // within 5m buffer
+      expect(ApiClient.isTokenExpiredOrExpiring(makeJwt(nowSec + 3600)), isFalse);
+      expect(ApiClient.isTokenExpiredOrExpiring(null), isTrue);
+    });
+
+    testWidgets('ImageCropScreen renders preview and edit controls without ParentDataWidget error', (WidgetTester tester) async {
+      // Minimal valid 1x1 PNG
+      final pngBytes = Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+        0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+        0x42, 0x60, 0x82,
+      ]);
+
+      await tester.pumpWidget(MaterialApp(home: ImageCropScreen(initialBytes: pngBytes)));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Crop & Edit Photo'), findsOneWidget);
+      expect(find.text('Rotate -90°'), findsOneWidget);
+      expect(find.text('Rotate +90°'), findsOneWidget);
+      expect(find.text('Flip'), findsOneWidget);
+      expect(find.text('Reset'), findsOneWidget);
+      expect(find.text('Crop & Upload Profile Photo'), findsOneWidget);
     });
   });
 }

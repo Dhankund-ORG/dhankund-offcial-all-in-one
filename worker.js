@@ -281,7 +281,7 @@ function loanColumns(b) {
 }
 
 function loanColumnsRaw(b) {
-  return { loan_type: b.loan_type || null, full_name: b.full_name || null, pan_number: b.pan_number || null, aadhaar_number: b.aadhaar_number || null, mobile_number: b.mobile_number || null, email: b.email || null, loan_amount: b.loan_amount || null, salary: b.salary || null, turnover: b.turnover || null, father_name: b.father_name || null, mother_name: b.mother_name || null, marital_status: b.marital_status || null, spouse_name: b.spouse_name || null, occupation: b.occupation || null, personal_email: b.personal_email || null, official_email: b.official_email || null, current_address: b.current_address || null, office_address: b.office_address || null, ref1_name: b.ref1_name || null, ref1_mobile: b.ref1_mobile || null, ref1_address: b.ref1_address || null, ref2_name: b.ref2_name || null, ref2_mobile: b.ref2_mobile || null, ref2_address: b.ref2_address || null, applicant_documents: b.applicant_documents ? JSON.stringify(b.applicant_documents) : null, co_applicants: b.co_applicants ? JSON.stringify(b.co_applicants) : null, status: b.status || 'Pending', login_company_name: b.login_company_name || null, bank_executive_name: b.bank_executive_name || null, gender: b.gender || null, applicant_cibil: (b.applicant_cibil != null) ? b.applicant_cibil : null };
+  return { lead_id: b.lead_id || null, referral_id: b.referral_id || null, referrer_id: b.referrer_id || null, referrer_name: b.referrer_name || null, loan_type: b.loan_type || null, full_name: b.full_name || null, pan_number: b.pan_number || null, aadhaar_number: b.aadhaar_number || null, mobile_number: b.mobile_number || null, email: b.email || null, loan_amount: b.loan_amount || null, salary: b.salary || null, turnover: b.turnover || null, father_name: b.father_name || null, mother_name: b.mother_name || null, marital_status: b.marital_status || null, spouse_name: b.spouse_name || null, occupation: b.occupation || null, personal_email: b.personal_email || null, official_email: b.official_email || null, current_address: b.current_address || null, office_address: b.office_address || null, ref1_name: b.ref1_name || null, ref1_mobile: b.ref1_mobile || null, ref1_address: b.ref1_address || null, ref2_name: b.ref2_name || null, ref2_mobile: b.ref2_mobile || null, ref2_address: b.ref2_address || null, applicant_documents: b.applicant_documents ? JSON.stringify(b.applicant_documents) : null, co_applicants: b.co_applicants ? JSON.stringify(b.co_applicants) : null, status: b.status || 'Pending', login_company_name: b.login_company_name || null, bank_executive_name: b.bank_executive_name || null, gender: b.gender || null, applicant_cibil: (b.applicant_cibil != null) ? b.applicant_cibil : null };
 }
 
 let bankPolicySchemaEnsured = false;
@@ -333,6 +333,87 @@ function formatLeadId(date = new Date(), sequence = 1) {
   const p = getIstDateParts(date);
   const seqStr = String(sequence).slice(-6).padStart(6, '0');
   return `${p.dateStr}${p.timeStr}${seqStr}`;
+}
+
+async function generateUniqueLeadId(env, date = new Date()) {
+  const countRow = await first(env, 'SELECT (SELECT COUNT(*) FROM referrals) + (SELECT COUNT(*) FROM loan_applications) AS cnt');
+  let seq = ((countRow && countRow.cnt != null) ? Number(countRow.cnt) : 0) + 1;
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const candidate = formatLeadId(date, seq + attempt);
+    const taken = await first(
+      env,
+      'SELECT 1 AS found FROM referrals WHERE lead_id = ? UNION ALL SELECT 1 AS found FROM loan_applications WHERE lead_id = ? LIMIT 1',
+      [candidate, candidate]
+    );
+    if (!taken) return candidate;
+  }
+  return formatLeadId(date, seq + Math.floor(Math.random() * 9000 + 100));
+}
+
+function resolveReferrerName(referrerId, usersById, fallbackName) {
+  const rid = (referrerId || '').toString().trim();
+  if (!rid) return (fallbackName || '').toString().trim() || 'Direct Application';
+  const low = rid.toLowerCase();
+  if (low === 'website') return 'Website Lead (Contact Us)';
+  if (low === 'whatsapp') return 'WhatsApp Lead';
+  if (low === 'admin') return 'Admin Referral';
+  const u = usersById && usersById.get(rid);
+  if (u) {
+    const name = (u.name || '').toString().trim();
+    const role = (u.role || '').toString().trim();
+    if (name && role) return `${name} (${role})`;
+    if (name) return name;
+    if (u.email) return u.email;
+  }
+  return (fallbackName || '').toString().trim() || rid;
+}
+
+let loanSchemaEnsured = false;
+async function ensureLoanSchema(env) {
+  if (loanSchemaEnsured || !env || !env.DB) return;
+  try {
+    const cols = await all(env, 'PRAGMA table_info(loan_applications)');
+    const colNames = new Set((cols || []).map(function (c) { return c.name; }));
+    if (colNames.size > 0) {
+      if (!colNames.has('lead_id')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN lead_id TEXT');
+      if (!colNames.has('referral_id')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN referral_id TEXT');
+      if (!colNames.has('referrer_id')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN referrer_id TEXT');
+      if (!colNames.has('referrer_name')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN referrer_name TEXT');
+      await run(env, 'CREATE INDEX IF NOT EXISTS idx_loans_lead_id ON loan_applications (lead_id)');
+      await run(env, 'CREATE INDEX IF NOT EXISTS idx_loans_referrer ON loan_applications (referrer_id)');
+    }
+    loanSchemaEnsured = true;
+  } catch (err) {
+    console.error('ensureLoanSchema warning:', err);
+  }
+}
+
+async function enrichLoans(env, rows) {
+  if (!rows || !rows.length) return [];
+  const [usersRows, refRows] = await Promise.all([
+    all(env, 'SELECT id, name, role, email FROM users'),
+    all(env, 'SELECT id, lead_id, referrer_id FROM referrals'),
+  ]);
+  const usersById = new Map();
+  for (const u of usersRows) usersById.set(u.id, u);
+  const refById = new Map();
+  for (const r of refRows) refById.set(r.id, r);
+
+  return rows.map(function (row, idx) {
+    const o = rowToLoan(row);
+    const linkedRef = o.referral_id ? refById.get(o.referral_id) : null;
+    if (!o.lead_id) {
+      o.lead_id = (linkedRef && linkedRef.lead_id)
+        ? linkedRef.lead_id
+        : formatLeadId(row.submitted_at ? new Date(row.submitted_at) : new Date(), rows.length - idx);
+    }
+    const effectiveReferrerId = o.referrer_id || (linkedRef && linkedRef.referrer_id) || null;
+    o.referrer_id = effectiveReferrerId;
+    if (!o.referrer_name || o.referrer_name === effectiveReferrerId) {
+      o.referrer_name = resolveReferrerName(effectiveReferrerId, usersById, o.referrer_name);
+    }
+    return o;
+  });
 }
 
 let referralSchemaEnsured = false;
@@ -494,8 +575,9 @@ app.post('/api/v1/auth/signup', async function (c) {
   if (existing) return c.json({ error: 'An account with this email already exists' }, 409);
   const now = nowIso(); const uid = randomId(); const hash = await hashPassword(password);
   await insertRow(c.env, 'users', { id: uid, email: email, password_hash: hash, role: role, name: name, mobile: mobile, kyc_completed: 0, bank_details_completed: 0, data: JSON.stringify({ uid: uid, role: role, name: name, mobile: mobile, profileCompleted: false, passwordSetByUser: true, createdAt: now }), created_at: now, updated_at: now });
-  const token = await signSession({ sub: uid, email: email, role: role, name: name, exp: Math.floor(Date.now() / 1000) + (8 * 60 * 60) }, c.env.SESSION_SECRET || '');
-  return c.json({ token: token, user: { id: uid, email: email, role: role, name: name, mobile: mobile } });
+  const token = await signSession({ sub: uid, email: email, role: role, name: name, exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
+  const refreshToken = await signSession({ sub: uid, purpose: 'refresh', exp: Math.floor(Date.now() / 1000) + (90 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
+  return c.json({ token: token, refreshToken: refreshToken, user: { id: uid, email: email, role: role, name: name, mobile: mobile } });
 });
 
 app.post('/api/v1/auth/login', async function (c) {
@@ -564,12 +646,27 @@ app.post('/api/v1/auth/login', async function (c) {
     }
   }
   if (!ok) { await recordAuthFailure(c, email, 'login'); return c.json({ error: 'Invalid email or password' }, 401); }
-  const token = await signSession({ sub: user.id, email: user.email, role: user.role, name: user.name, exp: Math.floor(Date.now() / 1000) + (8 * 60 * 60) }, c.env.SESSION_SECRET || '');
-  return c.json({ token: token, user: { id: user.id, email: user.email, role: user.role, name: user.name } });
+  const token = await signSession({ sub: user.id, email: user.email, role: user.role, name: user.name, exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
+  const refreshToken = await signSession({ sub: user.id, purpose: 'refresh', exp: Math.floor(Date.now() / 1000) + (90 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
+  return c.json({ token: token, refreshToken: refreshToken, user: { id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile || '' } });
 });
 
 app.get('/api/v1/auth/me', auth, async function (c) { const me = c.get('user'); const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]); if (!user) return c.json({ error: 'Not found' }, 404); return c.json({ id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile }); });
 app.post('/api/v1/auth/logout', auth, function (c) { return c.json({ success: true }); });
+app.post('/api/v1/auth/refresh', async function (c) {
+  const b = await readJson(c);
+  const rawRefresh = (b.refreshToken || b.refresh_token || '').toString().trim();
+  if (!rawRefresh) return c.json({ error: 'Refresh token is required' }, 400);
+  const payload = await verifySession(rawRefresh, c.env.SESSION_SECRET || '');
+  if (!payload || payload.purpose !== 'refresh' || !payload.sub) {
+    return c.json({ error: 'Invalid or expired refresh token' }, 401);
+  }
+  const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [payload.sub]);
+  if (!user) return c.json({ error: 'User not found' }, 401);
+  const token = await signSession({ sub: user.id, email: user.email, role: user.role, name: user.name, exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
+  const refreshToken = await signSession({ sub: user.id, purpose: 'refresh', exp: Math.floor(Date.now() / 1000) + (90 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
+  return c.json({ token: token, refreshToken: refreshToken, user: { id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile || '' } });
+});
 
 function extractCount(row) {
   if (!row) return 0;
@@ -879,7 +976,13 @@ app.post('/api/v1/me/bank', auth, async function (c) {
   return c.json({ success: true });
 });
 
-app.get('/api/v1/me/loans', auth, async function (c) { const me = c.get('user'); const rows = await all(c.env, 'SELECT * FROM loan_applications WHERE lower(email) = lower(?) ORDER BY submitted_at DESC', [(me.email || '').toString().toLowerCase()]); return c.json(rows.map(rowToLoan)); });
+app.get('/api/v1/me/loans', auth, async function (c) {
+  await ensureLoanSchema(c.env);
+  await ensureReferralSchema(c.env);
+  const me = c.get('user');
+  const rows = await all(c.env, 'SELECT * FROM loan_applications WHERE lower(email) = lower(?) OR referrer_id = ? ORDER BY submitted_at DESC', [(me.email || '').toString().toLowerCase(), me.sub]);
+  return c.json(await enrichLoans(c.env, rows));
+});
 app.get('/api/v1/me/referrals', auth, async function (c) {
   await ensureReferralSchema(c.env);
   const me = c.get('user');
@@ -917,20 +1020,42 @@ app.post('/api/v1/registrations', auth, async function (c) {
   return c.json({ success: true, id: id });
 });
 
-app.post('/api/v1/loans', auth, async function (c) { const me = c.get('user'); const b = await readJson(c); const id = randomId(); const cols = loanColumns(b); if (!cols.email) cols.email = me.email; await insertRow(c.env, 'loan_applications', Object.assign({ id: id, submitted_at: nowIso() }, cols)); if (c.executionCtx && c.executionCtx.waitUntil) c.executionCtx.waitUntil(notifyAdmins(c.env, 'New Loan Application', `${me.name || 'A user'} has submitted a new ${b.loan_type || 'loan'} application.`)); return c.json({ success: true, id: id }); });
-app.post('/api/v1/referrals', auth, async function (c) {
+app.post('/api/v1/loans', auth, async function (c) {
+  await ensureLoanSchema(c.env);
   await ensureReferralSchema(c.env);
   const me = c.get('user');
   const b = await readJson(c);
   const id = randomId();
-  const countRow = await first(c.env, 'SELECT COUNT(*) as cnt FROM referrals');
-  const nextSeq = ((countRow && countRow.cnt != null) ? countRow.cnt : 0) + 1;
-  const leadId = b.lead_id || formatLeadId(new Date(), nextSeq);
+  const cols = loanColumns(b);
+  if (!cols.email) cols.email = me.email;
+  if (!cols.lead_id) {
+    cols.lead_id = await generateUniqueLeadId(c.env);
+  }
+  const effectiveReferrerId = (isAdminRole(me.role) && cols.referrer_id) ? cols.referrer_id : me.sub;
+  cols.referrer_id = effectiveReferrerId;
+  if (!cols.referrer_name) {
+    const usersRows = await all(c.env, 'SELECT id, name, role, email FROM users WHERE id = ?', [effectiveReferrerId]);
+    const usersById = new Map();
+    for (const u of usersRows) usersById.set(u.id, u);
+    cols.referrer_name = resolveReferrerName(effectiveReferrerId, usersById, me.name || me.email);
+  }
+  await insertRow(c.env, 'loan_applications', Object.assign({ id: id, submitted_at: nowIso(), updated_at: nowIso() }, cols));
+  if (c.executionCtx && c.executionCtx.waitUntil) c.executionCtx.waitUntil(notifyAdmins(c.env, 'New Loan Application', `${me.name || 'A user'} has submitted a new ${b.loan_type || 'loan'} application. Lead ID: ${cols.lead_id}`));
+  return c.json({ success: true, id: id, lead_id: cols.lead_id });
+});
+app.post('/api/v1/referrals', auth, async function (c) {
+  await ensureReferralSchema(c.env);
+  await ensureLoanSchema(c.env);
+  const me = c.get('user');
+  const b = await readJson(c);
+  const id = randomId();
+  const leadId = (b.lead_id && String(b.lead_id).trim()) ? String(b.lead_id).trim() : await generateUniqueLeadId(c.env);
+  const referrerId = (isAdminRole(me.role) && b.referrer_id && String(b.referrer_id).trim()) ? String(b.referrer_id).trim() : me.sub;
 
   await insertRow(c.env, 'referrals', {
     id: id,
     lead_id: leadId,
-    referrer_id: me.sub,
+    referrer_id: referrerId,
     friend_name: b.friend_name || null,
     friend_mobile: b.friend_mobile || null,
     friend_email: b.friend_email || null,
@@ -1394,17 +1519,43 @@ app.get('/api/v1/kyc-bank-users', requireAdmin, async function (c) { const rows 
 app.patch('/api/v1/users/:uid/kyc', requireAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await updateRow(c.env, 'users', 'id', uid, { kyc_completed: body.completed ? 1 : 0 }); return c.json({ success: true }); });
 app.patch('/api/v1/users/:uid/bank', requireAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await updateRow(c.env, 'users', 'id', uid, { bank_details_completed: body.completed ? 1 : 0 }); return c.json({ success: true }); });
 app.delete('/api/v1/users/:uid', requireAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await run(c.env, 'DELETE FROM users WHERE id = ?', [uid]); if (body.docId) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [String(body.docId)]); } return c.json({ success: true }); });
-app.get('/api/v1/loans', requireAdmin, async function (c) { const rows = await all(c.env, 'SELECT * FROM loan_applications ORDER BY submitted_at DESC'); return c.json(rows.map(rowToLoan)); });
-app.put('/api/v1/loans/:id', requireAdmin, async function (c) { const id = c.req.param('id'); const b = await readJson(c); await updateRow(c.env, 'loan_applications', 'id', id, loanColumns(b)); return c.json({ success: true }); });
+app.get('/api/v1/loans', requireAdmin, async function (c) {
+  await ensureLoanSchema(c.env);
+  await ensureReferralSchema(c.env);
+  const rows = await all(c.env, 'SELECT * FROM loan_applications ORDER BY submitted_at DESC');
+  return c.json(await enrichLoans(c.env, rows));
+});
+app.put('/api/v1/loans/:id', requireAdmin, async function (c) {
+  await ensureLoanSchema(c.env);
+  const id = c.req.param('id');
+  const b = await readJson(c);
+  const existing = await first(c.env, 'SELECT lead_id, referral_id, referrer_id, referrer_name FROM loan_applications WHERE id = ?', [id]);
+  const cols = loanColumns(b);
+  if (existing) {
+    if (!cols.lead_id && existing.lead_id) cols.lead_id = existing.lead_id;
+    if (!cols.referral_id && existing.referral_id) cols.referral_id = existing.referral_id;
+    if (!cols.referrer_id && existing.referrer_id) cols.referrer_id = existing.referrer_id;
+    if (!cols.referrer_name && existing.referrer_name) cols.referrer_name = existing.referrer_name;
+  }
+  cols.updated_at = nowIso();
+  await updateRow(c.env, 'loan_applications', 'id', id, cols);
+  return c.json({ success: true });
+});
 app.patch('/api/v1/loans/:id/status', requireAdmin, async function (c) { const id = c.req.param('id'); const b = await readJson(c); await updateRow(c.env, 'loan_applications', 'id', id, { status: (b.status || 'Pending').toString(), updated_at: nowIso() }); return c.json({ success: true }); });
 app.get('/api/v1/referrals', requireAdmin, async function (c) {
   await ensureReferralSchema(c.env);
-  const rows = await all(c.env, 'SELECT * FROM referrals ORDER BY created_at DESC');
+  const [rows, usersRows] = await Promise.all([
+    all(c.env, 'SELECT * FROM referrals ORDER BY created_at DESC'),
+    all(c.env, 'SELECT id, name, role, email FROM users'),
+  ]);
+  const usersById = new Map();
+  for (const u of usersRows) usersById.set(u.id, u);
   const mapped = rows.map(function (r, idx) {
     const o = Object.assign({}, r);
     if (!o.lead_id) {
       o.lead_id = formatLeadId(r.created_at ? new Date(r.created_at) : new Date(), rows.length - idx);
     }
+    o.referrer_name = resolveReferrerName(o.referrer_id, usersById, null);
     return o;
   });
   return c.json(boolify(mapped, ['consent_given']));
@@ -1656,6 +1807,8 @@ app.post('/api/v1/banker/policy', auth, async function (c) {
 
 // ---------- Convert Lead to Loan Pipeline ----------
 app.post('/api/v1/referrals/:id/convert-to-loan', requireAdmin, async function (c) {
+  await ensureLoanSchema(c.env);
+  await ensureReferralSchema(c.env);
   const id = c.req.param('id');
   const ref = await first(c.env, 'SELECT * FROM referrals WHERE id = ?', [id]);
   if (!ref) return c.json({ error: 'Referral lead not found' }, 404);
@@ -1663,9 +1816,23 @@ app.post('/api/v1/referrals/:id/convert-to-loan', requireAdmin, async function (
   const b = await readJson(c);
   const loanId = randomId();
   const now = nowIso();
+  const leadId = (ref.lead_id && String(ref.lead_id).trim())
+    ? String(ref.lead_id).trim()
+    : await generateUniqueLeadId(c.env, ref.created_at ? new Date(ref.created_at) : new Date());
+
+  const usersRows = ref.referrer_id
+    ? await all(c.env, 'SELECT id, name, role, email FROM users WHERE id = ?', [ref.referrer_id])
+    : [];
+  const usersById = new Map();
+  for (const u of usersRows) usersById.set(u.id, u);
+  const referrerName = resolveReferrerName(ref.referrer_id, usersById, null);
 
   const initialDocs = b.applicant_documents || (ref.document_url ? { referral_document: ref.document_url } : null);
   const loanPayload = Object.assign({}, b, {
+    lead_id: leadId,
+    referral_id: ref.id,
+    referrer_id: ref.referrer_id || null,
+    referrer_name: referrerName,
     loan_type: b.loan_type || (ref.loan_type && ref.loan_type !== 'Website Lead' ? ref.loan_type : 'Personal Loan'),
     full_name: b.full_name || ref.friend_name || '',
     mobile_number: b.mobile_number || ref.friend_mobile || '',
@@ -1679,16 +1846,17 @@ app.post('/api/v1/referrals/:id/convert-to-loan', requireAdmin, async function (
   const rowToInsert = Object.assign({ id: loanId, submitted_at: now, updated_at: now }, loanColumns(loanPayload));
   await insertRow(c.env, 'loan_applications', rowToInsert);
 
-  await updateRow(c.env, 'referrals', 'id', id, {
-    status: 'Converted to Pipeline'
-  });
+  const refUpdate = { status: 'Converted to Pipeline' };
+  if (!ref.lead_id) refUpdate.lead_id = leadId;
+  await updateRow(c.env, 'referrals', 'id', id, refUpdate);
 
-  return c.json({ success: true, loan_id: loanId, loan: rowToLoan(rowToInsert) });
+  return c.json({ success: true, loan_id: loanId, lead_id: leadId, loan: rowToLoan(rowToInsert) });
 });
 
 // ---------- Public Website Contact Lead Entry ----------
 app.post('/api/v1/contact-lead', async function (c) {
   await ensureReferralSchema(c.env);
+  await ensureLoanSchema(c.env);
   const b = await readJson(c);
   const firstName = (b.firstName || b.first_name || '').toString().trim();
   const lastName = (b.lastName || b.last_name || '').toString().trim();
@@ -1702,10 +1870,7 @@ app.post('/api/v1/contact-lead', async function (c) {
   }
 
   const id = randomId();
-  const now = new Date();
-  const countRow = await first(c.env, 'SELECT COUNT(*) as count FROM referrals');
-  const seq = (countRow && countRow.count ? countRow.count : 0) + 1;
-  const leadId = formatLeadId(now, seq);
+  const leadId = await generateUniqueLeadId(c.env, new Date());
 
   await insertRow(c.env, 'referrals', {
     id: id,

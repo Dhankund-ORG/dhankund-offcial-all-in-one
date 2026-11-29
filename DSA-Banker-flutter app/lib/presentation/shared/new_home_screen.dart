@@ -105,7 +105,7 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
             Expanded(child: TabBarView(children: [_buildSocialWallFeedTab(), _buildDirectoryTab()])),
           ])),
           const MyEarningsScreen(),
-          const MyProfileScreen(),
+          MyProfileScreen(onProfileUpdated: _detectUserRole),
         ],
       ),
       floatingActionButton: _selectedIndex == 0 ? null : (_isAdmin && _selectedIndex == 2

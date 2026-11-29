@@ -1,5 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const workerSrc = readFileSync(join(root, 'worker.js'), 'utf8');
+const schemaSql = readFileSync(join(root, 'schema.sql'), 'utf8');
 
 function getIstDateParts(date = new Date()) {
   const istOffsetMs = 330 * 60 * 1000;
@@ -123,4 +130,27 @@ test('buildLoanFromReferral converts referral or website lead into Loan Pipeline
   assert.equal(loan.amount, 5000000);
   assert.equal(loan.status, 'Login');
   assert.equal(loan.referral_id, '0411262230000001');
+});
+
+test('schema.sql and worker.js unify lead_id and referrer tracking across referrals and loan_applications', () => {
+  for (const col of ['lead_id TEXT', 'referral_id TEXT', 'referrer_id TEXT', 'referrer_name TEXT']) {
+    assert.ok(schemaSql.includes(col), `schema.sql must define ${col}`);
+  }
+  assert.ok(workerSrc.includes('async function ensureLoanSchema(env)'));
+  assert.ok(workerSrc.includes('async function generateUniqueLeadId(env'));
+  assert.ok(workerSrc.includes('async function enrichLoans(env, rows)'));
+
+  const convertStart = workerSrc.indexOf("app.post('/api/v1/referrals/:id/convert-to-loan'");
+  const convertEnd = workerSrc.indexOf("app.post('/api/v1/contact-lead'", convertStart);
+  const convertBlock = workerSrc.slice(convertStart, convertEnd);
+  assert.ok(convertBlock.includes('lead_id: leadId'), 'convert-to-loan must preserve referral lead_id');
+  assert.ok(convertBlock.includes('referral_id: ref.id'), 'convert-to-loan must link referral_id');
+  assert.ok(convertBlock.includes('referrer_id: ref.referrer_id'), 'convert-to-loan must preserve referrer_id');
+  assert.ok(convertBlock.includes('referrer_name: referrerName'), 'convert-to-loan must attach referrer_name');
+});
+
+test('worker.js issues refreshToken and provides /api/v1/auth/refresh', () => {
+  assert.ok(workerSrc.includes("app.post('/api/v1/auth/refresh'"), 'refresh route must exist');
+  assert.ok(workerSrc.includes("purpose: 'refresh'"), 'refresh token must carry refresh purpose');
+  assert.ok(workerSrc.includes('refreshToken: refreshToken'), 'login/signup/refresh must return refreshToken');
 });

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
 import 'package:file_picker/file_picker.dart';
@@ -50,6 +51,23 @@ class _LoansPageState extends State<LoansPage> {
     }
   }
 
+  String _resolveLeadId(Map<String, dynamic> app) {
+    final lid = (app['lead_id'] ?? app['leadId'] ?? '').toString().trim();
+    if (lid.isNotEmpty && lid != 'null') return lid;
+    return (app['id'] ?? '').toString();
+  }
+
+  String _resolveReferrerName(Map<String, dynamic> app) {
+    final name = (app['referrer_name'] ?? app['referrerName'] ?? '').toString().trim();
+    if (name.isNotEmpty && name != 'null') return name;
+    final rid = (app['referrer_id'] ?? '').toString().trim().toLowerCase();
+    if (rid == 'website') return 'Website Lead (Contact Us)';
+    if (rid == 'whatsapp') return 'WhatsApp Lead';
+    if (rid == 'admin') return 'Admin Referral';
+    if (rid.isNotEmpty) return rid;
+    return 'Direct Application';
+  }
+
   double _parseAmount(dynamic amountStr) {
     if (amountStr == null) return 0.0;
     final clean = amountStr.toString().replaceAll(RegExp(r'[^0-9.]'), '');
@@ -75,10 +93,14 @@ class _LoansPageState extends State<LoansPage> {
         final phone = (app['mobile_number'] ?? '').toString().toLowerCase();
         final email = (app['email'] ?? '').toString().toLowerCase();
         final id = (app['id'] ?? '').toString().toLowerCase();
+        final leadId = _resolveLeadId(app).toLowerCase();
+        final referrerName = _resolveReferrerName(app).toLowerCase();
         if (!name.contains(query) &&
             !phone.contains(query) &&
             !email.contains(query) &&
-            !id.contains(query)) {
+            !id.contains(query) &&
+            !leadId.contains(query) &&
+            !referrerName.contains(query)) {
           return false;
         }
       }
@@ -687,9 +709,19 @@ class _LoansPageState extends State<LoansPage> {
               title: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    isEditMode ? 'Edit Lead Details' : 'Add New Lead',
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isEditMode ? 'Edit Lead Details' : 'Add New Lead',
+                        style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
+                      if (isEditMode && _resolveLeadId(existingLead).isNotEmpty)
+                        Text(
+                          'LEAD ID: ${_resolveLeadId(existingLead)} • Referrer: ${_resolveReferrerName(existingLead)}',
+                          style: const TextStyle(fontSize: 11, color: AppTheme.royalGold, fontWeight: FontWeight.w600),
+                        ),
+                    ],
                   ),
                   IconButton(
                     icon: const Icon(Icons.close, color: AppTheme.textSecondary),
@@ -1852,7 +1884,7 @@ class _LoansPageState extends State<LoansPage> {
                         child: TextField(
                           controller: _searchController,
                           decoration: InputDecoration(
-                            hintText: 'Search by name, email, phone...',
+                            hintText: 'Search by Lead ID, name, referrer, phone...',
                             prefixIcon: const Icon(Icons.search, size: 20, color: AppTheme.textSecondary),
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -2040,6 +2072,8 @@ class _LoansPageState extends State<LoansPage> {
                           final statusColor = _getStatusColor(status);
                           final isPersonal = app['loan_type']?.toString().toLowerCase().contains('personal') ?? false;
                           final isBusiness = app['loan_type']?.toString().toLowerCase().contains('business') ?? false;
+                          final leadId = _resolveLeadId(app);
+                          final referrerName = _resolveReferrerName(app);
 
                           return Card(
                             color: AppTheme.obsidianMedium,
@@ -2056,48 +2090,80 @@ class _LoansPageState extends State<LoansPage> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                            decoration: BoxDecoration(
-                                              color: AppTheme.royalGold.withOpacity(0.1),
-                                              borderRadius: BorderRadius.circular(6),
-                                              border: Border.all(color: AppTheme.royalGold.withOpacity(0.3)),
-                                            ),
-                                            child: Text(
-                                              app['loan_type']?.toString().toUpperCase() ?? 'LOAN',
-                                              style: const TextStyle(
-                                                color: AppTheme.royalGold,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 11,
-                                                letterSpacing: 0.5,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Text(
-                                            '#${app['id']?.toString().substring(0, 8) ?? 'MOCK'}',
-                                            style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
-                                          ),
-                                          if (app['applicant_cibil'] != null) ...[
-                                            const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Wrap(
+                                          spacing: 10,
+                                          runSpacing: 8,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
                                             Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                               decoration: BoxDecoration(
-                                                color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen.withOpacity(0.1) : Colors.orange.withOpacity(0.1),
-                                                borderRadius: BorderRadius.circular(4),
-                                                border: Border.all(color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen : Colors.orange),
+                                                color: AppTheme.royalGold.withOpacity(0.1),
+                                                borderRadius: BorderRadius.circular(6),
+                                                border: Border.all(color: AppTheme.royalGold.withOpacity(0.3)),
                                               ),
-                                              child: Text('APP CIBIL: ${app['applicant_cibil']}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen : Colors.orange)),
+                                              child: Text(
+                                                app['loan_type']?.toString().toUpperCase() ?? 'LOAN',
+                                                style: const TextStyle(
+                                                  color: AppTheme.royalGold,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 11,
+                                                  letterSpacing: 0.5,
+                                                ),
+                                              ),
                                             ),
-                                          ],
-                                          if (app['co_applicants'] != null && (app['co_applicants'] as List).isNotEmpty) ...[
-                                            ...(app['co_applicants'] as List).asMap().entries.where((e) => e.value['cibil'] != null).map((e) {
-                                              int cibil = e.value['cibil'] as int;
-                                              return Padding(
-                                                padding: const EdgeInsets.only(left: 8.0),
-                                                child: Container(
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF4A3AFF).withOpacity(0.1),
+                                                borderRadius: BorderRadius.circular(6),
+                                                border: Border.all(color: const Color(0xFF4A3AFF).withOpacity(0.3)),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(Icons.tag, size: 13, color: Color(0xFF4A3AFF)),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    'LEAD ID: $leadId',
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF4A3AFF),
+                                                      fontWeight: FontWeight.bold,
+                                                      fontSize: 12,
+                                                      letterSpacing: 0.4,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  InkWell(
+                                                    onTap: () {
+                                                      Clipboard.setData(ClipboardData(text: leadId));
+                                                      ScaffoldMessenger.of(context).showSnackBar(
+                                                        SnackBar(
+                                                          content: Text('Lead ID $leadId copied!'),
+                                                          duration: const Duration(seconds: 1),
+                                                        ),
+                                                      );
+                                                    },
+                                                    child: const Icon(Icons.copy, size: 13, color: Color(0xFF4A3AFF)),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (app['applicant_cibil'] != null)
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen.withOpacity(0.1) : Colors.orange.withOpacity(0.1),
+                                                  borderRadius: BorderRadius.circular(4),
+                                                  border: Border.all(color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen : Colors.orange),
+                                                ),
+                                                child: Text('APP CIBIL: ${app['applicant_cibil']}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen : Colors.orange)),
+                                              ),
+                                            if (app['co_applicants'] != null && (app['co_applicants'] as List).isNotEmpty)
+                                              ...(app['co_applicants'] as List).asMap().entries.where((e) => e.value['cibil'] != null).map((e) {
+                                                int cibil = e.value['cibil'] as int;
+                                                return Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                                   decoration: BoxDecoration(
                                                     color: cibil >= 700 ? AppTheme.emeraldGreen.withOpacity(0.1) : Colors.orange.withOpacity(0.1),
@@ -2105,11 +2171,10 @@ class _LoansPageState extends State<LoansPage> {
                                                     border: Border.all(color: cibil >= 700 ? AppTheme.emeraldGreen : Colors.orange),
                                                   ),
                                                   child: Text('CO-APP ${e.key + 1} CIBIL: $cibil', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cibil >= 700 ? AppTheme.emeraldGreen : Colors.orange)),
-                                                ),
-                                              );
-                                            }).toList(),
+                                                );
+                                              }).toList(),
                                           ],
-                                        ],
+                                        ),
                                       ),
                                       Row(
                                         children: [
@@ -2162,7 +2227,21 @@ class _LoansPageState extends State<LoansPage> {
                                             const Text('APPLICANT NAME', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
                                             const SizedBox(height: 4),
                                             Text(app['full_name'] ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                            const SizedBox(height: 8),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              children: [
+                                                const Icon(Icons.person_pin_outlined, size: 15, color: AppTheme.royalGold),
+                                                const SizedBox(width: 6),
+                                                Flexible(
+                                                  child: Text(
+                                                    'Referrer: $referrerName',
+                                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.royalGold),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
                                             Text('Phone: ${app['mobile_number'] ?? 'N/A'}'),
                                             const SizedBox(height: 8),
                                             Text('Login Bank/Company: ${app['login_company_name'] ?? 'N/A'}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.royalGold)),

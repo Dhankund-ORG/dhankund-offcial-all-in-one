@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiException implements Exception {
   final String message;
-  ApiException(this.message);
+  final int? statusCode;
+  ApiException(this.message, {this.statusCode});
   @override
   String toString() => message;
 }
@@ -24,11 +25,13 @@ String friendlyErrorMessage(Object error) {
 class ApiClient {
   static String baseUrl = '';
   static String? token;
+  static String? refreshToken;
   static String? currentUserId;
   static String? currentUserEmail;
   static String? currentUserRole;
   static String? currentUserName;
   static String? currentUserMobile;
+  static Future<bool>? _refreshInFlight;
 
   static void init() {
     var url = (dotenv.env['API_BASE_URL'] ?? dotenv.env['CLOUDFLARE_API_BASE_URL'] ?? '').trim();
@@ -41,6 +44,7 @@ class ApiClient {
     try {
       final prefs = await SharedPreferences.getInstance();
       token = prefs.getString('dsa_session_token');
+      refreshToken = prefs.getString('dsa_session_refresh_token');
       currentUserId = prefs.getString('dsa_session_uid');
       currentUserEmail = prefs.getString('dsa_session_email');
       currentUserRole = prefs.getString('dsa_session_role');
@@ -49,11 +53,16 @@ class ApiClient {
     } catch (_) {}
   }
 
-  static Future<void> saveSession(String t, String uid, String email, String role, String name, [String mobile = '']) async {
-    token = t; currentUserId = uid; currentUserEmail = email; currentUserRole = role; currentUserName = name; currentUserMobile = mobile;
+  static Future<void> saveSession(String t, String uid, String email, String role, String name, [String mobile = '', String? rt]) async {
+    token = t;
+    if (rt != null) refreshToken = rt;
+    currentUserId = uid; currentUserEmail = email; currentUserRole = role; currentUserName = name; currentUserMobile = mobile;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('dsa_session_token', t);
+      if (rt != null) {
+        await prefs.setString('dsa_session_refresh_token', rt);
+      }
       await prefs.setString('dsa_session_uid', uid);
       await prefs.setString('dsa_session_email', email);
       await prefs.setString('dsa_session_role', role);
@@ -63,16 +72,103 @@ class ApiClient {
   }
 
   static Future<void> clearSession() async {
-    token = null; currentUserId = null; currentUserEmail = null; currentUserRole = null; currentUserName = null; currentUserMobile = null;
+    token = null; refreshToken = null; currentUserId = null; currentUserEmail = null; currentUserRole = null; currentUserName = null; currentUserMobile = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('dsa_session_token');
+      await prefs.remove('dsa_session_refresh_token');
       await prefs.remove('dsa_session_uid');
       await prefs.remove('dsa_session_email');
       await prefs.remove('dsa_session_role');
       await prefs.remove('dsa_session_name');
       await prefs.remove('dsa_session_mobile');
     } catch (_) {}
+  }
+
+  static bool isTokenExpiredOrExpiring(String? jwt, {Duration buffer = const Duration(minutes: 5)}) {
+    if (jwt == null || jwt.isEmpty) return true;
+    try {
+      final parts = jwt.split('.');
+      if (parts.length != 3) return true;
+      var payloadStr = parts[1].replaceAll('-', '+').replaceAll('_', '/');
+      while (payloadStr.length % 4 != 0) {
+        payloadStr += '=';
+      }
+      final payload = jsonDecode(utf8.decode(base64Decode(payloadStr)));
+      if (payload is Map && payload['exp'] != null) {
+        final expSeconds = (payload['exp'] as num).toInt();
+        final expTime = DateTime.fromMillisecondsSinceEpoch(expSeconds * 1000, isUtc: true);
+        return DateTime.now().toUtc().add(buffer).isAfter(expTime);
+      }
+    } catch (_) {
+      return true;
+    }
+    return false;
+  }
+
+  static Future<bool> tryRefreshToken() async {
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    final rt = refreshToken;
+    if (rt == null || rt.isEmpty) return false;
+    final future = () async {
+      try {
+        final uri = Uri.parse(baseUrl + '/api/v1/auth/refresh');
+        final res = await http.post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refreshToken': rt}),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(res.body);
+          if (data is Map && data['token'] is String && (data['token'] as String).isNotEmpty) {
+            final user = (data['user'] is Map) ? (data['user'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
+            await saveSession(
+              data['token'].toString(),
+              user['id']?.toString() ?? currentUserId ?? '',
+              user['email']?.toString() ?? currentUserEmail ?? '',
+              user['role']?.toString() ?? currentUserRole ?? '',
+              user['name']?.toString() ?? currentUserName ?? '',
+              user['mobile']?.toString() ?? currentUserMobile ?? '',
+              data['refreshToken']?.toString() ?? rt,
+            );
+            return true;
+          }
+        }
+      } catch (_) {}
+      return false;
+    }();
+    _refreshInFlight = future;
+    try {
+      return await future;
+    } finally {
+      _refreshInFlight = null;
+    }
+  }
+
+  /// Ensures the stored session token is fresh before entering the authenticated app.
+  /// Returns `true` if a valid session exists (or offline with unexpired token),
+  /// `false` only when the server explicitly rejects the session and refresh fails.
+  static Future<bool> ensureFreshSession() async {
+    if (token == null || token!.isEmpty) return false;
+    if (isTokenExpiredOrExpiring(token)) {
+      final refreshed = await tryRefreshToken();
+      if (refreshed) return true;
+      // If local JWT already passed its exp and refresh failed, session is expired.
+      if (isTokenExpiredOrExpiring(token, buffer: Duration.zero)) return false;
+    }
+    try {
+      await get('/api/v1/auth/me');
+      return true;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) {
+        final refreshed = await tryRefreshToken();
+        return refreshed;
+      }
+      return true;
+    } catch (_) {
+      // Network/offline error: do not falsely lock out if token isn't expired locally.
+      return !isTokenExpiredOrExpiring(token, buffer: Duration.zero);
+    }
   }
 
   static Map<String, String> headers() {
@@ -84,10 +180,10 @@ class ApiClient {
     try { data = jsonDecode(response.body); } catch (_) { data = response.body; }
     if (response.statusCode >= 200 && response.statusCode < 300) return data;
     final message = (data is Map && data['error'] != null) ? data['error'].toString() : 'Request failed (' + response.statusCode.toString() + ')';
-    throw ApiException(message);
+    throw ApiException(message, statusCode: response.statusCode);
   }
 
-  static Future<dynamic> _request(String method, String path, {Object? body}) async {
+  static Future<dynamic> _request(String method, String path, {Object? body, bool allowRefresh = true}) async {
     final uri = Uri.parse(baseUrl + path);
     final h = headers();
     http.Response response;
@@ -96,6 +192,12 @@ class ApiClient {
     else if (method == 'POST') { response = await http.post(uri, headers: h, body: body == null ? null : jsonEncode(body)); }
     else if (method == 'PUT') { response = await http.put(uri, headers: h, body: body == null ? null : jsonEncode(body)); }
     else { response = await http.patch(uri, headers: h, body: body == null ? null : jsonEncode(body)); }
+    if (response.statusCode == 401 && allowRefresh && !path.startsWith('/api/v1/auth/')) {
+      final refreshed = await tryRefreshToken();
+      if (refreshed) {
+        return _request(method, path, body: body, allowRefresh: false);
+      }
+    }
     return _decode(response);
   }
 
@@ -115,16 +217,18 @@ class ApiService {
   Future<Map<String, dynamic>> signup({required String email, required String password, required String role, String name = '', String mobile = ''}) async {
     final data = await ApiClient.post('/api/v1/auth/signup', {'email': email, 'password': password, 'role': role, 'name': name, 'mobile': mobile}) as Map<String, dynamic>;
     final t = data['token'] as String? ?? '';
+    final rt = data['refreshToken'] as String?;
     final user = (data['user'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
-    await ApiClient.saveSession(t, user['id']?.toString() ?? '', user['email']?.toString() ?? '', user['role']?.toString() ?? '', user['name']?.toString() ?? '', user['mobile']?.toString() ?? '');
+    await ApiClient.saveSession(t, user['id']?.toString() ?? '', user['email']?.toString() ?? '', user['role']?.toString() ?? '', user['name']?.toString() ?? '', user['mobile']?.toString() ?? '', rt);
     return user;
   }
 
   Future<Map<String, dynamic>> login({required String email, required String password}) async {
     final data = await ApiClient.post('/api/v1/auth/login', {'email': email, 'password': password}) as Map<String, dynamic>;
     final t = data['token'] as String? ?? '';
+    final rt = data['refreshToken'] as String?;
     final user = (data['user'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
-    await ApiClient.saveSession(t, user['id']?.toString() ?? '', user['email']?.toString() ?? '', user['role']?.toString() ?? '', user['name']?.toString() ?? '', user['mobile']?.toString() ?? '');
+    await ApiClient.saveSession(t, user['id']?.toString() ?? '', user['email']?.toString() ?? '', user['role']?.toString() ?? '', user['name']?.toString() ?? '', user['mobile']?.toString() ?? '', rt);
     return user;
   }
 
@@ -195,22 +299,18 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>?> fetchMyBankPolicy() async {
-    try {
-      final res = await ApiClient.get('/api/v1/banker/my-policy');
-      if (res is Map && res['policy'] != null) {
-        return (res['policy'] as Map).cast<String, dynamic>();
-      }
-    } catch (_) {}
+    final res = await ApiClient.get('/api/v1/banker/my-policy');
+    if (res is Map && res['policy'] != null) {
+      return (res['policy'] as Map).cast<String, dynamic>();
+    }
     return null;
   }
 
   Future<Map<String, dynamic>> fetchMyBankPolicyBundle() async {
-    try {
-      final res = await ApiClient.get('/api/v1/banker/my-policy');
-      if (res is Map) {
-        return res.cast<String, dynamic>();
-      }
-    } catch (_) {}
+    final res = await ApiClient.get('/api/v1/banker/my-policy');
+    if (res is Map) {
+      return res.cast<String, dynamic>();
+    }
     return {};
   }
 

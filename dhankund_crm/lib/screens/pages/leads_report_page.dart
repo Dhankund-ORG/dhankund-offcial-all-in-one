@@ -412,14 +412,26 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            Row(
+                                            Wrap(
+                                              spacing: 10,
+                                              runSpacing: 6,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
                                               children: [
                                                 Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                                   decoration: BoxDecoration(color: AppTheme.royalGold.withOpacity(0.12), borderRadius: BorderRadius.circular(6)),
                                                   child: Text(lead['loan_type'] ?? 'LOAN', style: const TextStyle(fontSize: 11, color: AppTheme.royalGold, fontWeight: FontWeight.bold)),
                                                 ),
-                                                const SizedBox(width: 12),
+                                                if ((lead['lead_id'] ?? '').toString().isNotEmpty)
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFF4A3AFF).withOpacity(0.1),
+                                                      borderRadius: BorderRadius.circular(6),
+                                                      border: Border.all(color: const Color(0xFF4A3AFF).withOpacity(0.3)),
+                                                    ),
+                                                    child: Text('LEAD ID: ${lead['lead_id']}', style: const TextStyle(fontSize: 11, color: Color(0xFF4A3AFF), fontWeight: FontWeight.bold)),
+                                                  ),
                                                 Text(lead['full_name'] ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textPrimary)),
                                               ],
                                             ),
@@ -429,6 +441,8 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
                                               runSpacing: 4,
                                               children: [
                                                 Text('Amount: ₹${lead['loan_amount'] ?? '0'}', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+                                                if ((lead['referrer_name'] ?? '').toString().isNotEmpty)
+                                                  Text('Referrer: ${lead['referrer_name']}', style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.w600, fontSize: 13)),
                                                 Text('CIBIL: ${lead['applicant_cibil']}', style: TextStyle(color: (lead['applicant_cibil'] ?? 0) >= 700 ? AppTheme.emeraldGreen : Colors.orange, fontWeight: FontWeight.bold, fontSize: 13)),
                                                 if (lead['pan_number'] != null)
                                                   Text('PAN: ${lead['pan_number']}', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),

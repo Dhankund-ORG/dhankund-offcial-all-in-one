@@ -41,6 +41,7 @@ class ProfileCheckWrapper extends StatelessWidget {
   }
 
   Future<bool> _isProfileCompleted() async {
+    await ApiClient.ensureFreshSession();
     if (ApiClient.currentUserRole != null && ApiClient.currentUserRole!.isNotEmpty) {
       return true;
     }
