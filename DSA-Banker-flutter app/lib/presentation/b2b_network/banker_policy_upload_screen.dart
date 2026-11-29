@@ -315,6 +315,19 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
       }
     } catch (e) {
       debugPrint('Error loading existing policy: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.redAccent,
+            content: Text('Could not load saved bank policy: ${friendlyErrorMessage(e)}'),
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: _loadExistingPolicy,
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

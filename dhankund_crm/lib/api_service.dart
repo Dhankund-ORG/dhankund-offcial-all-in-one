@@ -13,8 +13,10 @@ class ApiException implements Exception {
 class ApiClient {
   static String baseUrl = '';
   static String? token;
+  static String? refreshToken;
   static String? currentUserId;
   static String? currentUserRole;
+  static Future<bool>? _refreshInFlight;
 
   static void init() {
     var url = (dotenv.env['API_BASE_URL'] ?? dotenv.env['CLOUDFLARE_API_BASE_URL'] ?? '').trim();
@@ -34,18 +36,23 @@ class ApiClient {
     try {
       final prefs = await SharedPreferences.getInstance();
       token = prefs.getString('crm_session_token');
+      refreshToken = prefs.getString('crm_session_refresh_token');
       currentUserId = prefs.getString('crm_session_uid');
       currentUserRole = prefs.getString('crm_session_role');
     } catch (_) {}
   }
 
-  static Future<void> saveSession(String t, String uid, String role) async {
+  static Future<void> saveSession(String t, String uid, String role, {String? rt}) async {
     token = t;
+    if (rt != null) refreshToken = rt;
     currentUserId = uid;
     currentUserRole = role;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('crm_session_token', t);
+      if (rt != null) {
+        await prefs.setString('crm_session_refresh_token', rt);
+      }
       await prefs.setString('crm_session_uid', uid);
       await prefs.setString('crm_session_role', role);
     } catch (_) {}
@@ -53,14 +60,52 @@ class ApiClient {
 
   static Future<void> clearSession() async {
     token = null;
+    refreshToken = null;
     currentUserId = null;
     currentUserRole = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('crm_session_token');
+      await prefs.remove('crm_session_refresh_token');
       await prefs.remove('crm_session_uid');
       await prefs.remove('crm_session_role');
     } catch (_) {}
+  }
+
+  static Future<bool> tryRefreshToken() async {
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    final rt = refreshToken;
+    if (rt == null || rt.isEmpty) return false;
+    final future = () async {
+      try {
+        final uri = Uri.parse(baseUrl + '/api/v1/auth/refresh');
+        final res = await http.post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refreshToken': rt}),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(utf8.decode(res.bodyBytes));
+          if (data is Map && data['token'] is String && (data['token'] as String).isNotEmpty) {
+            final user = (data['user'] is Map) ? data['user'] as Map : const {};
+            await saveSession(
+              data['token'].toString(),
+              user['id']?.toString() ?? currentUserId ?? '',
+              user['role']?.toString() ?? currentUserRole ?? '',
+              rt: data['refreshToken']?.toString() ?? rt,
+            );
+            return true;
+          }
+        }
+      } catch (_) {}
+      return false;
+    }();
+    _refreshInFlight = future;
+    try {
+      return await future;
+    } finally {
+      _refreshInFlight = null;
+    }
   }
 
   static Map<String, String> headers() {
@@ -100,7 +145,7 @@ class ApiClient {
     throw ApiException(message);
   }
 
-  static Future<dynamic> _request(String method, String path, {Object? body}) async {
+  static Future<dynamic> _request(String method, String path, {Object? body, bool allowRefresh = true}) async {
     final uri = Uri.parse(baseUrl + path);
     final h = headers();
     http.Response response;
@@ -114,6 +159,12 @@ class ApiClient {
       response = await http.put(uri, headers: h, body: body == null ? null : jsonEncode(body));
     } else {
       response = await http.patch(uri, headers: h, body: body == null ? null : jsonEncode(body));
+    }
+    if (response.statusCode == 401 && allowRefresh && !path.startsWith('/api/v1/auth/')) {
+      final refreshed = await tryRefreshToken();
+      if (refreshed) {
+        return _request(method, path, body: body, allowRefresh: false);
+      }
     }
     return _decode(response);
   }
@@ -136,8 +187,9 @@ class ApiService {
   Future<Map<String, dynamic>> login({required String email, required String password}) async {
     final data = await ApiClient.post('/api/v1/auth/login', {'email': email, 'password': password}) as Map<String, dynamic>;
     final t = data['token'] as String? ?? '';
+    final rt = data['refreshToken'] as String?;
     final user = (data['user'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
-    await ApiClient.saveSession(t, user['id']?.toString() ?? '', user['role']?.toString() ?? '');
+    await ApiClient.saveSession(t, user['id']?.toString() ?? '', user['role']?.toString() ?? '', rt: rt);
     return user;
   }
 
@@ -245,8 +297,14 @@ class ApiService {
     int? applicantCibil,
     String? panNumber,
     String? aadhaarNumber,
+    String? leadId,
+    String? referrerId,
+    String? referrerName,
   }) async {
     await ApiClient.post('/api/v1/loans', {
+      if (leadId != null) 'lead_id': leadId,
+      if (referrerId != null) 'referrer_id': referrerId,
+      if (referrerName != null) 'referrer_name': referrerName,
       'loan_type': loanType,
       'full_name': fullName,
       'pan_number': panNumber,
@@ -314,8 +372,14 @@ class ApiService {
     int? applicantCibil,
     String? panNumber,
     String? aadhaarNumber,
+    String? leadId,
+    String? referrerId,
+    String? referrerName,
   }) async {
     await ApiClient.put('/api/v1/loans/' + docId, {
+      if (leadId != null) 'lead_id': leadId,
+      if (referrerId != null) 'referrer_id': referrerId,
+      if (referrerName != null) 'referrer_name': referrerName,
       'loan_type': loanType,
       'full_name': fullName,
       'pan_number': panNumber,

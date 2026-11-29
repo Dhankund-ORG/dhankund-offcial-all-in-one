@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:my_flutter_app/services/api_service.dart';
+import 'package:my_flutter_app/services/cloudflare_r2_service.dart';
 import 'package:my_flutter_app/presentation/b2b_network/banker_policy_upload_screen.dart';
+import 'package:my_flutter_app/presentation/shared/my_profile_screen.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final Map<String, dynamic> fullData;
@@ -23,6 +25,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _api = ApiService();
   bool _isSaving = false;
+  bool _isUploadingPhoto = false;
+  String? _profilePictureUrl;
+  bool _photoChanged = false;
 
   late TextEditingController _nameController;
   late TextEditingController _mobileController;
@@ -38,6 +43,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   void initState() {
     super.initState();
     final d = widget.fullData;
+    _profilePictureUrl = (d['profilePictureUrl'] ?? d['profile_picture_url'])?.toString();
     _nameController = TextEditingController(text: (d['name'] ?? ApiClient.currentUserName ?? '').toString());
     _mobileController = TextEditingController(text: (d['mobile'] ?? ApiClient.currentUserMobile ?? '').toString());
     _emailController = TextEditingController(text: (d['email'] ?? ApiClient.currentUserEmail ?? '').toString());
@@ -103,6 +109,54 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  Future<void> _pickAndEditProfilePhoto() async {
+    if (_isUploadingPhoto) return;
+    try {
+      final rawBytes = await pickImageBytesFromDevice();
+      if (rawBytes == null || !mounted) return;
+      final croppedBytes = await Navigator.push<Uint8List?>(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ImageCropScreen(initialBytes: rawBytes),
+        ),
+      );
+      if (croppedBytes == null || !mounted) return;
+      setState(() => _isUploadingPhoto = true);
+      final downloadUrl = await CloudflareR2Service().uploadFile(
+        bytes: croppedBytes,
+        folderPath: 'profile_pictures',
+        extension: 'png',
+      );
+      if (downloadUrl == null) {
+        throw Exception('Failed to upload image to cloud storage.');
+      }
+      await _api.updateProfile({'profilePictureUrl': downloadUrl});
+      if (mounted) {
+        setState(() {
+          _profilePictureUrl = downloadUrl;
+          _photoChanged = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFF27AE60),
+            content: Text('Profile photo updated successfully!'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.redAccent,
+            content: Text('Failed to update photo: ${friendlyErrorMessage(e)}'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUploadingPhoto = false);
+    }
+  }
+
   Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSaving = true);
@@ -148,7 +202,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          Navigator.pop(context, _photoChanged);
+        }
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         title: const Text('Edit Profile Details', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
@@ -165,6 +226,63 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Profile Photo Card with Preview & Crop/Edit Button
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        children: [
+                          Stack(
+                            children: [
+                              CircleAvatar(
+                                radius: 34,
+                                backgroundColor: const Color(0xFFF1F5F9),
+                                backgroundImage: (_profilePictureUrl != null && _profilePictureUrl!.isNotEmpty)
+                                    ? NetworkImage(_profilePictureUrl!)
+                                    : null,
+                                child: (_profilePictureUrl == null || _profilePictureUrl!.isEmpty)
+                                    ? const Icon(Icons.person, size: 36, color: Color(0xFF093A7A))
+                                    : null,
+                              ),
+                              if (_isUploadingPhoto)
+                                Positioned.fill(
+                                  child: Container(
+                                    decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
+                                    child: const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Profile Photo', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1A1D1F))),
+                                const SizedBox(height: 4),
+                                const Text('Preview, crop, zoom & rotate before uploading.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                                const SizedBox(height: 10),
+                                ElevatedButton.icon(
+                                  onPressed: _isUploadingPhoto ? null : _pickAndEditProfilePhoto,
+                                  icon: const Icon(Icons.crop_rotate, size: 16, color: Colors.white),
+                                  label: Text(_profilePictureUrl != null && _profilePictureUrl!.isNotEmpty ? 'Change & Edit Photo' : 'Select & Edit Photo', style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF093A7A),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
                     // Verified Account Information Banner
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -376,6 +494,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
               ),
             ),
+      ),
     );
   }
 

@@ -17,6 +17,7 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
   final _api = ApiService();
   List<Map<String, dynamic>> _referrals = [];
   bool _isLoading = true;
+  String? _loadError;
   Timer? _pollTimer;
 
   @override
@@ -38,11 +39,17 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
       if (mounted) {
         setState(() {
           _referrals = list;
+          _loadError = null;
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _loadError = friendlyErrorMessage(e);
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -165,7 +172,33 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  if (_referrals.isEmpty)
+                  if (_loadError != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Could not refresh referrals: $_loadError',
+                              style: TextStyle(color: Colors.red.shade800, fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _loadReferrals,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_referrals.isEmpty && _loadError == null)
                     const Padding(
                       padding: EdgeInsets.all(40),
                       child: Center(

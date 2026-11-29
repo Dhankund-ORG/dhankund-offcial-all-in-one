@@ -17,10 +17,23 @@ import 'package:my_flutter_app/presentation/shared/manage_banners_screen.dart' a
 import 'package:my_flutter_app/presentation/b2b_network/banker_policy_upload_screen.dart';
 
 class MyProfileScreen extends StatefulWidget {
-  const MyProfileScreen({super.key});
+  final VoidCallback? onProfileUpdated;
+  const MyProfileScreen({super.key, this.onProfileUpdated});
 
   @override
   State<MyProfileScreen> createState() => _MyProfileScreenState();
+}
+
+Future<Uint8List?> pickImageBytesFromDevice() async {
+  final file = await FilePicker.pickFile(
+    type: FileType.image,
+  );
+  if (file == null) return null;
+  final read = await file.readAsBytes();
+  if (read.isEmpty) {
+    throw Exception("Could not read image file bytes.");
+  }
+  return read;
 }
 
 class _MyProfileScreenState extends State<MyProfileScreen> {
@@ -28,6 +41,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
   Map<String, dynamic> _profile = {};
   Map<String, dynamic>? _myBankPolicy;
   bool _isLoading = true;
+  String? _loadError;
   final _api = ApiService();
 
   bool _isBiometricEnabled = false;
@@ -62,20 +76,31 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     try {
       final p = await _api.fetchMyProfile();
       Map<String, dynamic>? bankPol;
+      String? policyErr;
       if (_isBankerProfile(p)) {
         try {
           bankPol = await _api.fetchMyBankPolicy();
-        } catch (_) {}
+        } catch (e) {
+          policyErr = friendlyErrorMessage(e);
+        }
       }
       if (mounted) {
         setState(() {
           _profile = p;
-          _myBankPolicy = bankPol;
+          if (bankPol != null || policyErr == null) {
+            _myBankPolicy = bankPol;
+          }
+          _loadError = policyErr;
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _loadError = friendlyErrorMessage(e);
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -91,18 +116,70 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     }
   }
 
+  void _onAvatarTapped() {
+    if (_isUploading) return;
+    final currentUrl = (_profile['profilePictureUrl'] ?? '').toString();
+    if (currentUrl.isEmpty) {
+      _pickAndUploadImage();
+      return;
+    }
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.visibility_outlined, color: Color(0xFF093A7A)),
+                title: const Text('View Profile Photo', style: TextStyle(fontWeight: FontWeight.w600)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showDialog(
+                    context: context,
+                    builder: (_) => Dialog(
+                      backgroundColor: Colors.black,
+                      insetPadding: const EdgeInsets.all(16),
+                      child: Stack(
+                        children: [
+                          InteractiveViewer(child: Image.network(currentUrl, fit: BoxFit.contain)),
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: IconButton(
+                              icon: const Icon(Icons.close, color: Colors.white),
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.crop_rotate, color: Color(0xFF093A7A)),
+                title: const Text('Change, Crop & Edit Photo', style: TextStyle(fontWeight: FontWeight.w600)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndUploadImage();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _pickAndUploadImage() async {
     try {
-      final file = await FilePicker.pickFile(
-        type: FileType.image,
-      );
-      if (file == null) return;
+      final rawBytes = await pickImageBytesFromDevice();
+      if (rawBytes == null) return;
 
-      final rawBytes = await file.readAsBytes();
-      if (rawBytes.isEmpty) {
-        throw Exception("Could not read image file bytes.");
-      }
-
+      if (!mounted) return;
       final croppedBytes = await Navigator.push<Uint8List?>(
         context,
         MaterialPageRoute(
@@ -129,6 +206,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         setState(() {
           _profile['profilePictureUrl'] = downloadUrl;
         });
+        widget.onProfileUpdated?.call();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             backgroundColor: Color(0xFF27AE60),
@@ -466,6 +544,29 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 child: Column(
                   children: [
                     _buildHeader(context),
+                    if (_loadError != null)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Could not sync latest profile data: $_loadError',
+                                style: TextStyle(color: Colors.red.shade800, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            TextButton(onPressed: _loadProfile, child: const Text('Retry')),
+                          ],
+                        ),
+                      ),
                     if (_isBankerProfile()) ...[
                       const SizedBox(height: 20),
                       _buildBankerPolicySection(),
@@ -538,7 +639,10 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                       ),
                     ),
                   );
-                  if (updated == true) _loadProfile();
+                  if (updated == true) {
+                    _loadProfile();
+                    widget.onProfileUpdated?.call();
+                  }
                 },
                 icon: const Icon(Icons.edit, size: 16, color: Colors.white),
                 label: const Text('Edit Profile', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white)),
@@ -555,7 +659,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
 
           // Profile Picture with Camera Badge
           GestureDetector(
-            onTap: _isUploading ? null : _pickAndUploadImage,
+            onTap: _isUploading ? null : _onAvatarTapped,
             child: Stack(
               children: [
                 Container(
@@ -1110,22 +1214,28 @@ class ImageCropScreen extends StatefulWidget {
 
 class _ImageCropScreenState extends State<ImageCropScreen> {
   static const double _outputSide = 512;
+  static const int _maxDecodeDim = 1440;
 
   final TransformationController _transform = TransformationController();
   final List<ui.Image> _decoded = <ui.Image>[];
+  ui.Image? _originalImage;
   ui.Image? _image;
   Object? _decodeError;
   bool _isCropping = false;
   double _viewportSide = 300;
+  double _zoom = 1.0;
+  bool _circularGuide = true;
 
   @override
   void initState() {
     super.initState();
+    _transform.addListener(_syncZoomFromTransform);
     _decode(widget.initialBytes);
   }
 
   @override
   void dispose() {
+    _transform.removeListener(_syncZoomFromTransform);
     _transform.dispose();
     for (final image in _decoded) {
       image.dispose();
@@ -1133,18 +1243,59 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
     super.dispose();
   }
 
-  Future<void> _decode(Uint8List bytes) async {
+  void _syncZoomFromTransform() {
+    final s = _transform.value.getMaxScaleOnAxis().clamp(1.0, 5.0);
+    if ((s - _zoom).abs() > 0.01 && mounted) {
+      setState(() => _zoom = s);
+    }
+  }
+
+  Future<ui.Image> _decodeBounded(Uint8List bytes) async {
     try {
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final int w = descriptor.width;
+      final int h = descriptor.height;
+      int? targetWidth;
+      int? targetHeight;
+      if (w > _maxDecodeDim || h > _maxDecodeDim) {
+        if (w >= h) {
+          targetWidth = _maxDecodeDim;
+        } else {
+          targetHeight = _maxDecodeDim;
+        }
+      }
+      final codec = await descriptor.instantiateCodec(
+        targetWidth: targetWidth,
+        targetHeight: targetHeight,
+      );
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      descriptor.dispose();
+      buffer.dispose();
+      return frame.image;
+    } catch (_) {
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
+      codec.dispose();
+      return frame.image;
+    }
+  }
+
+  Future<void> _decode(Uint8List bytes) async {
+    try {
+      final decodedImage = await _decodeBounded(bytes);
       if (!mounted) {
-        frame.image.dispose();
+        decodedImage.dispose();
         return;
       }
-      _decoded.add(frame.image);
+      _decoded.add(decodedImage);
       setState(() {
-        _image = frame.image;
+        _originalImage = decodedImage;
+        _image = decodedImage;
         _decodeError = null;
+        _zoom = 1.0;
+        _transform.value = Matrix4.identity();
       });
     } catch (err) {
       if (!mounted) return;
@@ -1152,14 +1303,38 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
     }
   }
 
-  Future<void> _rotate() async {
+  Future<void> _pickAnotherPhoto() async {
+    if (_isCropping) return;
+    try {
+      final nextBytes = await pickImageBytesFromDevice();
+      if (nextBytes == null || !mounted) return;
+      setState(() {
+        _image = null;
+        _decodeError = null;
+      });
+      await _decode(nextBytes);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open photo: ${friendlyErrorMessage(e)}')),
+        );
+      }
+    }
+  }
+
+  Future<void> _rotate({bool clockwise = true}) async {
     final image = _image;
     if (image == null || _isCropping) return;
     try {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
-      canvas.translate(image.height.toDouble(), 0);
-      canvas.rotate(math.pi / 2);
+      if (clockwise) {
+        canvas.translate(image.height.toDouble(), 0);
+        canvas.rotate(math.pi / 2);
+      } else {
+        canvas.translate(0, image.width.toDouble());
+        canvas.rotate(-math.pi / 2);
+      }
       canvas.drawImage(image, Offset.zero, Paint());
       final picture = recorder.endRecording();
       final rotated = await picture.toImage(image.height, image.width);
@@ -1171,13 +1346,81 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
       _decoded.add(rotated);
       setState(() {
         _image = rotated;
-        _transform.value = _transform.value.clone()..setIdentity();
+        _zoom = 1.0;
+        _transform.value = Matrix4.identity();
       });
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not rotate this photo.')));
       }
     }
+  }
+
+  Future<void> _flipHorizontal() async {
+    final image = _image;
+    if (image == null || _isCropping) return;
+    try {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.translate(image.width.toDouble(), 0);
+      canvas.scale(-1.0, 1.0);
+      canvas.drawImage(image, Offset.zero, Paint());
+      final picture = recorder.endRecording();
+      final flipped = await picture.toImage(image.width, image.height);
+      picture.dispose();
+      if (!mounted) {
+        flipped.dispose();
+        return;
+      }
+      _decoded.add(flipped);
+      setState(() {
+        _image = flipped;
+        _zoom = 1.0;
+        _transform.value = Matrix4.identity();
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not flip this photo.')));
+      }
+    }
+  }
+
+  void _resetEdits() {
+    if (_isCropping) return;
+    setState(() {
+      if (_originalImage != null) {
+        _image = _originalImage;
+      }
+      _zoom = 1.0;
+      _transform.value = Matrix4.identity();
+    });
+  }
+
+  void _setZoom(double targetScale) {
+    final side = _viewportSide;
+    final current = _transform.value.clone();
+    final currentScale = current.getMaxScaleOnAxis();
+    if (currentScale <= 0) return;
+    final double clamped = targetScale.clamp(1.0, 5.0);
+    final double factor = clamped / currentScale;
+    final Offset center = Offset(side / 2, side / 2);
+    final Matrix4 updated = Matrix4.identity()
+      ..translate(center.dx, center.dy)
+      ..scale(factor)
+      ..translate(-center.dx, -center.dy)
+      ..multiply(current);
+
+    // Clamp translation so the photo always covers the square viewport.
+    final double maxOffset = side * (clamped - 1.0);
+    final double tx = updated.storage[12].clamp(-maxOffset, 0.0);
+    final double ty = updated.storage[13].clamp(-maxOffset, 0.0);
+    updated.storage[12] = tx;
+    updated.storage[13] = ty;
+
+    setState(() {
+      _zoom = clamped;
+      _transform.value = updated;
+    });
   }
 
   Future<void> _cropAndReturn() async {
@@ -1207,16 +1450,11 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
     }
   }
 
-  /// Crops the pixels the user actually framed. The old version captured the whole
-  /// widget with RepaintBoundary.toImage(), which saved the letterboxed square
-  /// instead of the framed area and could come out blank on Android.
   Future<Uint8List> _cropToSquare(ui.Image image) async {
     final double side = _viewportSide;
     final double imageWidth = image.width.toDouble();
     final double imageHeight = image.height.toDouble();
 
-    // The preview draws the photo with BoxFit.cover inside the square viewport, so
-    // the same scale and centring map a viewport point back to an image pixel.
     final double scale = math.max(side / imageWidth, side / imageHeight);
     final double offsetX = (side - imageWidth * scale) / 2;
     final double offsetY = (side - imageHeight * scale) / 2;
@@ -1251,7 +1489,6 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
     return data.buffer.asUint8List();
   }
 
-  /// Uncropped fallback: the whole photo, only shrunk so the upload stays small.
   Future<Uint8List?> _scaledOriginal(ui.Image image) async {
     try {
       const double maxSide = 1024;
@@ -1283,14 +1520,20 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('Position Photo', style: TextStyle(color: Colors.white, fontSize: 16)),
+        title: const Text('Crop & Edit Photo', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
         backgroundColor: Colors.black,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           if (!_isCropping)
+            TextButton.icon(
+              onPressed: _pickAnotherPhoto,
+              icon: const Icon(Icons.photo_library_outlined, color: Colors.white70, size: 18),
+              label: const Text('Change', style: TextStyle(color: Colors.white70, fontSize: 13)),
+            ),
+          if (!_isCropping && _image != null)
             TextButton(
               onPressed: _cropAndReturn,
-              child: const Text('DONE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+              child: const Text('UPLOAD', style: TextStyle(color: Color(0xFF4ADE80), fontWeight: FontWeight.bold, fontSize: 15)),
             ),
         ],
       ),
@@ -1302,7 +1545,7 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
                 child: Center(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final double side = math.min(constraints.maxWidth, constraints.maxHeight) - 32;
+                      final double side = math.max(180, math.min(constraints.maxWidth, constraints.maxHeight) - 32);
                       _viewportSide = side;
                       return SizedBox(width: side, height: side, child: _buildPreview(side));
                     },
@@ -1321,13 +1564,26 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
 
   Widget _buildPreview(double side) {
     if (_decodeError != null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            'This photo could not be opened. Please pick a different one.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white70),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48),
+              const SizedBox(height: 12),
+              const Text(
+                'This photo could not be opened. Please pick a different one.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: _pickAnotherPhoto,
+                icon: const Icon(Icons.photo_library),
+                label: const Text('Choose Another Photo'),
+              ),
+            ],
           ),
         ),
       );
@@ -1344,8 +1600,6 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
               transformationController: _transform,
               minScale: 1,
               maxScale: 5,
-              // No boundary margin: the photo always covers the frame, so the saved
-              // image can never contain black corners.
               boundaryMargin: EdgeInsets.zero,
               clipBehavior: Clip.hardEdge,
               child: SizedBox(
@@ -1355,33 +1609,98 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
               ),
             ),
           ),
-          IgnorePointer(child: Positioned.fill(child: CustomPaint(painter: CropOverlayPainter()))),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(painter: CropOverlayPainter(circularGuide: _circularGuide)),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildEditToolButton({required IconData icon, required String label, required VoidCallback? onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 22),
+            const SizedBox(height: 4),
+            Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildFooter() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-      color: Colors.black87,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      color: const Color(0xFF111827),
       child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ElevatedButton.icon(
-              onPressed: _isCropping ? null : _rotate,
-              icon: const Icon(Icons.rotate_right, color: Colors.white),
-              label: const Text('Rotate 90°', style: TextStyle(color: Colors.white)),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.white24),
+            Row(
+              children: [
+                const Icon(Icons.zoom_out, color: Colors.white70, size: 18),
+                Expanded(
+                  child: Slider(
+                    value: _zoom.clamp(1.0, 5.0),
+                    min: 1.0,
+                    max: 5.0,
+                    activeColor: const Color(0xFF4A3AFF),
+                    inactiveColor: Colors.white24,
+                    onChanged: _isCropping || _image == null ? null : _setZoom,
+                  ),
+                ),
+                const Icon(Icons.zoom_in, color: Colors.white70, size: 18),
+                const SizedBox(width: 6),
+                Text('${_zoom.toStringAsFixed(1)}x', style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
+              ],
             ),
-            const SizedBox(height: 12),
-            const Text('Pinch to zoom, drag to position', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 4),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _buildEditToolButton(icon: Icons.rotate_left, label: 'Rotate -90°', onTap: _isCropping ? null : () => _rotate(clockwise: false)),
+                  _buildEditToolButton(icon: Icons.rotate_right, label: 'Rotate +90°', onTap: _isCropping ? null : () => _rotate(clockwise: true)),
+                  _buildEditToolButton(icon: Icons.flip, label: 'Flip', onTap: _isCropping ? null : _flipHorizontal),
+                  _buildEditToolButton(
+                    icon: _circularGuide ? Icons.crop_square : Icons.circle_outlined,
+                    label: _circularGuide ? 'Square Guide' : 'Circle Guide',
+                    onTap: _isCropping ? null : () => setState(() => _circularGuide = !_circularGuide),
+                  ),
+                  _buildEditToolButton(icon: Icons.refresh, label: 'Reset', onTap: _isCropping ? null : _resetEdits),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: (_isCropping || _image == null) ? null : _cropAndReturn,
+                icon: const Icon(Icons.check_circle_outline, color: Colors.white),
+                label: const Text('Crop & Upload Profile Photo', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF093A7A),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
             const SizedBox(height: 6),
             Text(
-              'The square inside the frame is saved as your profile picture.',
+              'Pinch or use slider to zoom, drag to position before uploading.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey[400], fontSize: 12),
+              style: TextStyle(color: Colors.grey[400], fontSize: 11),
             ),
           ],
         ),
@@ -1390,15 +1709,30 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
   }
 }
 
-/// Frame and thirds guides drawn over the preview. The frame is a square because
-/// that is exactly what gets saved, so the preview no longer lies about the result.
 class CropOverlayPainter extends CustomPainter {
+  final bool circularGuide;
+  const CropOverlayPainter({this.circularGuide = true});
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (circularGuide) {
+      final path = Path()
+        ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
+        ..addOval(Rect.fromLTWH(2, 2, size.width - 4, size.height - 4))
+        ..fillType = PathFillType.evenOdd;
+      canvas.drawPath(path, Paint()..color = Colors.black.withOpacity(0.45));
+      canvas.drawOval(
+        Rect.fromLTWH(2, 2, size.width - 4, size.height - 4),
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    }
     final frame = Paint()
-      ..color = Colors.white
+      ..color = circularGuide ? Colors.white38 : Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
+      ..strokeWidth = circularGuide ? 1 : 2;
     canvas.drawRect(Rect.fromLTWH(1, 1, size.width - 2, size.height - 2), frame);
 
     final guide = Paint()
@@ -1413,5 +1747,5 @@ class CropOverlayPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant CropOverlayPainter oldDelegate) => oldDelegate.circularGuide != circularGuide;
 }

@@ -72,8 +72,20 @@ class _BiometricAuthWrapperState extends State<BiometricAuthWrapper> with Single
       final bool didAuthenticate = await auth.authenticate(localizedReason: 'Scan your fingerprint or use PIN to unlock Dhankund', biometricOnly: false, persistAcrossBackgrounding: true);
       if (mounted) {
         if (didAuthenticate) {
-          setState(() { _isScanning = false; _showSuccessAnimation = true; _message = 'Authenticated successfully!'; });
-          await Future.delayed(const Duration(milliseconds: 1000));
+          setState(() { _isScanning = false; _message = 'Restoring your session...'; });
+          final sessionOk = await ApiClient.ensureFreshSession();
+          if (!mounted) return;
+          if (!sessionOk) {
+            setState(() {
+              _showSuccessAnimation = false;
+              _showPasswordFallback = true;
+              _message = 'Session expired';
+              _passwordError = 'Your session expired. Enter your password once to renew fingerprint login.';
+            });
+            return;
+          }
+          setState(() { _showSuccessAnimation = true; _message = 'Authenticated successfully!'; });
+          await Future.delayed(const Duration(milliseconds: 600));
           if (mounted) { setState(() { _isAuthenticated = true; BiometricAuthWrapper.authenticatedThisSession = true; }); }
         } else { setState(() { _isScanning = false; _message = 'Fingerprint not recognized. Tap icon to try again.'; }); }
       }
@@ -85,19 +97,26 @@ class _BiometricAuthWrapperState extends State<BiometricAuthWrapper> with Single
     if (password.isEmpty) return;
     setState(() { _isVerifyingPassword = true; _passwordError = null; });
     try {
-      await ApiService().me();
-      final prefs = await SharedPreferences.getInstance();
-      // Re-verify password against the API
-      try {
-        await ApiClient.post('/api/v1/auth/verify-password', {'password': password});
-      } catch (_) {
-        if (mounted) setState(() { _isVerifyingPassword = false; _passwordError = 'Incorrect password. Please try again.'; });
-        return;
+      final email = (ApiClient.currentUserEmail ?? '').trim();
+      if (email.isNotEmpty) {
+        try {
+          await ApiService().login(email: email, password: password);
+        } on ApiException catch (e) {
+          if (mounted) setState(() { _isVerifyingPassword = false; _passwordError = e.message.isNotEmpty ? e.message : 'Incorrect password. Please try again.'; });
+          return;
+        }
+      } else {
+        await ApiService().me();
+        try {
+          await ApiClient.post('/api/v1/auth/verify-password', {'password': password});
+        } catch (_) {
+          if (mounted) setState(() { _isVerifyingPassword = false; _passwordError = 'Incorrect password. Please try again.'; });
+          return;
+        }
       }
-      final enabled = prefs.getBool('biometric_enabled') ?? false;
       if (mounted) {
         setState(() { _isVerifyingPassword = false; _showSuccessAnimation = true; _message = 'Authenticated successfully!'; });
-        await Future.delayed(const Duration(milliseconds: 1000));
+        await Future.delayed(const Duration(milliseconds: 600));
         if (mounted) { setState(() { _isAuthenticated = true; BiometricAuthWrapper.authenticatedThisSession = true; _passwordController.clear(); }); }
       }
     } catch (e) {

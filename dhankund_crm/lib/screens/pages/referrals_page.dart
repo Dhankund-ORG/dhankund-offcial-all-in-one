@@ -65,10 +65,16 @@ class _ReferralsPageState extends State<ReferralsPage> {
     }
   }
 
-  String _getReferrerName(String? referrerId) {
+  String _getReferrerName(Map<String, dynamic> ref) {
+    final serverName = (ref['referrer_name'] ?? '').toString().trim();
+    if (serverName.isNotEmpty && serverName != 'null') return serverName;
+    final referrerId = ref['referrer_id']?.toString();
     if (referrerId == null || referrerId.isEmpty) return 'Guest Referrer';
-    if (referrerId.toLowerCase() == 'website') return 'Website Lead (Contact Us)';
-    final user = _users.firstWhere((u) => u['uid'] == referrerId, orElse: () => {});
+    final low = referrerId.toLowerCase();
+    if (low == 'website') return 'Website Lead (Contact Us)';
+    if (low == 'whatsapp') return 'WhatsApp Lead';
+    if (low == 'admin') return 'Admin Referral';
+    final user = _users.firstWhere((u) => u['uid'] == referrerId || u['id'] == referrerId, orElse: () => {});
     if (user.isNotEmpty) {
       return '${user['name']} (${user['role'] ?? 'DSA'})';
     }
@@ -913,7 +919,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                           final ref = _referrals[index];
                           final status = ref['status']?.toString() ?? 'Invited';
                           final statusColor = _getStatusColor(status);
-                          final referrerName = _getReferrerName(ref['referrer_id']);
+                          final referrerName = _getReferrerName(ref);
                           
                           // Wallet reward amount based on loan amount slab
                           double loanAmount = double.tryParse(ref['estimated_amount']?.toString() ?? '0') ?? 0;
