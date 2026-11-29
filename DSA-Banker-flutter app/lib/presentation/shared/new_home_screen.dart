@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:io' as io;
@@ -134,7 +135,7 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
     final myStatuses = grouped[myUid] ?? [];
     final hasMyStatus = myStatuses.isNotEmpty;
     final otherUids = grouped.keys.where((u) => u != myUid).toList();
-    return Container(height: 115, padding: const EdgeInsets.symmetric(vertical: 12), decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Color(0xFFEFEFEF), width: 1))), child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+    return Container(height: 122, padding: const EdgeInsets.symmetric(vertical: 8), decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Color(0xFFEFEFEF), width: 1))), child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
       StatusCircle(label: 'My Status', hasActiveStatus: hasMyStatus, isMe: true, profilePictureUrl: _currentUserProfile['profilePictureUrl'], onTap: () {
         if (hasMyStatus) {
           showGeneralDialog(context: context, barrierDismissible: true, barrierLabel: 'Status', barrierColor: Colors.black, pageBuilder: (context, _, __) => StatusViewerDialog(userName: (_currentUserProfile['name'] ?? 'Me').toString(), userRole: (_currentUserProfile['role'] ?? 'User').toString(), userCompany: (_currentUserProfile['company'] ?? '').toString(), statuses: myStatuses, currentUid: myUid));
@@ -177,7 +178,30 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
       ])),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title.toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1A1D1F))), const SizedBox(height: 4), ExpandableText(text: content.toString())])),
       const SizedBox(height: 8),
-      if (imageUrl != null && imageUrl.isNotEmpty) AspectRatio(aspectRatio: 1.0, child: CachedNetworkImage(imageUrl: imageUrl, width: double.infinity, fit: BoxFit.cover, memCacheWidth: 800, placeholder: (context, url) => Shimmer.fromColors(baseColor: Colors.grey[200]!, highlightColor: Colors.grey[100]!, child: Container(color: Colors.white)), errorWidget: (context, url, error) => const SizedBox.shrink())),
+      if (imageUrl != null && imageUrl.isNotEmpty)
+        GestureDetector(
+          onTap: () => _viewFullPostImage(context, imageUrl.toString()),
+          child: Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(maxHeight: 450),
+            color: const Color(0xFFF8F9FA),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: CachedNetworkImage(
+                imageUrl: imageUrl,
+                width: double.infinity,
+                fit: BoxFit.contain,
+                memCacheWidth: 1080,
+                placeholder: (context, url) => Shimmer.fromColors(
+                  baseColor: Colors.grey[200]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: Container(height: 250, color: Colors.white),
+                ),
+                errorWidget: (context, url, error) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
       const SizedBox(height: 8),
     ]));
   }
@@ -230,39 +254,436 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
     final imageUrl = data['imageUrl'];
     final timestamp = data['timestamp'];
     final likes = List<String>.from((data['likes'] ?? []).map((e) => e.toString()));
+    final comments = List<dynamic>.from(data['comments'] ?? []);
     final authorMobile = (data['mobile'] ?? '').toString();
     final isLiked = likes.contains(myUid);
     final postUid = (data['uid'] ?? '').toString();
-    return Container(margin: const EdgeInsets.only(bottom: 8), decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Color(0xFFEFEFEF), width: 1))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Row(children: [
-        InkWell(onTap: () { if (postUid == myUid) setState(() => _selectedIndex = 4); }, borderRadius: BorderRadius.circular(20), child: CircleAvatar(radius: 20, backgroundColor: const Color(0xFF093A7A).withOpacity(0.1), backgroundImage: profilePic != null ? CachedNetworkImageProvider(profilePic) : null, child: profilePic == null ? const Icon(Icons.person, color: Color(0xFF093A7A), size: 20) : null)),
-        const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(authorName.toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)), Text('$authorRole • $authorCompany • ${_formatPostTime(timestamp)}', style: const TextStyle(color: Colors.grey, fontSize: 12))])),
-        if (postUid == myUid || _isAdmin) IconButton(icon: const Icon(Icons.more_horiz, color: Colors.grey), onPressed: () async { final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: const Text('Delete Post'), content: const Text('Are you sure you want to delete this post?'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete', style: TextStyle(color: Colors.red)))])); if (confirm == true) { setState(() => _newsFeed.removeWhere((item) => (item['id'] ?? '').toString() == docId)); _api.deleteNewsFeedPost(docId).catchError((_) => _refreshSocial()); } }),
-      ])),
-      if (content.toString().isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: ExpandableText(text: content.toString())),
-      const SizedBox(height: 8),
-      if (imageUrl != null && imageUrl.toString().isNotEmpty) GestureDetector(onTap: () => _viewFullPostImage(context, imageUrl.toString()), child: AspectRatio(aspectRatio: 1.0, child: CachedNetworkImage(imageUrl: imageUrl.toString(), width: double.infinity, fit: BoxFit.cover, memCacheWidth: 800, placeholder: (context, url) => Shimmer.fromColors(baseColor: Colors.grey[200]!, highlightColor: Colors.grey[100]!, child: Container(color: Colors.white)), errorWidget: (context, url, error) => const SizedBox.shrink()))),
-      const SizedBox(height: 8),
-      if (likes.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Row(children: [const Icon(Icons.thumb_up, color: Color(0xFF093A7A), size: 14), const SizedBox(width: 6), Text('${likes.length}', style: TextStyle(color: Colors.grey[700], fontSize: 13))])),
-      const Divider(height: 1, thickness: 0.5, color: Color(0xFFEFEFEF)),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-        Expanded(child: InkWell(onTap: () {
-          setState(() {
-            final l = List<dynamic>.from(data['likes'] ?? []);
-            if (isLiked) { l.remove(myUid); } else { l.add(myUid); }
-            data['likes'] = l;
-          });
-          _api.toggleNewsFeedLike(docId).catchError((_) {
-            setState(() {
-              final l = List<dynamic>.from(data['likes'] ?? []);
-              if (isLiked) { l.add(myUid); } else { l.remove(myUid); }
-              data['likes'] = l;
-            });
-          });
-        }, child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(isLiked ? Icons.thumb_up : Icons.thumb_up_alt_outlined, color: isLiked ? const Color(0xFF093A7A) : Colors.grey[600], size: 20), const SizedBox(width: 8), Text('Like', style: TextStyle(color: isLiked ? const Color(0xFF093A7A) : Colors.grey[600], fontWeight: FontWeight.w600, fontSize: 14))])))),
-        if (authorMobile.isNotEmpty && postUid != myUid) Expanded(child: InkWell(onTap: () => _contactAuthor(context, authorMobile, authorName.toString()), child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.chat_bubble_outline, color: Color(0xFF27AE60), size: 20), const SizedBox(width: 8), const Text('WhatsApp', style: TextStyle(color: Color(0xFF27AE60), fontWeight: FontWeight.w600, fontSize: 14))])))),
-      ])),
-    ]));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFEFEFEF), width: 1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(
+              children: [
+                InkWell(
+                  onTap: () {
+                    if (postUid == myUid) setState(() => _selectedIndex = 4);
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: CircleAvatar(
+                    radius: 20,
+                    backgroundColor: const Color(0xFF093A7A).withOpacity(0.1),
+                    backgroundImage: profilePic != null ? CachedNetworkImageProvider(profilePic) : null,
+                    child: profilePic == null ? const Icon(Icons.person, color: Color(0xFF093A7A), size: 20) : null,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(authorName.toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      Text('$authorRole • $authorCompany • ${_formatPostTime(timestamp)}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                if (authorMobile.isNotEmpty && postUid != myUid)
+                  IconButton(
+                    icon: const Icon(Icons.chat_bubble, color: Color(0xFF27AE60), size: 20),
+                    tooltip: 'WhatsApp Author',
+                    onPressed: () => _contactAuthor(context, authorMobile, authorName.toString()),
+                  ),
+                if (postUid == myUid || _isAdmin)
+                  IconButton(
+                    icon: const Icon(Icons.more_horiz, color: Colors.grey),
+                    onPressed: () async {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Delete Post'),
+                          content: const Text('Are you sure you want to delete this post?'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+                          ],
+                        ),
+                      );
+                      if (confirm == true) {
+                        setState(() => _newsFeed.removeWhere((item) => (item['id'] ?? '').toString() == docId));
+                        _api.deleteNewsFeedPost(docId).catchError((_) => _refreshSocial());
+                      }
+                    },
+                  ),
+              ],
+            ),
+          ),
+          if (content.toString().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: ExpandableText(text: content.toString()),
+            ),
+          const SizedBox(height: 8),
+          if (imageUrl != null && imageUrl.toString().isNotEmpty)
+            GestureDetector(
+              onTap: () => _viewFullPostImage(context, imageUrl.toString()),
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 480),
+                color: const Color(0xFFF8F9FA),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: CachedNetworkImage(
+                    imageUrl: imageUrl.toString(),
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    memCacheWidth: 1080,
+                    placeholder: (context, url) => Shimmer.fromColors(
+                      baseColor: Colors.grey[200]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Container(height: 250, color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          if (likes.isNotEmpty || comments.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  if (likes.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: const BoxDecoration(color: Color(0xFFE0245E), shape: BoxShape.circle),
+                      child: const Icon(Icons.favorite, color: Colors.white, size: 11),
+                    ),
+                    const SizedBox(width: 6),
+                    Text('${likes.length}', style: TextStyle(color: Colors.grey[700], fontSize: 13, fontWeight: FontWeight.bold)),
+                  ],
+                  const Spacer(),
+                  if (comments.isNotEmpty)
+                    InkWell(
+                      onTap: () => _openCommentsModal(context, docId, data),
+                      child: Text('${comments.length} Comments', style: TextStyle(color: Colors.grey[600], fontSize: 12, fontWeight: FontWeight.w500)),
+                    ),
+                ],
+              ),
+            ),
+          const Divider(height: 1, thickness: 0.5, color: Color(0xFFEFEFEF)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                // Love reaction
+                Expanded(
+                  child: InkWell(
+                    onTap: () {
+                      setState(() {
+                        final l = List<dynamic>.from(data['likes'] ?? []);
+                        if (isLiked) {
+                          l.remove(myUid);
+                        } else {
+                          l.add(myUid);
+                        }
+                        data['likes'] = l;
+                      });
+                      _api.toggleNewsFeedLike(docId).catchError((_) {
+                        setState(() {
+                          final l = List<dynamic>.from(data['likes'] ?? []);
+                          if (isLiked) {
+                            l.add(myUid);
+                          } else {
+                            l.remove(myUid);
+                          }
+                          data['likes'] = l;
+                        });
+                      });
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            isLiked ? Icons.favorite : Icons.favorite_border,
+                            color: isLiked ? const Color(0xFFE0245E) : Colors.grey[600],
+                            size: 20,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Love',
+                            style: TextStyle(
+                              color: isLiked ? const Color(0xFFE0245E) : Colors.grey[700],
+                              fontWeight: isLiked ? FontWeight.bold : FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                // Comment
+                Expanded(
+                  child: InkWell(
+                    onTap: () => _openCommentsModal(context, docId, data),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.mode_comment_outlined, color: Colors.grey[600], size: 19),
+                          const SizedBox(width: 6),
+                          Text(
+                            comments.isNotEmpty ? 'Comment (${comments.length})' : 'Comment',
+                            style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                // Share
+                Expanded(
+                  child: InkWell(
+                    onTap: () => _sharePost(context, data),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.share_outlined, color: Colors.grey[600], size: 19),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Share',
+                            style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openCommentsModal(BuildContext context, String docId, Map<String, dynamic> postData) {
+    final TextEditingController commentCtrl = TextEditingController();
+    bool isSubmitting = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          final comments = List<Map<String, dynamic>>.from((postData['comments'] ?? []).map((e) => Map<String, dynamic>.from(e)));
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+            child: Container(
+              height: MediaQuery.of(context).size.height * 0.65,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Comments (${comments.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                    ],
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: comments.isEmpty
+                        ? const Center(child: Text('No comments yet. Be the first to comment!', style: TextStyle(color: Colors.grey)))
+                        : ListView.builder(
+                            itemCount: comments.length,
+                            itemBuilder: (context, idx) {
+                              final c = comments[idx];
+                              final cName = c['name'] ?? 'User';
+                              final cText = c['text'] ?? '';
+                              final cRole = c['role'] ?? 'Partner';
+                              final cPic = c['profilePictureUrl'];
+                              final cTime = _formatPostTime(c['timestamp']);
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 16,
+                                      backgroundColor: const Color(0xFF093A7A).withOpacity(0.1),
+                                      backgroundImage: cPic != null ? CachedNetworkImageProvider(cPic) : null,
+                                      child: cPic == null ? const Icon(Icons.person, color: Color(0xFF093A7A), size: 16) : null,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Container(
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(color: const Color(0xFFF5F7FA), borderRadius: BorderRadius.circular(12)),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Text(cName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                                Text(cTime, style: const TextStyle(color: Colors.grey, fontSize: 10)),
+                                              ],
+                                            ),
+                                            Text(cRole, style: const TextStyle(color: Colors.grey, fontSize: 10)),
+                                            const SizedBox(height: 4),
+                                            Text(cText, style: const TextStyle(fontSize: 13, color: Colors.black87)),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: commentCtrl,
+                            decoration: InputDecoration(
+                              hintText: 'Write a comment...',
+                              hintStyle: const TextStyle(fontSize: 13),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                              filled: true,
+                              fillColor: const Color(0xFFF5F7FA),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: isSubmitting
+                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.send, color: Color(0xFF093A7A)),
+                          onPressed: isSubmitting
+                              ? null
+                              : () async {
+                                  final text = commentCtrl.text.trim();
+                                  if (text.isEmpty) return;
+                                  setModalState(() => isSubmitting = true);
+                                  try {
+                                    final res = await _api.addNewsFeedComment(docId, text);
+                                    commentCtrl.clear();
+                                    final newComment = res['comment'];
+                                    if (newComment != null) {
+                                      final currentComments = List<dynamic>.from(postData['comments'] ?? []);
+                                      currentComments.add(newComment);
+                                      setState(() {
+                                        postData['comments'] = currentComments;
+                                      });
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to add comment: $e')));
+                                    }
+                                  } finally {
+                                    setModalState(() => isSubmitting = false);
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _sharePost(BuildContext context, Map<String, dynamic> data) {
+    final authorName = data['name'] ?? 'User';
+    final content = data['content'] ?? '';
+    final imageUrl = data['imageUrl'] as String?;
+    final shareText = "Dhankund Social Wall Post by $authorName:\n\n$content" +
+        (imageUrl != null && imageUrl.isNotEmpty ? "\n\nPhoto: $imageUrl" : "") +
+        "\n\nDownload Dhankund App: https://dhankund.com";
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2))),
+              const SizedBox(height: 16),
+              const Text('Share Post', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 16),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: const BoxDecoration(color: Color(0xFF25D366), shape: BoxShape.circle),
+                  child: const Icon(Icons.chat, color: Colors.white, size: 20),
+                ),
+                title: const Text('Share via WhatsApp', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text('Send this post directly to WhatsApp contacts or groups'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final encoded = Uri.encodeComponent(shareText);
+                  final uri = Uri.parse("https://wa.me/?text=$encoded");
+                  try {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open WhatsApp')));
+                    }
+                  }
+                },
+              ),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: const Color(0xFF093A7A).withOpacity(0.1), shape: BoxShape.circle),
+                  child: const Icon(Icons.copy, color: Color(0xFF093A7A), size: 20),
+                ),
+                title: const Text('Copy Post Text & Link', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text('Copy to clipboard to share anywhere'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await Clipboard.setData(ClipboardData(text: shareText));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Post copied to clipboard!')));
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _contactAuthor(BuildContext context, String mobile, String name) async {

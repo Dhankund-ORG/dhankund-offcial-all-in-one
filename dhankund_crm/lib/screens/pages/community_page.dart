@@ -256,13 +256,15 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
-                      height: 120,
+                      constraints: const BoxConstraints(maxHeight: 300),
                       width: double.infinity,
                       color: AppTheme.obsidianLight,
-                      child: const Center(
-                        child: Text(
-                          'Attachment: Banner image loaded successfully',
-                          style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                      child: Image.network(
+                        post['imageUrl'].toString(),
+                        fit: BoxFit.contain,
+                        errorBuilder: (ctx, err, st) => const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('Image attachment unavailable', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
                         ),
                       ),
                     ),
@@ -317,12 +319,43 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
                   feed['content'] ?? '',
                   style: const TextStyle(color: AppTheme.textPrimary, height: 1.4),
                 ),
+                if (feed['imageUrl'] != null && feed['imageUrl'].toString().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      constraints: const BoxConstraints(maxHeight: 400),
+                      width: double.infinity,
+                      color: AppTheme.obsidianLight,
+                      child: Image.network(
+                        feed['imageUrl'].toString(),
+                        fit: BoxFit.contain,
+                        loadingBuilder: (context, child, loadingProgress) {
+                          if (loadingProgress == null) return child;
+                          return Container(
+                            height: 200,
+                            color: AppTheme.obsidianLight,
+                            child: const Center(child: CircularProgressIndicator(color: AppTheme.royalGold)),
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) => Container(
+                          padding: const EdgeInsets.all(16),
+                          child: const Text('Could not load image', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   children: [
                     const Icon(Icons.favorite, color: AppTheme.rubyRed, size: 16),
                     const SizedBox(width: 6),
                     Text('$likes Likes', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                    const SizedBox(width: 16),
+                    const Icon(Icons.mode_comment_outlined, color: AppTheme.textSecondary, size: 15),
+                    const SizedBox(width: 6),
+                    Text('${(feed['comments'] as List?)?.length ?? 0} Comments', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
                   ],
                 ),
               ],

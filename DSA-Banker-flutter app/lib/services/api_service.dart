@@ -266,6 +266,20 @@ class ApiService {
   Future<void> createNewsFeedPost({required String content, String? imageUrl}) async { await ApiClient.post('/api/v1/news-feed', {'content': content, 'imageUrl': imageUrl}); }
   Future<void> deleteNewsFeedPost(String id) async { await ApiClient.delete('/api/v1/news-feed/' + id); }
   Future<void> toggleNewsFeedLike(String id) async { await ApiClient.patch('/api/v1/news-feed/' + id + '/like', {}); }
+  Future<Map<String, dynamic>> addNewsFeedComment(String id, String text) async {
+    final res = await ApiClient.post('/api/v1/news-feed/' + id + '/comments', {'text': text});
+    return (res is Map<String, dynamic>) ? res : {};
+  }
+  Future<List<Map<String, dynamic>>> fetchBankerSharedFiles() async {
+    final data = await ApiClient.get('/api/v1/banker/shared-files');
+    return _asList(data);
+  }
+  Future<void> updateBankerSharedFileStatus(String id, String status, {String? remarks}) async {
+    await ApiClient.patch('/api/v1/banker/shared-files/' + id + '/status', {
+      'status': status,
+      if (remarks != null) 'banker_remarks': remarks,
+    });
+  }
 
   Future<List<Map<String, dynamic>>> fetchStatuses() async { final data = await ApiClient.get('/api/v1/statuses'); return _asList(data); }
   Future<void> createStatus({required String text, int gradientIndex = 0, String? mediaUrl, String mediaType = 'text'}) async { await ApiClient.post('/api/v1/statuses', {'text': text, 'gradientIndex': gradientIndex, 'mediaUrl': mediaUrl, 'mediaType': mediaType}); }

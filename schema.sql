@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS news_feed (
   content TEXT,
   imageUrl TEXT,
   likes TEXT,
+  comments TEXT,
   timestamp TEXT
 );
 
@@ -271,6 +272,34 @@ CREATE TABLE IF NOT EXISTS bank_policies (
   uploaded_by_name TEXT,
   uploaded_by_mobile TEXT,
   rejection_reason TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS banker_shared_files (
+  id TEXT PRIMARY KEY,
+  banker_id TEXT NOT NULL,
+  banker_name TEXT,
+  banker_email TEXT,
+  banker_mobile TEXT,
+  bank_name TEXT,
+  lead_id TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_mobile TEXT NOT NULL,
+  customer_email TEXT,
+  loan_type TEXT NOT NULL,
+  loan_amount REAL NOT NULL,
+  cibil_score INTEGER,
+  monthly_income REAL,
+  employment_type TEXT,
+  city TEXT,
+  document_url TEXT,
+  matched_policy_id TEXT,
+  policy_notes TEXT,
+  status TEXT NOT NULL DEFAULT 'New',
+  banker_remarks TEXT,
+  shared_by_uid TEXT,
+  shared_by_name TEXT,
+  created_at TEXT,
   updated_at TEXT
 );
 

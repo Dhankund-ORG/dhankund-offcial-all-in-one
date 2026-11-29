@@ -505,6 +505,25 @@ class ApiService {
     return _asList(data);
   }
 
+  Future<List<Map<String, dynamic>>> fetchCrmBankerSharedFiles() async {
+    final data = await ApiClient.get('/api/v1/crm/banker-shared-files');
+    return _asList(data);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchBankersMatchingPolicy({String? loanType, num? loanAmount, int? cibil}) async {
+    final q = <String, String>{};
+    if (loanType != null && loanType.isNotEmpty) q['loan_type'] = loanType;
+    if (loanAmount != null) q['loan_amount'] = loanAmount.toString();
+    if (cibil != null) q['cibil_score'] = cibil.toString();
+    final uri = Uri(path: '/api/v1/crm/bankers-matching-policy', queryParameters: q.isNotEmpty ? q : null);
+    final data = await ApiClient.get(uri.toString());
+    return _asList(data);
+  }
+
+  Future<void> shareFileWithBanker(Map<String, dynamic> payload) async {
+    await ApiClient.post('/api/v1/crm/share-file-banker', payload);
+  }
+
   Future<List<Map<String, dynamic>>> fetchStatuses() async {
     final data = await ApiClient.get('/api/v1/statuses');
     return _asList(data);
