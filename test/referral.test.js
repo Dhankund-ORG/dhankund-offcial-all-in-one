@@ -153,4 +153,6 @@ test('worker.js issues refreshToken and provides /api/v1/auth/refresh', () => {
   assert.ok(workerSrc.includes("app.post('/api/v1/auth/refresh'"), 'refresh route must exist');
   assert.ok(workerSrc.includes("purpose: 'refresh'"), 'refresh token must carry refresh purpose');
   assert.ok(workerSrc.includes('refreshToken: refreshToken'), 'login/signup/refresh must return refreshToken');
+  assert.equal(schemaSql.includes('idx_loans_lead_id'), false, 'indexes on newly migrated columns belong in ensureLoanSchema');
+  assert.equal(schemaSql.includes('idx_referrals_lead_id'), false, 'indexes on newly migrated columns belong in ensureReferralSchema');
 });
