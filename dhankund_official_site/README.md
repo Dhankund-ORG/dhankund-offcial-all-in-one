@@ -17,7 +17,6 @@ This project does **not** use Cloudflare Pages or Vercel.
 | --- | --- |
 | `src/app/` | Next.js App Router pages: Home, About, Contact, Privacy, Terms |
 | `worker.js` | Worker entry. Wraps the next-on-pages output and adds live routes: `/blog`, `/blog/:slug`, `/blog/admin`, `/sitemap.xml`, `/robots.txt`, `/api/contact` |
-| `functions/api/` | Pages-style function handlers kept for compatibility (`contact`, `upload`, `download`) |
 | `public/` | Static files (logo, robots.txt, images) |
 | `worker.js` → `getApiBase()` | All business data comes from the shared API at `https://api.dhankund.com` |
 

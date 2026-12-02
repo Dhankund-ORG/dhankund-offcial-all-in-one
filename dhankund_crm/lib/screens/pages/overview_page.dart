@@ -15,7 +15,7 @@ class OverviewPage extends StatefulWidget {
 }
 
 class _OverviewPageState extends State<OverviewPage> {
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
   bool _isLoading = true;
   Map<String, dynamic> _metrics = {};
   List<Map<String, dynamic>> _recentDsa = [];
@@ -30,9 +30,9 @@ class _OverviewPageState extends State<OverviewPage> {
   Future<void> _loadOverviewData() async {
     setState(() => _isLoading = true);
     try {
-      final metrics = await _firestoreService.fetchOverviewMetrics();
-      final dsaList = await _firestoreService.fetchRegistrations('DSA');
-      final bankerList = await _firestoreService.fetchRegistrations('Banker');
+      final metrics = await _apiService.fetchOverviewMetrics();
+      final dsaList = await _apiService.fetchRegistrations('DSA');
+      final bankerList = await _apiService.fetchRegistrations('Banker');
 
       setState(() {
         _metrics = metrics;

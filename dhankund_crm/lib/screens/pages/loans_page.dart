@@ -13,7 +13,7 @@ class LoansPage extends StatefulWidget {
 }
 
 class _LoansPageState extends State<LoansPage> {
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
   final CloudflareR2Service _r2Service = CloudflareR2Service();
   bool _isLoading = false;
   List<Map<String, dynamic>> _applications = [];
@@ -40,7 +40,7 @@ class _LoansPageState extends State<LoansPage> {
   Future<void> _loadApplications() async {
     setState(() => _isLoading = true);
     try {
-      final list = await _firestoreService.fetchLoanApplications();
+      final list = await _apiService.fetchLoanApplications();
       setState(() {
         _applications = list;
         _isLoading = false;
@@ -139,7 +139,7 @@ class _LoansPageState extends State<LoansPage> {
   Future<void> _updateStatus(String docId, String newStatus) async {
     setState(() => _isLoading = true);
     try {
-      await _firestoreService.updateLoanStatus(docId, newStatus);
+      await _apiService.updateLoanStatus(docId, newStatus);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Loan application status updated to $newStatus!'),
@@ -1387,7 +1387,7 @@ class _LoansPageState extends State<LoansPage> {
 
                     try {
                       if (isEditMode) {
-                        await _firestoreService.updateLoanApplication(
+                        await _apiService.updateLoanApplication(
                           docId: existingLead['id'],
                           loanType: loanType,
                           fullName: fullName,
@@ -1429,7 +1429,7 @@ class _LoansPageState extends State<LoansPage> {
                           ),
                         );
                       } else {
-                        await _firestoreService.createLoanApplication(
+                        await _apiService.createLoanApplication(
                           loanType: loanType,
                           fullName: fullName,
                           mobileNumber: mobileNumber,
@@ -1678,10 +1678,10 @@ class _LoansPageState extends State<LoansPage> {
                           });
 
                           try {
-                            // Log action to firestore
-                            await _firestoreService.updateLoanStatus(lead['id'], lead['status'] ?? 'Pending Details');
+                            // Log action to the API
+                            await _apiService.updateLoanStatus(lead['id'], lead['status'] ?? 'Pending Details');
                             
-                            await _firestoreService.updateLoanApplication(
+                            await _apiService.updateLoanApplication(
                               docId: lead['id'],
                               loanType: lead['loan_type'] ?? 'Personal Loan',
                               fullName: lead['full_name'] ?? '',

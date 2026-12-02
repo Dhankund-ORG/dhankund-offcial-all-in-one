@@ -13,7 +13,7 @@ class RegistrationsPage extends StatefulWidget {
 
 class _RegistrationsPageState extends State<RegistrationsPage> with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
   final CloudflareR2Service _r2Service = CloudflareR2Service();
 
   bool _isLoading = false;
@@ -55,7 +55,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
   Future<void> _loadRegistrations() async {
     setState(() => _isLoading = true);
     try {
-      final list = await _firestoreService.fetchRegistrations(_currentRoleType);
+      final list = await _apiService.fetchRegistrations(_currentRoleType);
       setState(() {
         _registrations = list;
         _isLoading = false;
@@ -104,7 +104,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
         'about': reg['about'],
       };
 
-      await _firestoreService.updateRegistrationStatus(
+      await _apiService.updateRegistrationStatus(
         collection: collection,
         docId: docId,
         uid: uid,
@@ -146,7 +146,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
           final docId = reg['id'];
           final uid = reg['uid'] ?? '';
           
-          await _firestoreService.deleteUserRecord(
+          await _apiService.deleteUserRecord(
             uid: uid,
             collection: collection,
             docId: docId,
