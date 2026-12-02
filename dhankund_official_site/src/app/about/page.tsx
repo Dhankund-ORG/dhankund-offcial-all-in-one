@@ -25,7 +25,7 @@ export default function About() {
             <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
               <h3 className="text-xl font-bold text-slate-900 mb-3">Our Vision</h3>
               <p className="text-slate-600">
-                To emerge as India's most trusted and reliable financial partner, empowering millions of individuals and expanding a robust B2B network of successful Direct Selling Agents.
+                To emerge as India&apos;s most trusted and reliable financial partner, empowering millions of individuals and expanding a robust B2B network of successful Direct Selling Agents.
               </p>
             </div>
           </div>

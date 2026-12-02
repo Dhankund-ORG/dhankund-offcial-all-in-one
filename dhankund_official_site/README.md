@@ -6,9 +6,9 @@ The public website for Dhankund Global Private Limited. Built with **Next.js 15 
 
 This project does **not** use Cloudflare Pages or Vercel.
 
-- `wrangler.toml` contains `main = "worker.js"` and `[assets] directory = ".vercel/output/static"`.
+- `wrangler.toml` contains `main = "worker.js"` and `[assets] directory = ".open-next/assets"`.
 - Production is deployed with `npx wrangler deploy --env production` from GitHub Actions.
-- The build script is named `build:cloudflare`. It uses `@cloudflare/next-on-pages`, which only produces Worker-compatible output; the deployment target is still a Worker.
+- The build script is named `build:cloudflare`. It uses `@opennextjs/cloudflare`, which emits a Worker (`.open-next/worker.js`) plus static assets; the deployment target is still a Worker.
 - `apex_redirect_worker.js` (deployed with `wrangler.apex.toml`) 301-redirects `dhankund.com` to `www.dhankund.com`.
 
 ## How the site is served
@@ -16,7 +16,7 @@ This project does **not** use Cloudflare Pages or Vercel.
 | Piece | What it does |
 | --- | --- |
 | `src/app/` | Next.js App Router pages: Home, About, Contact, Privacy, Terms |
-| `worker.js` | Worker entry. Wraps the next-on-pages output and adds live routes: `/blog`, `/blog/:slug`, `/blog/admin`, `/sitemap.xml`, `/robots.txt`, `/api/contact` |
+| `worker.js` | Worker entry. Wraps the OpenNext worker (`.open-next/worker.js`) and adds live routes: `/blog`, `/blog/:slug`, `/blog/admin`, `/sitemap.xml`, `/robots.txt`, `/api/contact` |
 | `public/` | Static files (logo, robots.txt, images) |
 | `worker.js` → `getApiBase()` | All business data comes from the shared API at `https://api.dhankund.com` |
 
@@ -34,10 +34,10 @@ npm run lint
 
 ```bash
 npm run build              # plain Next.js build
-npm run build:cloudflare   # next-on-pages output for Workers (.vercel/output/static)
+npm run build:cloudflare   # OpenNext Worker output for Workers (.open-next/)
 ```
 
-`npm run build:cloudflare` is the command used by CI.
+`npm run build:cloudflare` is the command used by CI and by the deploy workflow.
 
 ## Deploy
 

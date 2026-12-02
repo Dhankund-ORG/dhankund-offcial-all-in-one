@@ -31,7 +31,13 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Lint Code
-        run: npm run lint || true
+        run: npm run lint
 
       - name: Verify Build
         run: npm run build
+
+      - name: Verify Cloudflare Worker build (OpenNext)
+        run: npm run build:cloudflare
+
+      - name: Validate Worker bundle
+        run: npx wrangler deploy --dry-run --env production

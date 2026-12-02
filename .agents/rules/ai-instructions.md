@@ -15,7 +15,7 @@ Frontend & Backend Deployment: Cloudflare Workers with Assets. The official site
 - DO NOT use Cloudflare Pages in any form.
 - NEVER run `wrangler pages deploy`, `wrangler pages project`, or add `pages_build_output_dir`.
 - Every deployable project MUST have a `wrangler.toml` with a `main` Worker entry and an `[assets] directory = "..."` block, and MUST be deployed with `npx wrangler deploy --env production` from GitHub Actions.
-- The only allowed build adapters are the ones that emit Worker-compatible output into the `[assets]` directory (for the Next.js site: `@cloudflare/next-on-pages` today, `@opennextjs/cloudflare` later). The adapter name must not be confused with the deployment target; the target is always Workers.
+- The only allowed build adapters are the ones that emit Worker-compatible output into the `[assets]` directory (for the Next.js site: `@opennextjs/cloudflare`, which emits `.open-next/worker.js` + `.open-next/assets`). The adapter name must not be confused with the deployment target; the target is always Workers.
 
 Database: Cloudflare D1 (strictly relational SQL database for all unified data). There is exactly one shared D1 database named `dhankund-crm` bound as `DB`.
 

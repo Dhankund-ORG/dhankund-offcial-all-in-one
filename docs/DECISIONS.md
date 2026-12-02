@@ -8,7 +8,7 @@ Short records of the decisions that shape the repository. When a decision change
 
 **Why:** one deployment model, one account, one set of bindings (D1, R2, Email, Durable Objects) reachable from the same Worker. Pages would split hosting, duplicate config, and cannot bind the same resources cleanly.
 
-**Consequences:** no `wrangler pages deploy`, no `pages_build_output_dir`, no Pages build settings. The Next.js adapter name (`@cloudflare/next-on-pages`) is only a build tool; the target is still Workers.
+**Consequences:** no `wrangler pages deploy`, no `pages_build_output_dir`, no Pages build settings. The Next.js adapter name (`@opennextjs/cloudflare`) is only a build tool; the target is still Workers.
 
 ## D2 — One shared D1 database
 
@@ -97,3 +97,11 @@ Short records of the decisions that shape the repository. When a decision change
 **Why:** a partially green run can hide a broken build or a security regression, and an automated review often catches what tests do not.
 
 **Consequences:** wait for the full run, fix valid review comments on the branch, and re-run. Never dismiss a review just to merge. This gate is permanent and applies to agents and humans alike.
+
+## D13 — The site builds with OpenNext on Next.js 15.5.x
+
+**Decision:** the official site builds with `@opennextjs/cloudflare` (1.20.19) and tracks the newest Next.js 15.5.x patch (15.5.29 today). `@cloudflare/next-on-pages` is retired.
+
+**Why:** next-on-pages 1.13.16 supports Next.js `<=15.5.2` only, and 15.5.2 carries critical RCE/DoS advisories. OpenNext supports Next.js `>=15.5.29 <16`, so the security fixes can land without a Next 16 major upgrade.
+
+**Consequences:** `npm run build:cloudflare` emits `.open-next/worker.js` + `.open-next/assets`; `wrangler.toml` points `[assets]` there and the custom `worker.js` imports the generated worker. The compatibility date moved to 2024-09-23 with `nodejs_compat` (OpenNext's minimum). CI now runs the OpenNext build and `wrangler deploy --dry-run`, so the adapter is verified on every PR. `eslint-config-next` 15.x still ships eslintrc-style configs, so `eslint.config.mjs` bridges them with `FlatCompat` from `@eslint/eslintrc`.

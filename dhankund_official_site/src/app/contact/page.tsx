@@ -51,7 +51,7 @@ export default function Contact() {
             <div className="glass-panel p-8">
               <h2 className="text-2xl font-bold text-slate-900 mb-6">Get In Touch</h2>
               <p className="text-slate-600 mb-8">
-                Have questions about our loan services or interested in joining our DSA network? We'd love to hear from you.
+                Have questions about our loan services or interested in joining our DSA network? We&apos;d love to hear from you.
               </p>
 
               <div className="space-y-6">
@@ -102,7 +102,7 @@ export default function Contact() {
 
             {status === "success" && (
               <div className="mb-6 p-4 rounded-lg bg-green-50 border border-green-200 text-green-800">
-                Thank you! Your message has been sent. We'll get back to you soon.
+                Thank you! Your message has been sent. We&apos;ll get back to you soon.
               </div>
             )}
             {status === "error" && (
