@@ -54,7 +54,7 @@ jobs:
         run: bash "${{ github.workspace }}/.github/scripts/install-android-ndk.sh"
 
       - name: Build APK
-        run: flutter build apk --release --android-skip-build-dependency-validation
+        run: bash "${{ github.workspace }}/.github/scripts/flutter-build.sh" flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
