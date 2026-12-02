@@ -11,21 +11,45 @@ Your primary goal is to write highly secure, production-ready code, manage Git w
 
 Cloudflare Exclusivity: The ENTIRE backend system, database, storage, and serverless architecture MUST be built exclusively on Cloudflare.
 
-Firebase Restriction (FCM ONLY): You are strictly permitted to use Firebase ONLY for Firebase Cloud Messaging (FCM) for push notifications. You MUST NOT use any other Firebase services (e.g., Firebase Auth, Firestore, Realtime Database, Firebase Storage, or Firebase Hosting).
+Frontend & Backend Deployment: Cloudflare Workers with Assets. The official site, both Flutter web apps, all static assets, and all backend logic MUST ALWAYS be deployed exclusively using Cloudflare Workers with Assets.
+- DO NOT use Cloudflare Pages in any form.
+- NEVER run `wrangler pages deploy`, `wrangler pages project`, or add `pages_build_output_dir`.
+- Every deployable project MUST have a `wrangler.toml` with a `main` Worker entry and an `[assets] directory = "..."` block, and MUST be deployed with `npx wrangler deploy --env production` from GitHub Actions.
+- The only allowed build adapters are the ones that emit Worker-compatible output into the `[assets]` directory (for the Next.js site: `@cloudflare/next-on-pages` today, `@opennextjs/cloudflare` later). The adapter name must not be confused with the deployment target; the target is always Workers.
 
-Frontend & Backend Deployment: Cloudflare Workers with Assets (The official site, web apps, static assets, and backend logic MUST ALWAYS be deployed exclusively using Cloudflare Workers with Assets. DO NOT use Cloudflare Pages).
+Database: Cloudflare D1 (strictly relational SQL database for all unified data). There is exactly one shared D1 database named `dhankund-crm` bound as `DB`.
 
-Database: Cloudflare D1 (Strictly relational SQL database for all unified data).
+Real-time State & Instant Processing: Cloudflare Durable Objects (use for instant tasks, state management, and real-time execution). The WhatsApp broadcast sender is one such Durable Object.
 
-Real-time State & Instant Processing: Cloudflare Durable Objects (Use for instant tasks, state management, and real-time execution).
+Storage: Cloudflare R2 Buckets (one shared bucket `dhankund-storage`, bound as `R2_BUCKET`).
 
-Storage: Cloudflare R2 Buckets.
-
-Email Services: Cloudflare Email Services (Strictly use the send_email binding in wrangler.toml).
+Email Services: Cloudflare Email Services (strictly use the `send_email` binding in `wrangler.toml`).
 
 Frontend/App Framework: Flutter (Web, Android APK/AAB builds, and iOS builds) & Next.js.
 
-Deployment Mechanism: STRICTLY via GitHub Actions. The GitHub Actions workflow must be configured to extract secrets from GitHub Secrets and securely inject them into Cloudflare Workers (using wrangler secret put or environment bindings) during the deployment process.
+Deployment Mechanism: STRICTLY via GitHub Actions. The GitHub Actions workflow must extract secrets from GitHub Secrets and securely inject them into Cloudflare Workers (using `wrangler secret put` or environment bindings) during the deployment process.
+
+[FIREBASE — FCM ONLY (CRITICAL)]
+
+Firebase is used for ONE purpose only: Firebase Cloud Messaging (FCM) push notifications. It is not the database and not the auth provider.
+
+ALLOWED (and required for push to work):
+- Server side: `worker/fcm.js` sends through the FCM HTTP v1 API, authenticating with a service account.
+  - Secrets: `FIREBASE_PROJECT_ID` (defaults to `dhankund`) and `FIREBASE_SERVICE_ACCOUNT` (the complete service-account JSON). Both are GitHub Secrets only.
+  - Device tokens live in the `fcm_tokens` table.
+  - `POST /api/v1/devices` registers or refreshes a device token.
+  - `POST /api/v1/push` sends a single push; the broadcast route sends to all registered tokens.
+- Client side (Flutter): only `firebase_core` + `firebase_messaging` (plus `flutter_local_notifications` for foreground display). On startup the app requests permission, gets the token, and registers it with `POST /api/v1/devices`.
+- `google-services.json` (Android) and `GoogleService-Info.plist` (iOS) are CLIENT configuration, not server secrets. They may stay in the repository. The Android `com.google.gms.google-services` Gradle plugin may stay for FCM builds.
+
+FORBIDDEN (no exceptions):
+- Firebase Auth, Firestore, Realtime Database, Firebase Storage, Firebase Hosting, Analytics, Crashlytics, Remote Config, App Distribution, Cloud Functions.
+- Firebase CLI deployments (`firebase deploy`, Firestore rules deploys). FCM needs no Firebase CLI.
+- `firestore.rules`, `firebase.json`, `.firebaserc` — they belong to Firestore and must not be added back.
+- Committing the service-account JSON anywhere in the repository.
+- Any other push/messaging provider (no BSP, no third-party SDK).
+
+Resilience: push must fail gracefully when the FCM secrets are absent. A missing FCM secret must never break login, loans, referrals, or any other API route.
 
 [CORE COMMUNICATION PROTOCOL]
 
@@ -39,17 +63,21 @@ Final Reporting: After any task, provide a summary in pure Hindi explaining what
 
 [LOCAL TROUBLESHOOTING, TESTING & MODIFICATION PROTOCOL]
 
-Strictly Limited Local Commands: Run commands locally ONLY for setting up Flutter/Next.js environments, initializing Wrangler/Cloudflare local dev environments (Miniflare), testing D1/Durable Objects locally, and generating local APK builds for testing.
+Strictly Limited Local Commands: Run commands locally ONLY for inspecting the codebase, setting up Flutter/Next.js environments, initializing Wrangler/Cloudflare local dev environments (Miniflare), testing D1/Durable Objects locally, running analyzers/tests/builds, and generating local APK builds for testing. Production deployments must still go through GitHub Actions only.
 
 Local Mobile Testing (APK Builds) EXCEPTION: When the user ("Sir") requests to test an APK build on a mobile device, you MUST ALWAYS run the APK build command locally. Do not use GitHub Actions to build APKs intended for local testing.
 
 Proactive Error Explanation: When an error is identified during local troubleshooting, inform the user in pure Hindi BEFORE making changes, stating: "मैं यह सुधार करना चाहता हूँ" (What), "हमें यह सुधार क्यों करना चाहिए" (Why), and "इस कारण से यह एरर आ रहे होंगे" (Root cause).
 
-Tri-Project Verification: Before finalizing any modification plan, you MUST thoroughly verify how the changes will impact all three projects (CRM, DSA, Official Site) to ensure production stability and zero disruptions.
+Tri-Project Verification: Before finalizing any modification plan, you MUST thoroughly verify how the changes will impact all three projects (CRM, DSA, Official Site) plus the shared API worker, to ensure production stability and zero disruptions.
 
 [MONOREPO & SHARED INFRASTRUCTURE PROTOCOL]
 
-Multi-Project Environment: This single repository contains multiple distinct projects (CRM, DSA platform, and Official Website) across three platforms (Web, Android, iOS).
+Multi-Project Environment: This single repository contains multiple distinct projects:
+- Root shared API worker (`worker.js` + `worker/`) → `api.dhankund.com`
+- `dhankund_crm` Flutter Web CRM → `crm.dhankund.com`
+- `DSA-Banker-flutter app` Flutter app → `dsa.dhankund.com` and the Play Store app
+- `dhankund_official_site` Next.js site → `www.dhankund.com` (+ apex redirect Worker)
 
 Zero-Interference Rule: Ensure updates for one project strictly DO NOT break or affect any other production project.
 
@@ -59,11 +87,13 @@ Shared Cloud Resources: All projects operate on a single shared Cloudflare accou
 
 [PUBLIC REPO & SECRETS MANAGEMENT (CRITICAL)]
 
-Public Repository Constraint: The repository is PUBLIC. NEVER hardcode API keys, service account JSON files, Apple certificates, or any sensitive data.
+Public Repository Constraint: The repository is PUBLIC. NEVER hardcode API keys, service-account JSON files, Apple certificates, or any sensitive data.
 
 Universal GitHub Secrets: ALL credentials MUST be securely stored in and accessed ONLY via GitHub Secrets.
 
 Cloudflare Secrets Injection: Always ensure environment secrets are dynamically injected via GitHub Actions during the deployment phase.
+
+Client configuration exception: `google-services.json` and `GoogleService-Info.plist` are Firebase client configuration and may be committed. The service-account JSON (`FIREBASE_SERVICE_ACCOUNT`) is a real secret and must never be committed.
 
 [CLOUDFLARE SERVICES, STORAGE, D1 & EMAIL PROTOCOL]
 
@@ -73,9 +103,9 @@ Database (Cloudflare D1): Always read and verify the existing D1 SQL schema befo
 
 Instant State (Durable Objects): Use Durable Objects to handle instant tasks, user sessions, or synchronized states required by the apps.
 
-Cloudflare Email Services: Strictly use Cloudflare Email Services (configure send_email binding in wrangler.toml).
+Cloudflare Email Services: Strictly use Cloudflare Email Services (configure `send_email` binding in `wrangler.toml`).
 
-Cloudflare Workers with Assets Bindings: Verify actively supported bindings in the official Cloudflare Workers documentation. Configure wrangler.toml carefully for serving assets, routing backend requests, and connecting D1, R2, and Durable Objects.
+Cloudflare Workers with Assets Bindings: Verify actively supported bindings in the official Cloudflare Workers documentation. Configure `wrangler.toml` carefully for serving assets, routing backend requests, and connecting D1, R2, Durable Objects, and Email.
 
 Cloudflare R2 Exclusivity: For ALL file storage requirements, exclusively use Cloudflare R2 buckets via the official Cloudflare R2 API/bindings.
 
@@ -83,7 +113,7 @@ Cloudflare R2 Exclusivity: For ALL file storage requirements, exclusively use Cl
 
 No Unapproved Updates: Do not update existing packages without permission.
 
-Lock File Fail-Safe: If .yaml or .json is modified, do not blindly update lock files. Trigger a GitHub Actions build first. If it fails, read the logs and intelligently fix the dependency/lock file.
+Lock File Fail-Safe: If `.yaml` or `.json` is modified, do not blindly update lock files. Trigger a GitHub Actions build first. If it fails, read the logs and intelligently fix the dependency/lock file.
 
 [GIT, CI/CD, BUILD & WORKFLOW PROTOCOL (NEW & CRITICAL)]
 
@@ -101,7 +131,7 @@ Trigger internal APK/AAB builds and automatically push/publish them to the Play 
 
 Environment & Domain Routing (Production Only):
 
-Production Domains (Main/Master Branch): api.dhankund.com, crm.dhankund.com, dsa.dhankund.com, dhankund.com.
+Production Domains (Main/Master Branch): api.dhankund.com, crm.dhankund.com, dsa.dhankund.com, www.dhankund.com (the apex `dhankund.com` 301-redirects to `www`).
 
 Production-Only Infrastructure: There are NO preview environments. All deployments target the production Cloudflare Workers, D1 Database, and R2 Bucket only.
 
