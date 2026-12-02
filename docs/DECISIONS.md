@@ -16,7 +16,7 @@ Short records of the decisions that shape the repository. When a decision change
 
 **Why:** users, loans, referrals, blog, and CRM records are the same business data. One database avoids cross-database sync and keeps joins possible.
 
-**Consequences:** any schema change can affect all four products. Migrations must be additive and tested (`test/migration.test.js`). `schema.sql` and the runtime `ensure*Schema()` functions must stay in sync.
+**Consequences:** any schema change can affect all four products. Migrations must be additive and tested (`test/production_hardening.test.js`, `test/referral.test.js`, `test/mpin_sync.test.js`). `schema.sql` and the runtime `ensure*Schema()` functions must stay in sync.
 
 ## D3 — One shared R2 bucket
 

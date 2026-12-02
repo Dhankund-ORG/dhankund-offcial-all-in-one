@@ -104,7 +104,7 @@ Cloudflare keeps previous Worker versions.
 
 1. Edit `schema.sql`.
 2. Add the matching `ensure*Schema()` change in `worker.js`.
-3. Add a test in `test/migration.test.js`.
+3. Add a test that asserts the new column/table exists in both places (see `test/production_hardening.test.js`, `test/referral.test.js`, `test/mpin_sync.test.js`).
 4. Open a PR; CI runs the tests.
 5. On merge, `deploy_api.yml` applies `schema.sql` to production D1 before deploying.
 

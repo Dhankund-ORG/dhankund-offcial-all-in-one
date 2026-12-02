@@ -51,7 +51,7 @@ No `*.pages.dev` host exists, and Cloudflare Pages must never be introduced.
 1. A Flutter or Next.js client calls `https://api.dhankund.com/api/v1/...`.
 2. `worker.js` matches the route, applies CORS (`worker/cors.js`) and security middleware, then calls the route handler.
 3. Handlers use `worker/db.js` (`all`, `first`, `insertRow`, `updateRow`, `deleteRow`) against the `DB` D1 binding.
-4. File uploads/downloads go through `worker/cloudflare.js` to the `R2_BUCKET` binding.
+4. File uploads/downloads use the R2 helpers in `worker/files.js` with the `R2_BUCKET` binding.
 5. Email goes through the `SEB` `send_email` binding.
 6. Auth uses an HS256 JWT signed with `SESSION_SECRET`; clients send `Authorization: Bearer <token>`.
 7. Admin-only routes use `requireAdmin` (49 uses) which verifies the JWT and the user's role in D1.
@@ -83,7 +83,7 @@ Total: about 132 route registrations.
 
 - Schema source of truth: `schema.sql`.
 - Runtime migrations: the `ensure*Schema()` functions in `worker.js` create/alter tables at startup so a deploy never breaks on a missing column.
-- A schema change needs both: the `schema.sql` edit **and** the matching `ensure*Schema()` edit, plus a test in `test/migration.test.js`.
+- A schema change needs both: the `schema.sql` edit **and** the matching `ensure*Schema()` edit, plus a test (see `test/production_hardening.test.js`, `test/referral.test.js` and `test/mpin_sync.test.js` for schema-parity examples).
 
 ## 6. R2 storage
 

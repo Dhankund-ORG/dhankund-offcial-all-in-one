@@ -9,7 +9,7 @@ The API lives at the repo root: `worker.js` (registration) + `worker/*.js` (logi
 
 ## Steps
 
-1. Pick the module. Auth → `worker/auth.js`, blog → `worker/blog.js`, WhatsApp → `worker/whatsapp*.js`, files → `worker/cloudflare.js`, otherwise a new `worker/<name>.js`.
+1. Pick the module. Auth → `worker/auth.js`, blog → `worker/blog.js`, WhatsApp → `worker/whatsapp*.js`, files/R2 policy → `worker/files.js`, otherwise a new `worker/<name>.js`.
 
 2. Write the handler. Use the helpers in `worker/db.js` (`all`, `first`, `insertRow`, `updateRow`, `deleteRow`) — never build raw SQL from user input.
 
