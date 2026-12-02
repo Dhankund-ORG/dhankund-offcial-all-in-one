@@ -92,6 +92,21 @@ Total: about 132 route registrations.
 - Public URLs are served through `GET /api/v1/download/:filename`; uploads go through `POST /api/v1/upload`.
 - The Flutter clients call `CloudflareR2Service`, which talks to those API routes. They never hold R2 credentials.
 
+### File access model
+
+`worker/files.js` owns the key policy.
+
+| Prefix | Visibility |
+| --- | --- |
+| `blog/`, `banners/`, `bank_policies/`, `admin_posts_images/`, `news_feed_images/`, `profile_pictures/`, `status_media/`, `one_pager_*` | public (no session needed) |
+| everything else (`kyc_documents/`, `bank_proofs/`, `banker_ids/`, `dsa_gumasta/`, `referrals/documents/`, bare loan file names) | private |
+
+- Uploads record `customMetadata.owner` (the session user) and `visibility`.
+- A private download needs either `Authorization: Bearer <token>` or a short-lived signed URL from `POST /api/v1/files/sign` (`?exp=&sig=`, 10 minutes).
+- Owner metadata is enforced for new uploads. Legacy objects without owner metadata are admin/staff-only, because ownership cannot be proven.
+- Unsafe keys (`..`, control characters, backslashes) and active content types (`text/html`, `image/svg+xml`, JavaScript) are rejected.
+- Uploads are capped at 25 MB.
+
 ## 7. Email
 
 - Binding: `SEB` (`send_email`) in the root `wrangler.toml`.

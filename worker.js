@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { all, first, run, insertRow, updateRow, safeJson, nowIso, randomId } from './worker/db.js';
-import { hashPassword, verifyPassword, signSession, verifySession, verifyFirebasePassword } from './worker/auth.js';
+import { hashPassword, verifyPassword, signSession, verifySession, verifyFirebasePassword, signFileKey, verifyFileKey } from './worker/auth.js';
+import { MAX_UPLOAD_BYTES, normalizeFileKey, isSafeFileKey, isPublicDownloadKey, isAllowedContentType, isAllowedUploadKey, inferContentType } from './worker/files.js';
 import { sendFcm } from './worker/fcm.js';
 import { routeIndex, openApiSpec, docsHtml } from './worker/openapi.js';
 import { slugify, uniqueBlogSlug, blogPostOut, ensureBlogSchema } from './worker/blog.js';
@@ -1691,10 +1692,64 @@ app.get('/api/v1/insurance-applications', auth, async function (c) {
   return c.json(rows);
 });
 
-app.post('/api/v1/devices', async function (c) { const b = await readJson(c); if (!b.token) return c.json({ error: 'token is required' }, 400); const now = nowIso(); const existing = await first(c.env, 'SELECT token FROM fcm_tokens WHERE token = ?', [String(b.token)]); if (existing) { await updateRow(c.env, 'fcm_tokens', 'token', String(b.token), { user_id: b.user_id || null, platform: b.platform || null, updated_at: now }); } else { await insertRow(c.env, 'fcm_tokens', { token: String(b.token), user_id: b.user_id || null, platform: b.platform || null, created_at: now, updated_at: now }); } return c.json({ success: true }); });
+app.post('/api/v1/devices', auth, async function (c) {
+  const me = c.get('user');
+  const b = await readJson(c);
+  const token = String(b.token || '').trim();
+  if (!token) return c.json({ error: 'token is required' }, 400);
+  if (token.length < 20 || token.length > 4096) return c.json({ error: 'invalid token' }, 400);
+  const platform = String(b.platform || '').trim().toLowerCase();
+  if (platform && ['android', 'ios', 'web'].indexOf(platform) < 0) return c.json({ error: 'platform must be android, ios or web' }, 400);
+  const now = nowIso();
+  const existing = await first(c.env, 'SELECT token FROM fcm_tokens WHERE token = ?', [token]);
+  if (existing) {
+    await updateRow(c.env, 'fcm_tokens', 'token', token, { user_id: me.sub, platform: platform || null, updated_at: now });
+  } else {
+    await insertRow(c.env, 'fcm_tokens', { token: token, user_id: me.sub, platform: platform || null, created_at: now, updated_at: now });
+  }
+  return c.json({ success: true });
+});
+app.post('/api/v1/files/sign', auth, async function (c) {
+  const me = c.get('user');
+  const b = await readJson(c);
+  const key = normalizeFileKey(b.key);
+  if (!isSafeFileKey(key)) return c.json({ error: 'invalid file key' }, 400);
+  if (isPublicDownloadKey(key)) {
+    return c.json({ url: '/api/v1/download/' + encodeURIComponent(key), public: true });
+  }
+  const head = await c.env.R2_BUCKET.head(key);
+  if (!head) return c.json({ error: 'Not found' }, 404);
+  const owner = head.customMetadata && head.customMetadata.owner;
+  // Objects uploaded before owner metadata existed are admin-only: without an
+  // owner we cannot prove the caller is allowed to read them.
+  if (!owner && !isAdminRole(me.role)) return c.json({ error: 'Forbidden' }, 403);
+  if (owner && String(owner) !== String(me.sub) && !isAdminRole(me.role)) {
+    return c.json({ error: 'Forbidden' }, 403);
+  }
+  const signed = await signFileKey(key, c.env.SESSION_SECRET || '', 600);
+  return c.json({
+    url: '/api/v1/download/' + encodeURIComponent(key) + '?exp=' + signed.exp + '&sig=' + signed.sig,
+    expiresIn: 600,
+  });
+});
+
 app.get('/api/v1/download/:filename{.*}', async function (c) {
-  let filename = c.req.param('filename') || '';
-  if (filename.startsWith('/')) filename = filename.slice(1);
+  let filename = normalizeFileKey(c.req.param('filename') || '');
+  try {
+    const decoded = decodeURIComponent(filename);
+    if (decoded !== filename) filename = decoded;
+  } catch (_) {}
+  if (!isSafeFileKey(filename)) return c.json({ error: 'invalid file key' }, 400);
+  const publicKey = isPublicDownloadKey(filename);
+  let me = null;
+  let signedOk = false;
+  if (!publicKey) {
+    me = await _verify(c);
+    if (!me) {
+      signedOk = await verifyFileKey(filename, c.env.SESSION_SECRET || '', c.req.query('exp'), c.req.query('sig'));
+      if (!signedOk) return c.json({ error: 'Unauthorized' }, 401);
+    }
+  }
   let object = await c.env.R2_BUCKET.get(filename);
   if (!object) {
     try {
@@ -1703,11 +1758,41 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
     } catch (_) {}
   }
   if (!object) return c.json({ error: 'Not found' }, 404);
-  const headers = {};
-  if (object.httpMetadata && object.httpMetadata.contentType) headers['Content-Type'] = object.httpMetadata.contentType;
+  if (!publicKey && me && !signedOk) {
+    const owner = object.customMetadata && object.customMetadata.owner;
+    // Legacy private objects without owner metadata stay admin-only.
+    if (!owner && !isAdminRole(me.role)) return c.json({ error: 'Forbidden' }, 403);
+    if (owner && String(owner) !== String(me.sub) && !isAdminRole(me.role)) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
+  }
+  const headers = { 'X-Content-Type-Options': 'nosniff' };
+  const contentType = inferContentType(filename, object.httpMetadata && object.httpMetadata.contentType);
+  headers['Content-Type'] = contentType;
+  if (!/^(image\/|application\/pdf)/i.test(contentType)) {
+    headers['Content-Disposition'] = 'attachment';
+  }
   return new Response(object.body, { headers: headers });
 });
-app.post('/api/v1/upload', auth, async function (c) { const filename = c.req.query('filename'); if (!filename) return c.json({ error: 'filename query parameter is required' }, 400); const contentType = c.req.header('Content-Type') || 'application/octet-stream'; const body = await c.req.raw.arrayBuffer(); await c.env.R2_BUCKET.put(filename, body, { httpMetadata: { contentType: contentType } }); return c.json({ success: true, url: '/api/v1/download/' + encodeURIComponent(filename) }); });
+
+app.post('/api/v1/upload', auth, async function (c) {
+  const me = c.get('user');
+  const filename = normalizeFileKey(c.req.query('filename'));
+  if (!isSafeFileKey(filename)) return c.json({ error: 'invalid filename' }, 400);
+  if (!isAllowedUploadKey(filename, isAdminRole(me.role))) return c.json({ error: 'filename not allowed' }, 403);
+  const contentType = c.req.header('Content-Type') || 'application/octet-stream';
+  if (!isAllowedContentType(contentType)) return c.json({ error: 'file type not allowed' }, 415);
+  const body = await c.req.raw.arrayBuffer();
+  if (body.byteLength === 0) return c.json({ error: 'empty file' }, 400);
+  if (body.byteLength > MAX_UPLOAD_BYTES) return c.json({ error: 'file is too large' }, 413);
+  const visibility = isPublicDownloadKey(filename) ? 'public' : 'private';
+  const storedContentType = inferContentType(filename, contentType);
+  await c.env.R2_BUCKET.put(filename, body, {
+    httpMetadata: { contentType: storedContentType },
+    customMetadata: { owner: String(me.sub), visibility: visibility },
+  });
+  return c.json({ success: true, url: '/api/v1/download/' + encodeURIComponent(filename) });
+});
 
 app.get('/api/v1/overview', requireAdmin, async function (c) {
   // One round trip for every counter: four COUNTs plus two conditional sums used
@@ -2073,7 +2158,39 @@ app.post('/api/v1/referrals/:id/convert-to-loan', requireAdmin, async function (
 app.post('/api/v1/contact-lead', async function (c) {
   await ensureReferralSchema(c.env);
   await ensureLoanSchema(c.env);
+
+  const ipCheck = await checkClientIpBlocked(c);
+  if (ipCheck.blocked) {
+    return c.json({ error: ipCheck.permanent ? 'Access permanently blocked.' : 'Too many requests. Please try again later.' }, 429);
+  }
+
   const b = await readJson(c);
+
+  // Invisible honeypot fields: real visitors never fill them.
+  if (b.website || b.bot_trap) {
+    try {
+      const tempExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      await run(c.env, 'INSERT OR REPLACE INTO blocked_ips (ip, block_type, reason, violation_count, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [ipCheck.ip, 'temporary', 'Contact form honeypot', 1, tempExpiry, nowIso(), nowIso()]);
+    } catch (_) {}
+    return c.json({ error: 'Request rejected.' }, 403);
+  }
+
+  const clientIp = ipCheck.ip;
+  const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  if (clientIp && clientIp !== 'unknown') {
+    try {
+      const row = await first(c.env, "SELECT COUNT(*) AS cnt FROM ip_security_logs WHERE ip = ? AND action = 'contact-lead' AND created_at >= ?", [clientIp, fifteenMinAgo]);
+      if (extractCount(row) >= 10) {
+        return c.json({ error: 'Too many enquiries from this network. Please try again later.' }, 429);
+      }
+      await run(c.env, 'INSERT INTO ip_security_logs (id, ip, email, user_agent, country, action, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [randomId(), clientIp, (b.email || '').toString().slice(0, 100), (c.req.header('user-agent') || 'Unknown').slice(0, 150), (c.req.header('cf-ipcountry') || 'IN').toUpperCase(), 'contact-lead', 'allowed', nowIso()]);
+    } catch (e) {
+      console.error('contact-lead rate limit warning:', e && e.message);
+    }
+  }
+
   const firstName = (b.firstName || b.first_name || '').toString().trim();
   const lastName = (b.lastName || b.last_name || '').toString().trim();
   const fullName = [firstName, lastName].filter(Boolean).join(' ') || (b.name || 'Website Visitor').toString().trim();
@@ -2083,6 +2200,21 @@ app.post('/api/v1/contact-lead', async function (c) {
 
   if (!fullName || !mobile) {
     return c.json({ error: 'Name and Mobile Number are required.' }, 400);
+  }
+  if (fullName.length > 120) return c.json({ error: 'Name is too long.' }, 400);
+  const mobileDigits = mobile.replace(/\D/g, '');
+  if (mobileDigits.length < 10 || mobileDigits.length > 15) {
+    return c.json({ error: 'Please enter a valid mobile number.' }, 400);
+  }
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return c.json({ error: 'Please enter a valid email address.' }, 400);
+  }
+  if (message.length > 2000) return c.json({ error: 'Message is too long.' }, 400);
+
+  const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const duplicate = await first(c.env, "SELECT id, lead_id FROM referrals WHERE created_at >= ? AND (friend_mobile = ? OR (friend_email IS NOT NULL AND friend_email <> '' AND lower(friend_email) = lower(?))) LIMIT 1", [tenMinAgo, mobile, email || '']);
+  if (duplicate) {
+    return c.json({ success: true, lead_id: duplicate.lead_id, id: duplicate.id, duplicate: true });
   }
 
   const id = randomId();
@@ -2106,13 +2238,17 @@ app.post('/api/v1/contact-lead', async function (c) {
 
   if (c.env.SEB && typeof c.env.SEB.send === 'function') {
     try {
+      const safeName = escapeHtml(fullName);
+      const safeMobile = escapeHtml(mobile);
+      const safeEmail = escapeHtml(email);
+      const safeMessage = escapeHtml(message);
       await c.env.SEB.send({
         to: 'info@dhankund.com',
         from: 'noreply@dhankund.com',
         replyTo: email || undefined,
-        subject: `New website enquiry from ${fullName}`,
+        subject: `New website enquiry from ${fullName.replace(/[\r\n]+/g, ' ').slice(0, 120)}`,
         text: `New contact enquiry received from the Dhankund website.\n\nName: ${fullName}\nMobile: ${mobile}\nEmail: ${email}\n\nMessage:\n${message}\n`,
-        html: `<h2>New website enquiry</h2><p>A visitor submitted the contact form on Dhankund website.</p><p><strong>Name:</strong> ${fullName}<br/><strong>Mobile:</strong> ${mobile}<br/><strong>Email:</strong> ${email}</p><p><strong>Message:</strong></p><blockquote>${message}</blockquote>`
+        html: `<h2>New website enquiry</h2><p>A visitor submitted the contact form on Dhankund website.</p><p><strong>Name:</strong> ${safeName}<br/><strong>Mobile:</strong> ${safeMobile}<br/><strong>Email:</strong> ${safeEmail}</p><p><strong>Message:</strong></p><blockquote>${safeMessage}</blockquote>`
       });
     } catch (e) {
       console.error('Email send warning:', e.message);

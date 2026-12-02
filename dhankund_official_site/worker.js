@@ -1659,7 +1659,14 @@ export default {
         try {
           const crmRes = await fetch(`${apiBase}/api/v1/contact-lead`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              // The API rate-limits by client IP. A Worker subrequest has no
+              // CF-Connecting-IP of its own, so forward the visitor's address.
+              ...(request.headers.get("cf-connecting-ip")
+                ? { "X-Forwarded-For": request.headers.get("cf-connecting-ip") }
+                : {}),
+            },
             body: JSON.stringify({ firstName, lastName, mobile, email, message }),
           });
           crmSynced = crmRes.ok;

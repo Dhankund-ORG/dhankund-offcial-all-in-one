@@ -13,8 +13,9 @@ This is a public monorepo. Read `AGENTS.md` first, then the rule file for the pr
 2. Make the change and add/update tests.
 3. Run the checks for your project (see `docs/TESTING.md`).
 4. Open a pull request and fill in the template.
-5. Wait for CI. Fix failures on the branch.
-6. Merge only when every check is green. The merge deploys to production.
+5. Wait for CI **and** any AI/automated review. Never merge while a check is pending, skipped, or a review comment is open.
+6. Fix failures and valid review comments on the branch, then wait for the checks to run again.
+7. Merge only when every check is green and the review gate is clear. The merge deploys to production.
 
 ## Branch names
 
@@ -54,7 +55,7 @@ ci: drop unused AWS env from APK workflows
 - [ ] `npm test` / `flutter analyze` / `npm run build` passes for the touched project.
 - [ ] New behaviour has a test (API) or a manual test note (UI).
 - [ ] `docs/` updated when behaviour, secrets, or deployment changed.
-- [ ] PR opened, CI green, merged.
+- [ ] PR opened, every check green, any AI/automated review resolved, merged.
 - [ ] Deploy workflows checked after merge.
 
 ## Reporting bugs

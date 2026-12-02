@@ -16,7 +16,7 @@ The repository is **public**. Every credential lives in **GitHub â†’ Settings â†
 
 | Secret | Required | Purpose |
 | --- | --- | --- |
-| `SESSION_SECRET` | yes | HS256 JWT signing key |
+| `SESSION_SECRET` | yes | HS256 JWT signing key and private file URL signatures |
 | `ADMIN_EMAIL` | yes | bootstrap admin account + CRM login smoke test |
 | `ADMIN_PASSWORD` | yes | bootstrap admin password + CRM login smoke test |
 | `FIREBASE_PROJECT_ID` | optional | FCM project id (default `dhankund`) |

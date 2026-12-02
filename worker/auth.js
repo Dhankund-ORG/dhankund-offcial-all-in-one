@@ -55,6 +55,30 @@ export async function signSession(payload, secret) {
   return h + '.' + p + '.' + b64url(sig);
 }
 
+// Short-lived signature for a private R2 key. The download route accepts either
+// a Bearer token or ?exp=&sig=, so a client can hand a plain URL to Image.network
+// or the system browser without exposing the session token.
+export async function signFileKey(fileKey, secret, ttlSeconds) {
+  const exp = Math.floor(Date.now() / 1000) + Math.max(1, Number(ttlSeconds) || 600);
+  const data = String(fileKey) + ':' + exp;
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret || ''), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(data));
+  return { exp: exp, sig: b64url(sig) };
+}
+
+export async function verifyFileKey(fileKey, secret, exp, sig) {
+  try {
+    const expires = Number(exp);
+    if (!expires || Date.now() > expires * 1000) return false;
+    if (!sig) return false;
+    const data = String(fileKey) + ':' + expires;
+    const key = await crypto.subtle.importKey('raw', encoder.encode(secret || ''), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    return await crypto.subtle.verify('HMAC', key, unb64url(String(sig)), encoder.encode(data));
+  } catch (_) {
+    return false;
+  }
+}
+
 export async function verifySession(token, secret) {
   try {
     const parts = token.split('.');

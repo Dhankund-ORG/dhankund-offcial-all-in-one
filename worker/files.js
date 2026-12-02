@@ -1,0 +1,117 @@
+// File-key policy for the shared R2 bucket.
+//
+// The bucket holds two very different kinds of object:
+//   - public content: blog images, banners, bank policy PDFs, profile pictures
+//   - private documents: KYC, loan papers, banker IDs, bank proofs
+//
+// Anything under a public prefix can be fetched without a session (the website
+// and the apps load those with a plain <img>/Image.network). Everything else
+// needs a Bearer token or a short-lived signed URL.
+
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
+
+export const PUBLIC_DOWNLOAD_PREFIXES = [
+  'blog/',
+  'banners/',
+  'bank_policies/',
+  'admin_posts_images/',
+  'news_feed_images/',
+  'profile_pictures/',
+  'status_media/',
+];
+
+// Legacy policy PDFs were uploaded at the bucket root as one_pager_<ts>_<name>.
+export const PUBLIC_DOWNLOAD_FILE_PREFIXES = ['one_pager_'];
+
+const BLOCKED_CONTENT_TYPES = new Set([
+  'text/html',
+  'application/xhtml+xml',
+  'image/svg+xml',
+  'application/javascript',
+  'text/javascript',
+  'application/x-javascript',
+]);
+
+const ALLOWED_CONTENT_TYPE_PREFIXES = [
+  'image/',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument',
+  'application/octet-stream',
+  'text/plain',
+];
+
+const EXTENSION_CONTENT_TYPES = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  txt: 'text/plain',
+};
+
+// Flutter uploads send application/octet-stream for every file. Without this the
+// browser would refuse to render a banner or a blog image with nosniff enabled.
+export function inferContentType(key, provided) {
+  const ct = String(provided || '').split(';')[0].trim().toLowerCase();
+  if (ct && ct !== 'application/octet-stream') return ct;
+  const parts = normalizeFileKey(key).split('.');
+  const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
+  return EXTENSION_CONTENT_TYPES[ext] || 'application/octet-stream';
+}
+
+export function normalizeFileKey(raw) {
+  return String(raw == null ? '' : raw).trim().replace(/^\/+/, '');
+}
+
+export function isSafeFileKey(key) {
+  const k = normalizeFileKey(key);
+  if (!k) return false;
+  if (k.length > 512) return false;
+  if (k.includes('..')) return false;
+  if (k.includes('\\')) return false;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(k)) return false;
+  return true;
+}
+
+export function isPublicDownloadKey(key) {
+  const k = normalizeFileKey(key);
+  if (!k) return false;
+  if (PUBLIC_DOWNLOAD_PREFIXES.some(function (prefix) { return k.startsWith(prefix); })) return true;
+  return PUBLIC_DOWNLOAD_FILE_PREFIXES.some(function (prefix) { return k.startsWith(prefix); });
+}
+
+export function isAllowedContentType(contentType) {
+  const ct = String(contentType || '').split(';')[0].trim().toLowerCase();
+  if (!ct) return true;
+  if (BLOCKED_CONTENT_TYPES.has(ct)) return false;
+  return ALLOWED_CONTENT_TYPE_PREFIXES.some(function (prefix) {
+    return ct === prefix || ct.startsWith(prefix);
+  });
+}
+
+// Prefixes a normal (non-admin) app user may write to. Admin/staff may write any
+// safe key; everyone else is limited to their own profile, status and KYC files
+// so they cannot overwrite a banner, a blog image or a published policy PDF.
+export const USER_UPLOAD_PREFIXES = [
+  'profile_pictures/',
+  'status_media/',
+  'news_feed_images/',
+  'bank_policies/',
+  'banker_ids/',
+  'dsa_gumasta/',
+  'referrals/documents/',
+  'kyc_documents/',
+  'bank_proofs/',
+];
+
+export function isAllowedUploadKey(key, isAdmin) {
+  const k = normalizeFileKey(key);
+  if (!isSafeFileKey(k)) return false;
+  if (isAdmin) return true;
+  return USER_UPLOAD_PREFIXES.some(function (prefix) { return k.startsWith(prefix); });
+}

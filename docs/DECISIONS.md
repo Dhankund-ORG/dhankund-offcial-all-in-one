@@ -81,3 +81,19 @@ Short records of the decisions that shape the repository. When a decision change
 **Why:** SEO-friendly HTML without an extra runtime, and the blog data already lives in D1.
 
 **Consequences:** the site Worker must keep working with the API's blog contract. Pages-style `functions/api/*` handlers are not used and must not be added back.
+
+## D11 — R2 files are public only by prefix
+
+**Decision:** `worker/files.js` classifies every key. Public prefixes (blog, banners, bank policies, profile pictures, status media, legacy `one_pager_*`) are served without a session. Everything else is private and needs a Bearer token or a 10-minute signed URL from `POST /api/v1/files/sign`.
+
+**Why:** KYC papers and loan documents were stored under guessable names and served by an unauthenticated download route. A public URL is fine for a banner and unacceptable for an Aadhaar card.
+
+**Consequences:** new uploads carry `customMetadata.owner` and `visibility`; private downloads are owner-checked (admins/staff may read all). Legacy objects have no owner metadata, so only admin/staff can read them. Unsafe keys, active content types and files over 25 MB are rejected. The CRM signs private document URLs before previewing them.
+
+## D12 — Merge gate: all checks and reviews
+
+**Decision:** a pull request may be merged only when every CI check is `success` and every AI/automated review comment is resolved. Pending, skipped, neutral or failed checks block the merge.
+
+**Why:** a partially green run can hide a broken build or a security regression, and an automated review often catches what tests do not.
+
+**Consequences:** wait for the full run, fix valid review comments on the branch, and re-run. Never dismiss a review just to merge. This gate is permanent and applies to agents and humans alike.
