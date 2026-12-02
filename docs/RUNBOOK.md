@@ -70,6 +70,7 @@ Cloudflare keeps previous Worker versions.
 | `flutter build web` fails | missing asset, bad import | read the log, fix locally if possible |
 | Site `build:cloudflare` fails | Next.js build error or unsupported API | fix the page/route; check Node version |
 | APK build fails at signing | keystore secret missing/wrong | check the `*_KEYSTORE_*` secrets |
+| APK build fails with `Error reading Zip content from a SeekableByteChannel` | corrupted Android NDK download on the runner | the `Pre-install Android NDK` step retries it (`.github/scripts/install-android-ndk.sh`); re-run the job if it still fails |
 | API health smoke test fails | Worker crashed on boot | `wrangler tail` / check the deploy log |
 | `error code: 1101` on a CRM/DSA URL | unknown path with no SPA fallback | open a real app route; SPA fallback is a planned change |
 
