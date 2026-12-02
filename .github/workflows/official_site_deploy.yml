@@ -38,11 +38,8 @@ jobs:
       - name: Debug Output Directory
         run: |
           ls -la
-          ls -la .vercel/output || echo "No .vercel/output found"
-          ls -la .vercel/output/static || echo "No static found"
-
-      - name: Create .assetsignore
-        run: echo "_worker.js" > .vercel/output/static/.assetsignore
+          ls -la .open-next || echo "No .open-next found"
+          ls -la .open-next/assets || echo "No assets found"
 
       - name: Deploy to Cloudflare Workers with Assets
         env:

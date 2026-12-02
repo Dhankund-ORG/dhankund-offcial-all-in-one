@@ -7,7 +7,7 @@ export default function PrivacyPolicy() {
         
         <div className="bg-white p-8 md:p-12 rounded-3xl shadow-sm border border-slate-200 prose prose-slate max-w-none">
           <p className="text-lg text-slate-700 mb-8">
-            Dhankund Global Private Limited ("we", "our", or "us") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you visit our website, use our upcoming User Application, or use our DSA Banker Application.
+            Dhankund Global Private Limited (&quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you visit our website, use our upcoming User Application, or use our DSA Banker Application.
           </p>
 
           <hr className="my-10 border-slate-200" />

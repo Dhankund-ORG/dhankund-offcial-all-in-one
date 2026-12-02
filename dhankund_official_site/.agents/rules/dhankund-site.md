@@ -9,13 +9,13 @@ This rule file covers the `dhankund_official_site` project inside the Dhankund m
 [TECH STACK — CLOUDFLARE WORKERS ONLY (CRITICAL)]
 
 - Framework: Next.js 15 (App Router), React 19, Tailwind CSS 4, TypeScript.
-- Deployment target: Cloudflare Workers with Assets. `dhankund_official_site/wrangler.toml` MUST contain `main = "worker.js"` and `[assets] directory = ".vercel/output/static"`.
-- Build: `npm run build:cloudflare` runs `npx @cloudflare/next-on-pages` and writes the Worker-compatible output to `.vercel/output/static`.
+- Deployment target: Cloudflare Workers with Assets. `dhankund_official_site/wrangler.toml` MUST contain `main = "worker.js"` and `[assets] directory = ".open-next/assets"`.
+- Build: `npm run build:cloudflare` runs `opennextjs-cloudflare build` (`@opennextjs/cloudflare`) and writes the Worker (`.open-next/worker.js`) plus client assets (`.open-next/assets`).
 - Production deploy: `npx wrangler deploy --env production` to `www.dhankund.com`. The apex `dhankund.com` is a separate Worker (`wrangler.apex.toml` + `apex_redirect_worker.js`) that 301-redirects to `www`.
 - `worker.js` is the site's Worker entry. It wraps the Next.js output and serves the server-rendered blog (`/blog`, `/blog/:slug`), sitemap (`/sitemap.xml`), robots (`/robots.txt`), and the Blog Authoring Studio (`/blog/admin`).
 - The public site reads blog/contact data from the shared API at `api.dhankund.com`; it does not own a database.
 - FORBIDDEN: Cloudflare Pages, `wrangler pages deploy`, `wrangler pages project`, `pages_build_output_dir`, Pages build settings, Vercel/Netlify hosting.
-- Do not confuse the adapter name (`@cloudflare/next-on-pages`) with the deployment target. The target is always Workers with Assets. A later migration to `@opennextjs/cloudflare` is allowed and planned, but is a separate change.
+- Do not confuse the adapter name (`@opennextjs/cloudflare`) with the deployment target. The target is always Workers with Assets. `@cloudflare/next-on-pages` is retired here: it only supports Next.js `<=15.5.2`, which carries unfixed critical advisories.
 
 [PAGES-STYLE HANDLERS — DO NOT ADD]
 

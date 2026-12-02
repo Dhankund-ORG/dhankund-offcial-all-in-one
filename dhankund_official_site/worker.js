@@ -1,9 +1,9 @@
 // Dhankund website entry Worker.
-// Wraps next-on-pages Next.js output and provides live, SEO-optimized,
+// Wraps the OpenNext Next.js worker and provides live, SEO-optimized,
 // server-rendered blog routes (/blog, /blog/:slug), dynamic XML sitemap (/sitemap.xml),
 // robots.txt (/robots.txt), and an advanced Blog Authoring Studio (/blog/admin)
 // with OTP login restricted exclusively to mobile number 6268147177.
-import nextWorker from "./.vercel/output/static/_worker.js/index.js";
+import nextWorker from "./.open-next/worker.js";
 
 const SITE_NAME = "Dhankund";
 const AUTHORIZED_BLOG_MOBILE = "6268147177";
@@ -804,7 +804,6 @@ Sitemap: ${siteUrl}/sitemap.xml
 // ---------- Blog Authoring Studio (/blog/admin) ----------
 
 async function renderAdmin(request) {
-  const siteUrl = getSiteUrl(request.url);
   const apiBase = getApiBase(request.url);
 
   const html = `<!doctype html>
@@ -1697,7 +1696,7 @@ export default {
       }
     }
 
-    // 5. Fallback to next-on-pages Next.js worker
+    // 5. Fallback to the OpenNext Next.js worker
     return nextWorker.fetch(request, env, ctx);
   },
 };

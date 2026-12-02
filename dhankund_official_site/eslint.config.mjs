@@ -1,14 +1,20 @@
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals.js";
-import nextTs from "eslint-config-next/typescript.js";
+import { FlatCompat } from "@eslint/eslintrc";
+
+// eslint-config-next 15.x still ships eslintrc-style configs, so they are
+// bridged into ESLint 9's flat config with FlatCompat. (Native flat config
+// only arrives with eslint-config-next 16.)
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const compat = new FlatCompat({ baseDirectory: __dirname });
 
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
-  // Override default ignores of eslint-config-next.
+  ...compat.extends("next/core-web-vitals", "next/typescript"),
   globalIgnores([
-    // Default ignores of eslint-config-next:
     ".next/**",
+    ".vercel/**",
+    ".open-next/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

@@ -1,10 +1,13 @@
 name = "dhankund-official-site"
-compatibility_date = "2024-03-20"
-compatibility_flags = [ "nodejs_compat_v2" ]
+compatibility_date = "2024-09-23"
+compatibility_flags = [ "nodejs_compat" ]
 main = "worker.js"
 
+# OpenNext writes the client assets here; the custom worker in `worker.js`
+# wraps the generated `.open-next/worker.js`.
 [assets]
-directory = ".vercel/output/static"
+directory = ".open-next/assets"
+binding = "ASSETS"
 
 [env.production]
 name = "dhankund-official-site"
