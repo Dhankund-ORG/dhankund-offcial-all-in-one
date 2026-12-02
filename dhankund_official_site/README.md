@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Dhankund Official Site
 
-## Getting Started
+The public website for Dhankund Global Private Limited. Built with **Next.js 15 (App Router)**, **React 19**, and **Tailwind CSS 4**, and deployed to **Cloudflare Workers with Assets** at `www.dhankund.com`.
 
-First, run the development server:
+## Deployment target: Workers, not Pages
+
+This project does **not** use Cloudflare Pages or Vercel.
+
+- `wrangler.toml` contains `main = "worker.js"` and `[assets] directory = ".vercel/output/static"`.
+- Production is deployed with `npx wrangler deploy --env production` from GitHub Actions.
+- The build script is named `build:cloudflare`. It uses `@cloudflare/next-on-pages`, which only produces Worker-compatible output; the deployment target is still a Worker.
+- `apex_redirect_worker.js` (deployed with `wrangler.apex.toml`) 301-redirects `dhankund.com` to `www.dhankund.com`.
+
+## How the site is served
+
+| Piece | What it does |
+| --- | --- |
+| `src/app/` | Next.js App Router pages: Home, About, Contact, Privacy, Terms |
+| `worker.js` | Worker entry. Wraps the next-on-pages output and adds live routes: `/blog`, `/blog/:slug`, `/blog/admin`, `/sitemap.xml`, `/robots.txt`, `/api/contact` |
+| `functions/api/` | Pages-style function handlers kept for compatibility (`contact`, `upload`, `download`) |
+| `public/` | Static files (logo, robots.txt, images) |
+| `worker.js` → `getApiBase()` | All business data comes from the shared API at `https://api.dhankund.com` |
+
+The contact form posts to `/api/contact`, which syncs the lead to the CRM (`/api/v1/contact-lead`) and sends an email through the Cloudflare `send_email` binding.
+
+## Local development
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
+npm run lint
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Build
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run build              # plain Next.js build
+npm run build:cloudflare   # next-on-pages output for Workers (.vercel/output/static)
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`npm run build:cloudflare` is the command used by CI.
 
-## Learn More
+## Deploy
 
-To learn more about Next.js, take a look at the following resources:
+Pushing to `master` runs `.github/workflows/official_site_deploy.yml`:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Install dependencies.
+2. `npm run build:cloudflare`.
+3. `npx wrangler deploy --env production` (site Worker on `www.dhankund.com`).
+4. `npx wrangler deploy --config wrangler.apex.toml --env production` (apex redirect Worker).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Required GitHub Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
 
-## Deploy on Vercel
+## Notes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Business data, blog content, and uploads live in the shared API Worker (D1 + R2), not in this project.
+- No credentials are stored in the repository; everything comes from GitHub Secrets at deploy time.
+- Firebase is not used by this project.
