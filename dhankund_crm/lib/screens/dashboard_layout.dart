@@ -11,7 +11,6 @@ import 'pages/leads_report_page.dart';
 import 'pages/banker_policies_page.dart';
 import 'pages/app_uploaded_policies_page.dart';
 import 'pages/share_files_with_bankers_page.dart';
-import 'pages/cloudflare_migration_page.dart';
 import 'pages/blog_posts_page.dart';
 import 'pages/banners_page.dart';
 import 'pages/whatsapp_page.dart';
@@ -38,7 +37,6 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     'Banker Policies',
     'App Uploaded Policy',
     'Share Files with Bankers',
-    'Cloudflare Migration',
     'Blog Posts',
     'App Banners',
     'WhatsApp',
@@ -56,7 +54,6 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.policy_outlined,
     Icons.approval_outlined,
     Icons.forward_to_inbox_outlined,
-    Icons.cloud_sync_outlined,
     Icons.article_outlined,
     Icons.view_carousel_outlined,
     Icons.chat_bubble_outline,
@@ -87,7 +84,6 @@ class _DashboardLayoutState extends State<DashboardLayout> {
       const BankerPoliciesPage(),
       const AppUploadedPoliciesPage(),
       const ShareFilesWithBankersPage(),
-      const CloudflareMigrationPage(),
       const BlogPostsPage(),
       const BannersPage(),
       const WhatsappPage(),
