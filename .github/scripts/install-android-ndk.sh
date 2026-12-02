@@ -21,15 +21,29 @@ if [ -z "$sdk_root" ]; then
 fi
 
 if [ -z "$version" ] && [ -n "${FLUTTER_ROOT:-}" ]; then
-  # `android.ndkVersion = flutter.ndkVersion` resolves to a constant in the
-  # Flutter Gradle plugin. The SDK also carries stale NDK constants (tests,
-  # legacy plugin files), and the file layout changes between Flutter
-  # releases, so take the highest version declared anywhere instead of the
-  # first match: a stale constant is always lower, and installing one NDK too
-  # many is harmless.
-  version="$(grep -rhoE 'ndkVersion[^0-9]*[0-9]+\.[0-9]+\.[0-9]+' \
-    "$FLUTTER_ROOT/packages/flutter_tools/gradle" 2>/dev/null \
-    | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n1 || true)"
+  # `android.ndkVersion = flutter.ndkVersion` resolves to the constant that
+  # Flutter keeps in sync in two places (see the comment in gradle_utils.dart):
+  #   - gradle/src/main/kotlin/FlutterExtension.kt
+  #   - lib/src/android/gradle_utils.dart
+  # Read those first. The SDK also ships other NDK constants (tests, newer
+  # fixtures), so falling back to "highest declared anywhere" can overshoot.
+  extension="$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt"
+  gradle_utils="$FLUTTER_ROOT/packages/flutter_tools/lib/src/android/gradle_utils.dart"
+
+  if [ -f "$extension" ]; then
+    version="$(grep -oE 'ndkVersion[^0-9]*[0-9]+\.[0-9]+\.[0-9]+' "$extension" \
+      | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+  fi
+  if [ -z "$version" ] && [ -f "$gradle_utils" ]; then
+    version="$(grep -oE "ndkVersion[^0-9]*[0-9]+\.[0-9]+\.[0-9]+" "$gradle_utils" \
+      | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+  fi
+  if [ -z "$version" ]; then
+    # Last resort for a future Flutter layout: take the highest declared value.
+    version="$(grep -rhoE 'ndkVersion[^0-9]*[0-9]+\.[0-9]+\.[0-9]+' \
+      "$FLUTTER_ROOT/packages/flutter_tools/gradle" 2>/dev/null \
+      | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n1 || true)"
+  fi
 fi
 version="${version:-28.2.13676358}"
 
