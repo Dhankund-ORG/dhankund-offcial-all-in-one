@@ -47,6 +47,9 @@ jobs:
           echo "keyAlias=${{ secrets.DSA_KEY_ALIAS }}" >> android/key.properties
           echo "storeFile=upload-keystore.jks" >> android/key.properties
 
+      - name: Pre-install Android NDK
+        run: bash "${{ github.workspace }}/.github/scripts/install-android-ndk.sh"
+
       - name: Build App Bundle
         run: flutter build appbundle --release --android-skip-build-dependency-validation
 
