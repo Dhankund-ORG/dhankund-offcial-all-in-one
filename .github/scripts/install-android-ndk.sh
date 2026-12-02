@@ -21,9 +21,15 @@ if [ -z "$sdk_root" ]; then
 fi
 
 if [ -z "$version" ] && [ -n "${FLUTTER_ROOT:-}" ]; then
+  # `android.ndkVersion = flutter.ndkVersion` resolves to a constant in the
+  # Flutter Gradle plugin. The SDK also carries stale NDK constants (tests,
+  # legacy plugin files), and the file layout changes between Flutter
+  # releases, so take the highest version declared anywhere instead of the
+  # first match: a stale constant is always lower, and installing one NDK too
+  # many is harmless.
   version="$(grep -rhoE 'ndkVersion[^0-9]*[0-9]+\.[0-9]+\.[0-9]+' \
     "$FLUTTER_ROOT/packages/flutter_tools/gradle" 2>/dev/null \
-    | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+    | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n1 || true)"
 fi
 version="${version:-28.2.13676358}"
 
