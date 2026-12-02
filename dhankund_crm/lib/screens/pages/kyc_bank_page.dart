@@ -14,7 +14,7 @@ class KycBankPage extends StatefulWidget {
 
 class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
   final CloudflareR2Service _r2Service = CloudflareR2Service();
 
   bool _isLoading = false;
@@ -31,7 +31,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
   Future<void> _loadUsers() async {
     setState(() => _isLoading = true);
     try {
-      final list = await _firestoreService.fetchKycBankUsers();
+      final list = await _apiService.fetchKycBankUsers();
       setState(() {
         _users = list;
         _isLoading = false;
@@ -73,7 +73,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
   Future<void> _toggleKycVerification(String uid, bool completed) async {
     setState(() => _isLoading = true);
     try {
-      await _firestoreService.updateKycVerification(uid, completed);
+      await _apiService.updateKycVerification(uid, completed);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(completed ? 'KYC successfully verified!' : 'KYC status reset to unverified'),
@@ -90,7 +90,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
   Future<void> _toggleBankVerification(String uid, bool completed) async {
     setState(() => _isLoading = true);
     try {
-      await _firestoreService.updateBankVerification(uid, completed);
+      await _apiService.updateBankVerification(uid, completed);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(completed ? 'Bank details successfully verified!' : 'Bank details reset to unverified'),
@@ -115,7 +115,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
         content: 'Are you sure you want to completely delete ${user['name']}? This action cannot be undone.',
         onDeleteConfirmed: () async {
           final uid = user['uid'] ?? user['id'] ?? '';
-          await _firestoreService.deleteUserRecord(uid: uid);
+          await _apiService.deleteUserRecord(uid: uid);
         },
       ),
     );

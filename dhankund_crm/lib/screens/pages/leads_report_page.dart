@@ -10,7 +10,7 @@ class LeadsReportPage extends StatefulWidget {
 }
 
 class _LeadsReportPageState extends State<LeadsReportPage> {
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
   
   List<Map<String, dynamic>> _allLeads = [];
   List<Map<String, dynamic>> _eligibleLeads = [];
@@ -31,8 +31,8 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
-    final leads = await _firestoreService.fetchLoanApplications();
-    final policies = await _firestoreService.fetchBankPolicies();
+    final leads = await _apiService.fetchLoanApplications();
+    final policies = await _apiService.fetchBankPolicies();
     
     final filtered = leads.where((l) => l['applicant_cibil'] != null).toList();
     
@@ -180,7 +180,7 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
     }
 
     // Step 2: Compare against all live Bank Policies to calculate Approval Probability
-    final policies = await _firestoreService.fetchBankPolicies();
+    final policies = await _apiService.fetchBankPolicies();
     List<Map<String, dynamic>> bankRecommendations = [];
 
     for (var pol in policies) {

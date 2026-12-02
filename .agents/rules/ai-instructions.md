@@ -85,6 +85,16 @@ Unified Data Ecosystem: Design the Cloudflare D1 SQL schema to seamlessly share 
 
 Shared Cloud Resources: All projects operate on a single shared Cloudflare account, utilizing a shared D1 database, a unified Durable Objects architecture, and a single Cloudflare R2 bucket.
 
+[REPOSITORY MAP & REFERENCES]
+
+- Entry point for every agent: `AGENTS.md` at the repository root.
+- Project rule files: `dhankund_crm/.agents/rules/dhankund-crm.md`, `DSA-Banker-flutter app/.agents/rules/dhankund-dsa.md`, `dhankund_official_site/.agents/rules/dhankund-site.md`.
+- Playbooks: `.agents/skills/<name>/SKILL.md` (deploy, add-api-route, db-migration, flutter-screen, release-apk, debug-ci).
+- Reference docs: `docs/ARCHITECTURE.md`, `docs/SECRETS.md`, `docs/TESTING.md`, `docs/RUNBOOK.md`, `docs/DECISIONS.md`, `docs/WHATSAPP_MODULE.md`.
+- Contribution flow: `CONTRIBUTING.md` and `.github/PULL_REQUEST_TEMPLATE.md`.
+- Read the matching rule file and playbook before editing a project. If a rule file contradicts this file, the rule file wins and this file must be fixed.
+
+
 [PUBLIC REPO & SECRETS MANAGEMENT (CRITICAL)]
 
 Public Repository Constraint: The repository is PUBLIC. NEVER hardcode API keys, service-account JSON files, Apple certificates, or any sensitive data.

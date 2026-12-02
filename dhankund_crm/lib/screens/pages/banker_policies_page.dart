@@ -12,7 +12,7 @@ class BankerPoliciesPage extends StatefulWidget {
 }
 
 class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
   List<Map<String, dynamic>> _policies = [];
   bool _isLoading = true;
   String _selectedLoanType = 'All';
@@ -50,7 +50,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
 
   Future<void> _loadPolicies() async {
     setState(() => _isLoading = true);
-    final data = await _firestoreService.fetchBankPolicies();
+    final data = await _apiService.fetchBankPolicies();
     if (mounted) {
       setState(() {
         _policies = data;
@@ -113,7 +113,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
         if (file != null) {
           final bytes = await file.readAsBytes();
           if (bytes.isNotEmpty) {
-            final matches = await _firestoreService.parsePincodesFromFile(bytes);
+            final matches = await _apiService.parsePincodesFromFile(bytes);
             if (matches.isNotEmpty) {
               final currentText = approvedPincodesController.text.trim();
               final existingPins = currentText.isNotEmpty
@@ -1224,7 +1224,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                     if (!formKey.currentState!.validate()) return;
                     Navigator.of(context).pop();
 
-                    await _firestoreService.saveBankPolicy(
+                    await _apiService.saveBankPolicy(
                       docId: existingPolicy?['id'],
                       bankName: bankNameController.text.trim(),
                       bankerName: bankerNameController.text.trim(),

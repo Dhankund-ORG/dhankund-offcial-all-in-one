@@ -12,7 +12,7 @@ class CommunityPage extends StatefulWidget {
 
 class _CommunityPageState extends State<CommunityPage> with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
 
   bool _isLoading = false;
   List<Map<String, dynamic>> _adminPosts = [];
@@ -44,9 +44,9 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
   Future<void> _loadCommunityData() async {
     setState(() => _isLoading = true);
     try {
-      final posts = await _firestoreService.fetchAdminPosts();
-      final feeds = await _firestoreService.fetchNewsFeed();
-      final stats = await _firestoreService.fetchStatuses();
+      final posts = await _apiService.fetchAdminPosts();
+      final feeds = await _apiService.fetchNewsFeed();
+      final stats = await _apiService.fetchStatuses();
 
       setState(() {
         _adminPosts = posts;
@@ -65,7 +65,7 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
     
     setState(() => _isLoading = true);
     try {
-      await _firestoreService.createAdminPost(
+      await _apiService.createAdminPost(
         _titleController.text.trim(),
         _contentController.text.trim(),
         _imageUrlController.text.trim(),

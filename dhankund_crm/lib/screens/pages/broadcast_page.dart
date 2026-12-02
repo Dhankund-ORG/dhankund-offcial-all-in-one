@@ -10,7 +10,7 @@ class BroadcastPage extends StatefulWidget {
 }
 
 class _BroadcastPageState extends State<BroadcastPage> {
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
   
   // WhatsApp now has its own section; this page only sends email and push.
   static const bool _sendWhatsapp = false;
@@ -49,7 +49,7 @@ class _BroadcastPageState extends State<BroadcastPage> {
 
   Future<void> _loadHistory() async {
     setState(() => _isLoadingHistory = true);
-    final history = await _firestoreService.fetchBroadcastHistory();
+    final history = await _apiService.fetchBroadcastHistory();
     setState(() {
       _broadcastHistory = history;
       _isLoadingHistory = false;
@@ -84,7 +84,7 @@ class _BroadcastPageState extends State<BroadcastPage> {
 
       int estimatedRecipients = selectedAudiences.length * 45; // Mock calculation
 
-      await _firestoreService.createBroadcast(
+      await _apiService.createBroadcast(
         audiences: selectedAudiences,
         sendWhatsapp: _sendWhatsapp,
         sendEmail: _sendEmail,

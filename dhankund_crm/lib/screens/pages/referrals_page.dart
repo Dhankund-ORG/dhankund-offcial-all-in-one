@@ -12,7 +12,7 @@ class ReferralsPage extends StatefulWidget {
 }
 
 class _ReferralsPageState extends State<ReferralsPage> {
-  final ApiService _firestoreService = ApiService();
+  final ApiService _apiService = ApiService();
   bool _isLoading = false;
   List<Map<String, dynamic>> _referrals = [];
   List<Map<String, dynamic>> _users = [];
@@ -31,8 +31,8 @@ class _ReferralsPageState extends State<ReferralsPage> {
   Future<void> _loadReferralData() async {
     setState(() => _isLoading = true);
     try {
-      final refs = await _firestoreService.fetchReferrals();
-      final users = await _firestoreService.fetchKycBankUsers(); // Get users for name lookup
+      final refs = await _apiService.fetchReferrals();
+      final users = await _apiService.fetchKycBankUsers(); // Get users for name lookup
 
       double disbursed = 0;
       double processing = 0;
@@ -84,7 +84,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
   Future<void> _updateStatus(String docId, String status) async {
     setState(() => _isLoading = true);
     try {
-      await _firestoreService.updateReferralStatus(docId, status);
+      await _apiService.updateReferralStatus(docId, status);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Referral payout status marked as $status!'),
@@ -465,7 +465,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                 Navigator.pop(ctx);
                 setState(() => _isLoading = true);
                 try {
-                  await _firestoreService.convertReferralToLoan(ref['id'].toString(), {
+                  await _apiService.convertReferralToLoan(ref['id'].toString(), {
                     'full_name': nameController.text.trim(),
                     'mobile_number': mobileController.text.trim(),
                     'email': emailController.text.trim(),
@@ -760,7 +760,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                     setState(() => _isLoading = true);
                     
                     try {
-                      await _firestoreService.createReferral(
+                      await _apiService.createReferral(
                         referrerId: referrerId,
                         friendName: nameController.text.trim(),
                         friendMobile: mobileController.text.trim(),
