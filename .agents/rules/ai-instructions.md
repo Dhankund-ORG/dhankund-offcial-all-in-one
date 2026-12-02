@@ -37,7 +37,7 @@ ALLOWED (and required for push to work):
 - Server side: `worker/fcm.js` sends through the FCM HTTP v1 API, authenticating with a service account.
   - Secrets: `FIREBASE_PROJECT_ID` (defaults to `dhankund`) and `FIREBASE_SERVICE_ACCOUNT` (the complete service-account JSON). Both are GitHub Secrets only.
   - Device tokens live in the `fcm_tokens` table.
-  - `POST /api/v1/devices` registers or refreshes a device token.
+  - `POST /api/v1/devices` registers or refreshes a device token. It requires a Bearer token and always stores the signed-in user as the owner.
   - `POST /api/v1/push` sends a single push; the broadcast route sends to all registered tokens.
 - Client side (Flutter): only `firebase_core` + `firebase_messaging` (plus `flutter_local_notifications` for foreground display). On startup the app requests permission, gets the token, and registers it with `POST /api/v1/devices`.
 - `google-services.json` (Android) and `GoogleService-Info.plist` (iOS) are CLIENT configuration, not server secrets. They may stay in the repository. The Android `com.google.gms.google-services` Gradle plugin may stay for FCM builds.
@@ -137,6 +137,10 @@ Create a Pull Request (PR).
 
 Trigger GitHub Actions to run tests and verification on the branch code.
 
+Wait for EVERY check to finish — tests, builds, APK/AAB, deploys, and any AI/automated code review. Never merge while any check is pending, queued, skipped, or cancelled.
+
+If an automated review (AI agent, Copilot, CodeRabbit, etc.) leaves comments, read them, fix the valid ones on the branch, and wait for the review to run again. Never dismiss a review just to merge.
+
 Trigger internal APK/AAB builds and automatically push/publish them to the Play Store Internal Testing track.
 
 Environment & Domain Routing (Production Only):
@@ -149,9 +153,15 @@ Autonomous Monitoring & Auto-Merge (NO PERMISSION REQUIRED):
 
 Continuously monitor the GitHub Actions workflows (Tests, Production Deployments, APK Internal Play Store publishing).
 
-If Green (All workflows pass): You MUST automatically merge the feature branch into the main or master branch WITHOUT asking the user for permission. Merging into the default branch will then trigger the Production deployment to the verified production domains.
+MERGE GATE (PERMANENT RULE): merge only when ALL of the following are true:
+- every CI check is `success` (no pending, skipped, neutral, or failed run);
+- every deploy/build workflow on the branch is green;
+- any AI or automated review has finished and every valid comment is either fixed or explicitly answered;
+- there are no unresolved review threads and no merge conflict.
 
-If Red (Workflows fail): Read the logs, inform the user in pure Hindi, and attempt an auto-fix directly on the branch. Repeat until tests pass.
+If Green (all checks pass AND the review gate is clear): You MUST automatically merge the feature branch into the main or master branch WITHOUT asking the user for permission. Merging into the default branch will then trigger the Production deployment to the verified production domains.
+
+If Red (workflow fails or a review has an open comment): Read the logs/comment, inform the user in pure Hindi, and attempt an auto-fix directly on the branch. Repeat until tests pass and the review gate is clear. Never merge on a partial green.
 
 Intelligent Conflict Resolution: If a merge conflict occurs when attempting to merge a PR into main/master, DO NOT fail blindly. You must analyze the entire codebase and review the history of previous commits to make a highly informed, intelligent decision to resolve the conflict correctly before completing the merge.
 

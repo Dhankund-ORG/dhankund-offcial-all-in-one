@@ -15,6 +15,7 @@ Test suites:
 | --- | --- |
 | `test/auth_stability.test.js` | login, refresh, token handling |
 | `test/security.test.js` | auth guards, input hardening |
+| `test/files.test.js` | R2 public/private keys, signed URLs, upload limits |
 | `test/production_hardening.test.js` | headers, CORS, rate limits |
 | `test/migration.test.js` | schema + `ensure*Schema()` parity |
 | `test/bank_policy.test.js` | bank policy routes |

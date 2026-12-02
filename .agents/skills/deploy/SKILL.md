@@ -7,6 +7,16 @@ description: Deploy Dhankund to production safely through GitHub Actions, verify
 
 Production deploys are triggered by a push to `master`. Never run `wrangler deploy` locally.
 
+## Merge gate (permanent)
+
+Do not merge a PR until:
+
+- every check is `success` (tests, builds, deploys, APK/AAB, iOS);
+- any AI/automated review has finished and its valid comments are fixed or answered;
+- there is no unresolved review thread and no merge conflict.
+
+A pending, skipped, neutral or failed check blocks the merge. Never merge on a partial green.
+
 ## Steps
 
 1. Confirm the branch is merged and `master` is up to date:

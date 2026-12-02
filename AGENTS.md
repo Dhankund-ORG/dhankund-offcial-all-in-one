@@ -99,6 +99,7 @@ Flutter is not installed in the default local environment. If you cannot run Flu
 | API route | `worker.js` (register) + `worker/*.js` (logic) + `worker/openapi.js` (docs) + a test in `test/` |
 | Database table/column | `schema.sql` + the matching `ensure*Schema()` in `worker.js` + a migration test |
 | WhatsApp behaviour | `worker/whatsapp*.js` + `docs/WHATSAPP_MODULE.md` + `test/whatsapp.test.js` |
+| R2 file access (public vs private) | `worker/files.js` + `test/files.test.js` + `docs/ARCHITECTURE.md` |
 | CRM screen | `dhankund_crm/lib/screens/pages/*.dart` + `lib/api_service.dart` for API calls |
 | DSA screen | `DSA-Banker-flutter app/lib/presentation/**` + `lib/services/api_service.dart` |
 | Site page | `dhankund_official_site/src/app/**` |
@@ -114,12 +115,14 @@ Flutter is not installed in the default local environment. If you cannot run Flu
 - [ ] No secret, service-account JSON, keystore or `.env` is committed.
 - [ ] No Cloudflare Pages / Firestore reference is introduced.
 - [ ] `docs/` updated if behaviour, secrets or deployment changed.
-- [ ] PR opened, CI green, then merge.
+- [ ] PR opened and **every** check finished green — tests, builds, deploys and any AI/automated review. Never merge on a partial green or with an open review comment.
 - [ ] After merge, check the deploy workflows and the live domains.
 
 ## 7. Known gaps (as of December 2026)
 
-- FCM is fully wired on the server, but the Flutter apps do not yet include `firebase_core` / `firebase_messaging`, so no device token is registered. Push work is planned separately.
+- FCM is wired on the server (`/api/v1/devices` now requires a Bearer token), but the Flutter apps do not yet include `firebase_core` / `firebase_messaging`, so no device token is registered. Push work is planned separately.
+- Private R2 files (KYC, loans, banker IDs) now need a Bearer token or a signed URL; public prefixes (blog, banners, bank policies, profile pictures, status media) stay open. Legacy objects without owner metadata are readable by admin/staff only.
 - `dhankund_crm` and the DSA app have no local Flutter SDK in this environment; use CI for build verification.
 - There are no preview environments. Every deploy targets production.
 - The site's `functions/api/*` Pages-style handlers were removed; the Worker entry (`worker.js`) handles `/api/contact`, and all other business APIs live on `api.dhankund.com`.
+- The site still runs Next.js 15 with `@cloudflare/next-on-pages`; the Next 16 + `@opennextjs/cloudflare` migration is pending.

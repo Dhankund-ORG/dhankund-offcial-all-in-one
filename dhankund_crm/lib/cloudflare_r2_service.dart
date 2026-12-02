@@ -29,7 +29,41 @@ class CloudflareR2Service {
     }
   }
 
+  String _fileKeyFrom(String raw) {
+    var key = raw.trim();
+    final marker = '/api/v1/download/';
+    final index = key.indexOf(marker);
+    if (index >= 0) key = key.substring(index + marker.length);
+    if (key.startsWith('/')) key = key.substring(1);
+    try {
+      return Uri.decodeComponent(key);
+    } catch (_) {
+      return key;
+    }
+  }
+
   Future<String?> getBankerDocumentUrl(String documentKey) async {
-    return baseUrl + '/api/v1/download/' + documentKey;
+    final key = _fileKeyFrom(documentKey);
+    if (key.isEmpty) return null;
+    try {
+      final uri = Uri.parse(baseUrl + '/api/v1/files/sign');
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+        if (ApiClient.token != null) 'Authorization': 'Bearer ' + ApiClient.token!,
+      };
+      final response = await http.post(uri, headers: headers, body: jsonEncode({'key': key}));
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        if (data is Map && data['url'] != null) {
+          final url = data['url'].toString();
+          return url.startsWith('http') ? url : baseUrl + url;
+        }
+      }
+      debugPrint('R2 sign failed: ' + response.statusCode.toString() + ' ' + response.body);
+      return null;
+    } catch (e) {
+      debugPrint('R2 sign error: ' + e.toString());
+      return null;
+    }
   }
 }

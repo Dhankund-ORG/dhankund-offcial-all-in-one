@@ -111,9 +111,24 @@ Cloudflare keeps previous Worker versions.
 
 - Server: `worker/fcm.js`, secrets `FIREBASE_PROJECT_ID` + `FIREBASE_SERVICE_ACCOUNT`.
 - If push is not configured, `/api/v1/push` fails but nothing else breaks.
+- `POST /api/v1/devices` requires a Bearer token and stores the session user as the token owner.
 - The Flutter clients do not register tokens yet; see `AGENTS.md` known gaps.
 
-## 9. Escalation
+## 9. Private file downloads
+
+- Public prefixes (blog, banners, bank policies, profile pictures, status media) download without a session.
+- Private files (KYC, loans, banker IDs, bank proofs) return `401` without a Bearer token.
+- To open a private file in a browser or `Image.network`, first call `POST /api/v1/files/sign` with `{ "key": "<r2 key>" }` and use the returned `url` (valid for 10 minutes).
+- A `403` means the object belongs to another user, or it is a legacy private object with no owner metadata (admin/staff only).
+- A `415` on upload means the content type is blocked (HTML/SVG/JS); a `413` means the file is over 25 MB.
+
+## 10. Merge gate
+
+- Merge only when every check on the PR is `success` and every AI/automated review comment is resolved.
+- A pending, skipped, neutral or failed check blocks the merge.
+- If a review comment is valid, fix it on the branch and wait for the review to run again.
+
+## 11. Escalation
 
 - If production is down and the cause is unclear, roll back first, then investigate.
 - If a change is risky for the shared D1 schema, stop and ask the user before applying it.
