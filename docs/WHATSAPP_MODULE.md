@@ -36,6 +36,11 @@ Add these as GitHub Secrets and push them with `wrangler secret put` in
 
 The module never logs a token, an app secret or a full phone number.
 
+`GET /api/v1/whatsapp/status` follows the same rule: it returns only
+`token_set` / `verify_token_set` / `signature_set` / `path_secret_set`
+booleans and masked `…1234` id tails, so an admin browser session can see
+whether WhatsApp is configured without ever receiving a secret.
+
 ## Webhook
 
 Register this URL in the Meta app dashboard (WhatsApp → Configuration →
@@ -94,7 +99,7 @@ Everything else requires a CRM session; `admin`/`staff` only.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/v1/whatsapp/status` | Config check, counts, last webhook event |
+| GET | `/api/v1/whatsapp/status` | Config check (`*_set` flags, masked ids), counts, last webhook event |
 | GET | `/api/v1/whatsapp/threads` | Inbox list with unread counts |
 | GET | `/api/v1/whatsapp/messages?phone=` | One conversation (`&mark_read=1` to mark read) |
 | POST | `/api/v1/whatsapp/send` | One message: text, template or media |

@@ -4,7 +4,7 @@
 import { all, first, run, insertRow, updateRow, nowIso, randomId, safeJson } from './db.js';
 import { ensureWhatsappSchema, ensureWhatsappSchemaForced } from './whatsapp_schema.js';
 import {
-  WhatsappError, whatsappConfig, isWhatsappConfigured, normalizePhone, maskPhone,
+  WhatsappError, whatsappConfig, isWhatsappConfigured, whatsappStatusPayload, normalizePhone, maskPhone,
   graphFetch, sendText, sendTemplate, sendMedia, markMessageRead,
   verifyWebhookSignature, checkWebhookPathSecret, checkVerifyChallenge,
   parseWebhook, isOptOutMessage, downloadMedia, uploadMediaToMeta, payloadHash, describeMessage,
@@ -516,24 +516,18 @@ export function registerWhatsappRoutes(app, ctx) {
   // --- diagnostics ---
   app.get('/api/v1/whatsapp/status', requireAdmin, async function (c) {
     await ensureWhatsappSchema(c.env);
-    const cfg = whatsappConfig(c.env);
     const contacts = await first(c.env, 'SELECT COUNT(*) AS n FROM wa_contacts');
     const messages = await first(c.env, 'SELECT COUNT(*) AS n FROM wa_messages');
     const templates = await all(c.env, 'SELECT status, COUNT(*) AS n FROM wa_templates GROUP BY status');
     const lastEvent = await first(c.env, 'SELECT processed_at FROM wa_webhook_events ORDER BY processed_at DESC LIMIT 1');
     const pending = await first(c.env, "SELECT COUNT(*) AS n FROM wa_broadcasts WHERE status IN ('queued','running')");
-    return c.json({
-      configured: isWhatsappConfigured(c.env),
-      token: cfg.token,
-      phone_number_id: cfg.phoneNumberId ? '…' + String(cfg.phoneNumberId).slice(-4) : null,
-      waba_id: cfg.wabaId ? '…' + String(cfg.wabaId).slice(-4) : null,
-      webhook: { verify_token: cfg.verifyToken, signature: cfg.appSecret, path_secret: cfg.pathSecret, last_event_at: lastEvent ? lastEvent.processed_at : null },
-      api_version: cfg.apiVersion,
+    return c.json(whatsappStatusPayload(c.env, {
       contacts: contacts ? contacts.n : 0,
       messages: messages ? messages.n : 0,
       templates: templates,
       active_broadcasts: pending ? pending.n : 0,
-    });
+      last_event_at: lastEvent ? lastEvent.processed_at : null,
+    }));
   });
 
   // --- inbox and conversation ---

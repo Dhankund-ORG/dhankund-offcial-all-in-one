@@ -30,6 +30,7 @@ import {
   WINDOW_BOUND_TYPES,
   SERVICE_WINDOW_MS,
   WhatsappError,
+  whatsappStatusPayload,
 } from '../worker/whatsapp.js';
 import {
   validateTemplateName,
@@ -608,4 +609,62 @@ test('no schema statement is left with an unbalanced parenthesis', () => {
     const close = (statement.match(/\)/g) || []).length;
     assert.equal(open, close, 'unbalanced parentheses in: ' + statement.slice(0, 50));
   }
+});
+
+test('status payload exposes presence flags, never raw WhatsApp secrets', () => {
+  const env = {
+    WHATSAPP_ACCESS_TOKEN: 'EAAG-super-secret-token',
+    WHATSAPP_PHONE_NUMBER_ID: '123456789012345',
+    WHATSAPP_BUSINESS_ACCOUNT_ID: '987654321098765',
+    WHATSAPP_VERIFY_TOKEN: 'verify-secret-value',
+    WHATSAPP_APP_SECRET: 'app-secret-value',
+    WHATSAPP_WEBHOOK_PATH_SECRET: 'path-secret-value',
+  };
+  const payload = whatsappStatusPayload(env, {
+    contacts: 4,
+    messages: 9,
+    templates: [{ status: 'APPROVED', n: 2 }],
+    active_broadcasts: 1,
+    last_event_at: '2026-01-01T00:00:00.000Z',
+  });
+  const json = JSON.stringify(payload);
+
+  for (const secret of [env.WHATSAPP_ACCESS_TOKEN, env.WHATSAPP_VERIFY_TOKEN, env.WHATSAPP_APP_SECRET, env.WHATSAPP_WEBHOOK_PATH_SECRET]) {
+    assert.equal(json.includes(secret), false, 'raw secret leaked: ' + secret);
+  }
+  assert.equal(json.includes(env.WHATSAPP_PHONE_NUMBER_ID), false);
+  assert.equal(json.includes(env.WHATSAPP_BUSINESS_ACCOUNT_ID), false);
+
+  assert.equal(payload.configured, true);
+  assert.equal(payload.token_set, true);
+  assert.equal(payload.phone_number_id, '…2345');
+  assert.equal(payload.waba_id, '…8765');
+  assert.deepEqual(payload.webhook, {
+    verify_token_set: true,
+    signature_set: true,
+    path_secret_set: true,
+    last_event_at: '2026-01-01T00:00:00.000Z',
+  });
+  assert.equal(payload.contacts, 4);
+  assert.equal(payload.messages, 9);
+  assert.equal(payload.active_broadcasts, 1);
+  assert.deepEqual(payload.templates, [{ status: 'APPROVED', n: 2 }]);
+});
+
+test('status payload is safe when WhatsApp is not configured', () => {
+  const payload = whatsappStatusPayload({});
+  assert.equal(payload.configured, false);
+  assert.equal(payload.token_set, false);
+  assert.equal(payload.phone_number_id, null);
+  assert.equal(payload.waba_id, null);
+  assert.deepEqual(payload.webhook, {
+    verify_token_set: false,
+    signature_set: false,
+    path_secret_set: false,
+    last_event_at: null,
+  });
+  assert.equal(payload.contacts, 0);
+  assert.equal(payload.messages, 0);
+  assert.deepEqual(payload.templates, []);
+  assert.equal(payload.active_broadcasts, 0);
 });
