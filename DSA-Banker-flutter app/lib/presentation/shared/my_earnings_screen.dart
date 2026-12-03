@@ -66,8 +66,15 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
             if (localKycDocUrl == null || localKycDocUrl!.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please upload your KYC document (Aadhaar / PAN) to submit.'), backgroundColor: Colors.redAccent)); return; }
             setModalState(() => isSaving = true);
             try {
-              await _api.submitKyc(pan: _panController.text.trim().toUpperCase(), aadhaar: _aadhaarController.text.trim(), docUrl: localKycDocUrl ?? '');
-              if (context.mounted) { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('KYC details submitted. An admin will verify them.'))); _loadData(); }
+              final result = await _api.submitKyc(pan: _panController.text.trim().toUpperCase(), aadhaar: _aadhaarController.text.trim(), docUrl: localKycDocUrl ?? '');
+              final wasReset = result['verificationReset'] == true;
+              if (context.mounted) {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(wasReset
+                    ? 'KYC details changed. An admin must verify them again.'
+                    : 'KYC details submitted. An admin will verify them.')));
+                _loadData();
+              }
             } catch (e) { setModalState(() => isSaving = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error updating KYC. ' + friendlyErrorMessage(e)))); }
           },
           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A3AFF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),

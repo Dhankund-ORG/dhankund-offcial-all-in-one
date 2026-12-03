@@ -244,7 +244,10 @@ class ApiService {
     return data is Map && data['valid'] == true;
   }
   Future<void> clearMpin() async { await ApiClient.delete('/api/v1/me/mpin'); }
-  Future<void> submitKyc({required String pan, required String aadhaar, String docUrl = ''}) async { await ApiClient.post('/api/v1/me/kyc', {'pan': pan, 'aadhaar': aadhaar, 'docUrl': docUrl}); }
+  Future<Map<String, dynamic>> submitKyc({required String pan, required String aadhaar, String docUrl = ''}) async {
+    final data = await ApiClient.post('/api/v1/me/kyc', {'pan': pan, 'aadhaar': aadhaar, 'docUrl': docUrl});
+    return data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+  }
   Future<void> submitBank({required String holderName, required String bankName, required String accountNumber, required String ifsc, String proofUrl = ''}) async { await ApiClient.post('/api/v1/me/bank', {'holderName': holderName, 'bankName': bankName, 'accountNumber': accountNumber, 'ifsc': ifsc, 'proofUrl': proofUrl}); }
 
   Future<void> submitRegistration({required String role, required Map<String, dynamic> details}) async {

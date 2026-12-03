@@ -1002,10 +1002,31 @@ app.post('/api/v1/me/kyc', auth, async function (c) {
   // Submitting PAN/Aadhaar only stores the details: nothing is checked against
   // UIDAI or a bureau, so the submission must not mark KYC as completed. An
   // admin verifies the document in the CRM (PATCH /api/v1/users/:uid/kyc).
-  await mergeUserData(c.env, me.sub, { kycPan: kycPanVal, kycAadhaar: kycAadhaarVal, kycDocUrl: kycDocUrlVal });
-  await updateRow(c.env, 'users', 'id', me.sub, { kyc_pan: kycPanVal, kyc_aadhaar: kycAadhaarVal, kyc_doc_url: kycDocUrlVal, updated_at: nowIso() });
-  if (c.executionCtx && c.executionCtx.waitUntil) c.executionCtx.waitUntil(notifyAdmins(c.env, 'KYC Submitted', `A user has submitted their KYC details for review.`));
-  return c.json({ success: true, pendingReview: true });
+  // If a verified user changes any of the submitted details, the old approval
+  // no longer covers the new identity and has to be re-earned.
+  const current = await first(c.env, 'SELECT kyc_completed, kyc_pan, kyc_aadhaar, kyc_doc_url FROM users WHERE id = ?', [me.sub]);
+  const identityChanged = !!current && (
+    (current.kyc_pan || '') !== kycPanVal ||
+    (current.kyc_aadhaar || '') !== kycAadhaarVal ||
+    (current.kyc_doc_url || '') !== kycDocUrlVal
+  );
+  const verificationReset = !!(current && current.kyc_completed && identityChanged);
+  const merged = { kycPan: kycPanVal, kycAadhaar: kycAadhaarVal, kycDocUrl: kycDocUrlVal };
+  if (verificationReset) merged.kycCompleted = false;
+  await mergeUserData(c.env, me.sub, merged);
+  const rowPatch = { kyc_pan: kycPanVal, kyc_aadhaar: kycAadhaarVal, kyc_doc_url: kycDocUrlVal, updated_at: nowIso() };
+  if (verificationReset) rowPatch.kyc_completed = 0;
+  await updateRow(c.env, 'users', 'id', me.sub, rowPatch);
+  if (c.executionCtx && c.executionCtx.waitUntil) {
+    c.executionCtx.waitUntil(notifyAdmins(
+      c.env,
+      verificationReset ? 'KYC Details Changed' : 'KYC Submitted',
+      verificationReset
+        ? 'A verified user changed their KYC details, so verification was reset for review.'
+        : 'A user has submitted their KYC details for review.'
+    ));
+  }
+  return c.json({ success: true, pendingReview: true, verificationReset: verificationReset });
 });
 
 app.post('/api/v1/me/bank', auth, async function (c) {
