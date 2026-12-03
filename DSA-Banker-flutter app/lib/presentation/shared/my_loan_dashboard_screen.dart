@@ -8,6 +8,7 @@ import 'package:my_flutter_app/presentation/customer_app/general_loan_form_scree
 import 'package:my_flutter_app/presentation/customer_app/financial_checkup_screen.dart';
 import 'package:my_flutter_app/presentation/customer_app/emi_calculator_screen.dart';
 import 'package:my_flutter_app/presentation/customer_app/insurance_application_screen.dart';
+import 'package:my_flutter_app/presentation/customer_app/my_loans_screen.dart';
 import 'package:my_flutter_app/presentation/shared/help_support_screen.dart';
 
 class MyLoanDashboardScreen extends StatefulWidget {
@@ -43,9 +44,12 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
 
   List<Map<String, dynamic>> _dynamicBanners = [];
   bool _isBannersLoading = true;
+  List<Map<String, dynamic>> _recentLoans = [];
+  bool _isLoansLoading = true;
+  String? _loansError;
 
   @override
-  void initState() { super.initState(); _fetchUserName(); _fetchBanners(); }
+  void initState() { super.initState(); _fetchUserName(); _fetchBanners(); _fetchRecentLoans(); }
   @override
   void dispose() { _adTimer?.cancel(); _adController.dispose(); super.dispose(); }
 
@@ -110,7 +114,24 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
     }
   }
 
-  void _showComingSoon(String service) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$service application coming soon!'))); }
+  Future<void> _fetchRecentLoans() async {
+    try {
+      final loans = await _api.fetchMyLoans();
+      if (!mounted) return;
+      setState(() {
+        _recentLoans = loans.take(3).toList();
+        _loansError = null;
+        _isLoansLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loansError = friendlyErrorMessage(e);
+        _isLoansLoading = false;
+      });
+    }
+  }
+
   void _openEmiCalculator() {
     Navigator.push(context, MaterialPageRoute(builder: (context) => const EmiCalculatorScreen()));
   }
@@ -169,7 +190,7 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
       Row(children: [
         Expanded(child: GestureDetector(onTap: _openEmiCalculator, child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF093A7A).withOpacity(0.1), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF093A7A).withOpacity(0.2))), child: const Row(children: [Icon(Icons.calculate, color: Color(0xFF093A7A)), SizedBox(width: 12), Expanded(child: Text('EMI Calculator', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF093A7A))))])))),
         const SizedBox(width: 16),
-        Expanded(child: GestureDetector(onTap: () => _showComingSoon('Credit Score'), child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF27AE60).withOpacity(0.1), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF27AE60).withOpacity(0.2))), child: const Row(children: [Icon(Icons.speed, color: Color(0xFF27AE60)), SizedBox(width: 12), Expanded(child: Text('Credit Score', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF27AE60))))])))),
+        Expanded(child: GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MyLoansScreen())), child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF27AE60).withOpacity(0.1), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF27AE60).withOpacity(0.2))), child: const Row(children: [Icon(Icons.assignment_outlined, color: Color(0xFF27AE60)), SizedBox(width: 12), Expanded(child: Text('My Loans', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF27AE60))))])))),
       ]),
       const SizedBox(height: 16),
       GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const FinancialCheckupScreen())), child: Container(width: double.infinity, padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF093A7A), borderRadius: BorderRadius.circular(12)), child: Row(children: [Container(padding: const EdgeInsets.all(10), decoration: const BoxDecoration(color: Colors.white24, shape: BoxShape.circle), child: const Icon(Icons.analytics_outlined, color: Colors.white, size: 24)), const SizedBox(width: 16), const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('MY FINANCIAL CHECK-UP', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 14, letterSpacing: 0.3)), SizedBox(height: 4), Text('Estimate your EMI capacity from income & obligations', style: TextStyle(color: Colors.white70, fontSize: 11))])), const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 16)]))),
@@ -210,8 +231,56 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
     });
   }
 
+  Color _loanStatusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'approved':
+      case 'disbursed':
+      case 'sanctioned':
+        return const Color(0xFF27AE60);
+      case 'rejected':
+        return Colors.redAccent;
+      case 'processing':
+      case 'in review':
+      case 'login done':
+        return Colors.blue;
+      default:
+        return Colors.orange;
+    }
+  }
+
   Widget _buildApplicationsList() {
-    return Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Container(width: double.infinity, padding: const EdgeInsets.all(24), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.grey[200]!)), child: Column(children: [Icon(Icons.description_outlined, size: 48, color: Colors.grey[400]), const SizedBox(height: 16), Text('No recent loan applications', style: TextStyle(color: Colors.grey[600], fontSize: 16)), const SizedBox(height: 8), Text('Apply for a loan above to track its status here.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey[400], fontSize: 13))])));
+    if (_isLoansLoading) {
+      return const Padding(padding: EdgeInsets.symmetric(horizontal: 20, vertical: 24), child: Center(child: CircularProgressIndicator(color: Color(0xFF093A7A))));
+    }
+    if (_loansError != null && _recentLoans.isEmpty) {
+      return Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Container(width: double.infinity, padding: const EdgeInsets.all(24), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.grey[200]!)), child: Column(children: [Icon(Icons.cloud_off, size: 48, color: Colors.red[300]), const SizedBox(height: 12), Text(_loansError!, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey[600], fontSize: 13)), const SizedBox(height: 12), TextButton(onPressed: _fetchRecentLoans, child: const Text('Retry'))])));
+    }
+    if (_recentLoans.isEmpty) {
+      return Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Container(width: double.infinity, padding: const EdgeInsets.all(24), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.grey[200]!)), child: Column(children: [Icon(Icons.description_outlined, size: 48, color: Colors.grey[400]), const SizedBox(height: 16), Text('No recent loan applications', style: TextStyle(color: Colors.grey[600], fontSize: 16)), const SizedBox(height: 8), Text('Apply for a loan above to track its status here.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey[400], fontSize: 13))])));
+    }
+    return Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Column(children: [
+      ..._recentLoans.map((loan) {
+        final status = (loan['status'] ?? 'Pending').toString();
+        final color = _loanStatusColor(status);
+        final leadId = (loan['lead_id'] ?? loan['leadId'] ?? loan['id'] ?? '').toString();
+        final amount = (loan['loan_amount'] ?? '').toString();
+        return Container(margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.grey[200]!)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text((loan['loan_type'] ?? 'Loan').toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87))),
+            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(20)), child: Text(status, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold))),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            if (amount.isNotEmpty) ...[
+              Text('₹$amount', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF093A7A))),
+              const SizedBox(width: 12),
+            ],
+            if (leadId.isNotEmpty) Expanded(child: Text('Lead: $leadId', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.grey[600]))),
+          ]),
+        ]));
+      }),
+      TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MyLoansScreen())), child: const Text('View All Applications')),
+    ]));
   }
 }
 
