@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/document_actions.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
@@ -148,7 +149,9 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                 );
               }
               final url = snapshot.data;
-              if (url == null) return const Text('Document URL fetch error.');
+              if (url == null) {
+                return const Text('Could not load this document (missing file, expired session or access denied).');
+              }
               
               final isImage = docKey.toLowerCase().endsWith('.png') || 
                               docKey.toLowerCase().endsWith('.jpg') || 
@@ -162,22 +165,34 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                       url,
                       height: 250,
                       fit: BoxFit.contain,
-                      errorBuilder: (c, e, s) => const Text('Image preview is not available'),
+                      errorBuilder: (c, e, s) => const Text('Preview unavailable. Use Open Document.'),
                     )
                   else
                     const Icon(Icons.description, size: 64, color: AppTheme.royalGold),
                   const SizedBox(height: 16),
                   Text('Document key: $docKey', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                   const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: () {
-                      debugPrint('Presigned URL: $url');
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Copied URL: $url')),
-                      );
-                    },
-                    child: const Text('Copy Presigned URL'),
-                  )
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: () => openDocumentLink(context, url),
+                        icon: const Icon(Icons.open_in_new, size: 16),
+                        label: const Text('Open Document'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.royalGold,
+                          foregroundColor: Colors.black,
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => copyDocumentLink(context, url),
+                        icon: const Icon(Icons.copy, size: 16),
+                        label: const Text('Copy Link'),
+                      ),
+                    ],
+                  ),
                 ],
               );
             },
