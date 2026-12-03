@@ -1053,7 +1053,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 _buildTile(
                   Icons.verified_user_outlined,
                   'KYC Verification',
-                  (_profile['kycCompleted'] == true) ? 'Verified' : 'Pending Verification',
+                  (_profile['kycCompleted'] == true)
+                      ? 'Verified'
+                      : ((_profile['kycPan'] ?? '').toString().isNotEmpty ? 'In review' : 'Not submitted'),
                 ),
                 const Divider(height: 1, indent: 60),
                 _buildTile(

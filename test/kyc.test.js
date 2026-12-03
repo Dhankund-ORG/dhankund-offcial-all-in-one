@@ -36,3 +36,15 @@ test('the DSA app does not claim KYC was approved on submit', () => {
   assert.ok(earningsSrc.includes('Submit for Verification'));
   assert.equal(profileSrc.includes('instant digital verification'), false);
 });
+
+test('changing submitted KYC details resets an existing verification', () => {
+  const start = workerSrc.indexOf("app.post('/api/v1/me/kyc'");
+  const end = workerSrc.indexOf("app.post('/api/v1/me/bank'", start);
+  const block = workerSrc.slice(start, end);
+
+  assert.ok(block.includes('SELECT kyc_completed'), 'the route must know whether the user is verified');
+  assert.ok(block.includes('identityChanged'), 'the route must compare the submitted identity');
+  assert.ok(block.includes('verificationReset'), 'a changed identity must reset verification');
+  assert.ok(block.includes('kyc_completed = 0') || block.includes('rowPatch.kyc_completed = 0'), 'the column must be cleared');
+  assert.ok(block.includes('verificationReset: verificationReset'), 'the app must learn that verification was reset');
+});
