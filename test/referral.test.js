@@ -156,3 +156,43 @@ test('worker.js issues refreshToken and provides /api/v1/auth/refresh', () => {
   assert.equal(schemaSql.includes('idx_loans_lead_id'), false, 'indexes on newly migrated columns belong in ensureLoanSchema');
   assert.equal(schemaSql.includes('idx_referrals_lead_id'), false, 'indexes on newly migrated columns belong in ensureReferralSchema');
 });
+
+test('referral payout follows the loan-amount slab, not a flat amount', async () => {
+  const { referralPayout, REFERRAL_PAYOUT_SLABS } = await import('../worker/referrals.js');
+
+  assert.equal(referralPayout(0), 0);
+  assert.equal(referralPayout(''), 0);
+  assert.equal(referralPayout('Message: call me'), 0);
+  assert.equal(referralPayout(-500000), 0);
+
+  assert.equal(referralPayout(500000), 500000 * 0.0030);
+  assert.equal(referralPayout('5,00,000'), 500000 * 0.0030);
+  assert.equal(referralPayout(1000000), 1000000 * 0.0030);
+  assert.equal(referralPayout(1000001), 1000001 * 0.0035);
+  assert.equal(referralPayout(2000001), 2000001 * 0.0040);
+  assert.equal(referralPayout(5000001), 5000001 * 0.0045);
+  assert.equal(referralPayout(10000001), 10000001 * 0.0050);
+  assert.equal(referralPayout(50000000), 50000000 * 0.0050);
+
+  // Slabs must stay ordered high to low so the first match wins.
+  for (let i = 1; i < REFERRAL_PAYOUT_SLABS.length; i += 1) {
+    assert.ok(REFERRAL_PAYOUT_SLABS[i - 1].min > REFERRAL_PAYOUT_SLABS[i].min);
+  }
+});
+
+test('overview commission totals are slab-based in SQL, not flat ₹5,000', async () => {
+  const { referralPayoutSumSql } = await import('../worker/referrals.js');
+
+  const earned = referralPayoutSumSql('earned');
+  const approved = referralPayoutSumSql('approved');
+  assert.ok(earned.includes("lower(status) = 'earned'"));
+  assert.ok(approved.includes("lower(status) = 'approved'"));
+  assert.ok(earned.includes('* 0.0050'));
+  assert.ok(earned.includes('* 0.0030'));
+
+  const start = workerSrc.indexOf("app.get('/api/v1/overview'");
+  const end = workerSrc.indexOf("app.get('/api/v1/registrations'", start);
+  const block = workerSrc.slice(start, end);
+  assert.ok(block.includes('referralPayoutSumSql'), 'overview must use the shared slab SQL');
+  assert.equal(block.includes('THEN 5000'), false, 'overview must not show flat ₹5,000 commission');
+});

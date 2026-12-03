@@ -8,6 +8,7 @@ import { slugify, uniqueBlogSlug, blogPostOut, ensureBlogSchema } from './worker
 import { allowedOrigins, isOriginAllowed } from './worker/cors.js';
 import { registerWhatsappRoutes } from './worker/whatsapp_routes.js';
 import { WhatsappBroadcastSender, resumePendingBroadcasts } from './worker/whatsapp_broadcast.js';
+import { referralPayoutSumSql } from './worker/referrals.js';
 
 const app = new Hono();
 
@@ -1801,16 +1802,16 @@ app.post('/api/v1/upload', auth, async function (c) {
 });
 
 app.get('/api/v1/overview', requireAdmin, async function (c) {
-  // One round trip for every counter: four COUNTs plus two conditional sums used
-  // to be five queries, and the commission totals pulled every referral row into
-  // the Worker just to add them up.
+  // One round trip for every counter. Commission totals follow the referral
+  // payout slab (a percentage of the estimated loan amount), not a flat amount
+  // per referral, so the overview matches the referral ledger.
   const row = await first(c.env,
     'SELECT (SELECT COUNT(*) FROM users) AS total_users, ' +
     '(SELECT COUNT(*) FROM loan_applications) AS total_loans, ' +
     '(SELECT COUNT(*) FROM referrals) AS total_referrals, ' +
     "(SELECT COUNT(*) FROM registrations WHERE lower(status) = 'pending') AS pending_approvals, " +
-    "(SELECT COALESCE(SUM(CASE WHEN lower(status) = 'earned' THEN 5000 ELSE 0 END), 0) FROM referrals) AS disbursed, " +
-    "(SELECT COALESCE(SUM(CASE WHEN lower(status) = 'approved' THEN 5000 ELSE 0 END), 0) FROM referrals) AS pending_commission") || {};
+    `(SELECT ${referralPayoutSumSql('earned')} FROM referrals) AS disbursed, ` +
+    `(SELECT ${referralPayoutSumSql('approved')} FROM referrals) AS pending_commission`) || {};
   return c.json({
     totalUsers: Number(row.total_users) || 0,
     totalLoans: Number(row.total_loans) || 0,
