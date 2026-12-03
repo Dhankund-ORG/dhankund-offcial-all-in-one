@@ -125,4 +125,4 @@ Flutter is not installed in the default local environment. If you cannot run Flu
 - `dhankund_crm` and the DSA app have no local Flutter SDK in this environment; use CI for build verification.
 - There are no preview environments. Every deploy targets production.
 - The site's `functions/api/*` Pages-style handlers were removed; the Worker entry (`worker.js`) handles `/api/contact`, and all other business APIs live on `api.dhankund.com`.
-- The site runs Next.js 16 (currently 16.5.0, Turbopack build) with `@opennextjs/cloudflare`. The old `@cloudflare/next-on-pages` adapter only supports Next.js `<=15.5.2`, so it was retired; the site now builds `.open-next/worker.js` + `.open-next/assets`. `eslint-config-next` 16 ships native flat config, so `eslint.config.mjs` no longer uses `FlatCompat`.
+- The site runs Next.js 16 (pinned 16.4.6, Turbopack build) with `@opennextjs/cloudflare`. The old `@cloudflare/next-on-pages` adapter only supports Next.js `<=15.5.2`, so it was retired; the site now builds `.open-next/worker.js` + `.open-next/assets`. `eslint-config-next` 16 ships native flat config, so `eslint.config.mjs` no longer uses `FlatCompat`.
