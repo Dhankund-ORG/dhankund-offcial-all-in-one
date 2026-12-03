@@ -999,10 +999,13 @@ app.delete('/api/v1/me/mpin', auth, async function (c) {
 app.post('/api/v1/me/kyc', auth, async function (c) {
   const me = c.get('user'); const b = await readJson(c);
   const kycPanVal = (b.pan || '').toString().toUpperCase(); const kycAadhaarVal = (b.aadhaar || '').toString(); const kycDocUrlVal = (b.docUrl || '').toString();
-  await mergeUserData(c.env, me.sub, { kycCompleted: true, kycPan: kycPanVal, kycAadhaar: kycAadhaarVal, kycDocUrl: kycDocUrlVal });
-  await updateRow(c.env, 'users', 'id', me.sub, { kyc_completed: 1, kyc_pan: kycPanVal, kyc_aadhaar: kycAadhaarVal, kyc_doc_url: kycDocUrlVal, updated_at: nowIso() });
-  if (c.executionCtx && c.executionCtx.waitUntil) c.executionCtx.waitUntil(notifyAdmins(c.env, 'KYC Submitted', `A user has submitted their KYC details.`));
-  return c.json({ success: true });
+  // Submitting PAN/Aadhaar only stores the details: nothing is checked against
+  // UIDAI or a bureau, so the submission must not mark KYC as completed. An
+  // admin verifies the document in the CRM (PATCH /api/v1/users/:uid/kyc).
+  await mergeUserData(c.env, me.sub, { kycPan: kycPanVal, kycAadhaar: kycAadhaarVal, kycDocUrl: kycDocUrlVal });
+  await updateRow(c.env, 'users', 'id', me.sub, { kyc_pan: kycPanVal, kyc_aadhaar: kycAadhaarVal, kyc_doc_url: kycDocUrlVal, updated_at: nowIso() });
+  if (c.executionCtx && c.executionCtx.waitUntil) c.executionCtx.waitUntil(notifyAdmins(c.env, 'KYC Submitted', `A user has submitted their KYC details for review.`));
+  return c.json({ success: true, pendingReview: true });
 });
 
 app.post('/api/v1/me/bank', auth, async function (c) {
