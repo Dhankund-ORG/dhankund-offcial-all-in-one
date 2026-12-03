@@ -60,6 +60,98 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
     }
   }
 
+  Future<bool> _confirmDelete(String title, String message) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppTheme.obsidianMedium,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(title, style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold)),
+        content: Text(message, style: const TextStyle(color: AppTheme.textSecondary)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete', style: TextStyle(color: AppTheme.rubyRed, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
+  Future<void> _deleteAdminPost(Map<String, dynamic> post) async {
+    final id = (post['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final confirmed = await _confirmDelete(
+      'Delete Announcement',
+      'This announcement will disappear from every user\'s app. Continue?',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _adminPosts.removeWhere((item) => (item['id'] ?? '').toString() == id));
+    try {
+      await _apiService.deleteAdminPost(id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Announcement deleted.'), backgroundColor: AppTheme.emeraldGreen),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Announcement could not be deleted: $e'), backgroundColor: AppTheme.rubyRed),
+      );
+      await _loadCommunityData();
+    }
+  }
+
+  Future<void> _deleteNewsFeedPost(Map<String, dynamic> feed) async {
+    final id = (feed['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final confirmed = await _confirmDelete(
+      'Delete Timeline Post',
+      'This post, including its likes and comments, will be removed for everyone. Continue?',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _newsFeed.removeWhere((item) => (item['id'] ?? '').toString() == id));
+    try {
+      await _apiService.deleteNewsFeedPost(id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Timeline post deleted.'), backgroundColor: AppTheme.emeraldGreen),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Post could not be deleted: $e'), backgroundColor: AppTheme.rubyRed),
+      );
+      await _loadCommunityData();
+    }
+  }
+
+  Future<void> _deleteStatus(Map<String, dynamic> status) async {
+    final id = (status['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final confirmed = await _confirmDelete(
+      'Delete Status',
+      'This story will be removed immediately for every user. Continue?',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _statuses.removeWhere((item) => (item['id'] ?? '').toString() == id));
+    try {
+      await _apiService.deleteStatus(id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Status deleted.'), backgroundColor: AppTheme.emeraldGreen),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Status could not be deleted: $e'), backgroundColor: AppTheme.rubyRed),
+      );
+      await _loadCommunityData();
+    }
+  }
+
   Future<void> _publishAnnouncement() async {
     if (!_formKey.currentState!.validate()) return;
     
@@ -242,15 +334,23 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text(
-                      post['title'] ?? 'No Title',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    Expanded(
+                      child: Text(
+                        post['title'] ?? 'No Title',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
                     ),
                     const Text(
                       'Official Admin Broadcast',
                       style: TextStyle(color: AppTheme.royalGold, fontSize: 10, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Delete announcement',
+                      onPressed: () => _deleteAdminPost(post),
+                      icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 18),
                     ),
                   ],
                 ),
@@ -325,7 +425,17 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
                   ),
                   title: Text(feed['name'] ?? 'User Post', style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text('${feed['role'] ?? 'DSA'} | ${feed['company'] ?? 'N/A'}'),
-                  trailing: Text(feed['mobile'] ?? '', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(feed['mobile'] ?? '', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                      IconButton(
+                        tooltip: 'Delete timeline post',
+                        onPressed: () => _deleteNewsFeedPost(feed),
+                        icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 18),
+                      ),
+                    ],
+                  ),
                 ),
                 const Divider(color: Colors.white10, height: 16),
                 Text(
@@ -420,6 +530,14 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                       overflow: TextOverflow.ellipsis,
                     ),
+                  ),
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Delete status',
+                    onPressed: () => _deleteStatus(status),
+                    icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 16),
                   ),
                 ],
               ),

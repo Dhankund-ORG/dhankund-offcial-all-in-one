@@ -491,6 +491,10 @@ class ApiService {
     });
   }
 
+  Future<void> deleteAdminPost(String id) async {
+    await ApiClient.delete('/api/v1/admin-posts/' + id);
+  }
+
   // ---------- Blog ----------
   Future<List<Map<String, dynamic>>> fetchBlogPosts({String? status}) async {
     final data = await ApiClient.get(
@@ -532,6 +536,10 @@ class ApiService {
     return _asList(data);
   }
 
+  Future<void> deleteNewsFeedPost(String id) async {
+    await ApiClient.delete('/api/v1/news-feed/' + id);
+  }
+
   Future<List<Map<String, dynamic>>> fetchCrmBankerSharedFiles() async {
     final data = await ApiClient.get('/api/v1/crm/banker-shared-files');
     return _asList(data);
@@ -554,6 +562,10 @@ class ApiService {
   Future<List<Map<String, dynamic>>> fetchStatuses() async {
     final data = await ApiClient.get('/api/v1/statuses');
     return _asList(data);
+  }
+
+  Future<void> deleteStatus(String id) async {
+    await ApiClient.delete('/api/v1/statuses/' + id);
   }
 
   Future<List<Map<String, dynamic>>> fetchBankPolicies() async {
