@@ -111,38 +111,71 @@ class _BroadcastPageState extends State<BroadcastPage> {
 
     try {
       final recipientCount = await _countSelectedAudience(selectedAudiences);
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: AppTheme.obsidianMedium,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Send Email Broadcast?', style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold)),
+          content: Text(
+            recipientCount > 0
+                ? 'This will email up to $recipientCount matching users. It cannot be undone.'
+                : 'No users matched the selected audiences. The server will confirm before sending anything.',
+            style: const TextStyle(color: AppTheme.textSecondary),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Send', style: TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) {
+        if (mounted) setState(() => _isSending = false);
+        return;
+      }
 
-      await _apiService.createBroadcast(
+      final result = await _apiService.createBroadcast(
         audiences: selectedAudiences,
         sendWhatsapp: _sendWhatsapp,
         sendEmail: _sendEmail,
         subject: _subjectController.text.trim(),
         message: _messageController.text.trim(),
-        recipientCount: recipientCount,
       );
+
+      final sent = (result['email_sent'] as num?)?.toInt() ?? 0;
+      final failed = (result['email_failed'] as num?)?.toInt() ?? 0;
+      final skipped = (result['email_skipped'] as num?)?.toInt() ?? 0;
 
       _subjectController.clear();
       _messageController.clear();
-      setState(() {
-        _audiences.updateAll((key, value) => false);
-      });
-      
+      if (mounted) {
+        setState(() {
+          _audiences.updateAll((key, value) => false);
+        });
+      }
+
+      final parts = <String>['Email sent to $sent recipient${sent == 1 ? '' : 's'}'];
+      if (failed > 0) parts.add('$failed failed');
+      if (skipped > 0) parts.add('$skipped beyond the per-send limit, send again for the rest');
+      final messageText = parts.join(' • ');
+
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            recipientCount > 0
-                ? 'Broadcast recorded for $recipientCount recipients.'
-                : 'Broadcast recorded. No recipients matched the selected audiences.',
-          ),
-          backgroundColor: AppTheme.emeraldGreen,
+          content: Text(messageText),
+          backgroundColor: failed > 0 ? Colors.orange.shade800 : AppTheme.emeraldGreen,
         ),
       );
 
       _loadHistory();
     } catch (e) {
-      _showError('Failed to send broadcast: $e');
+      if (mounted) _showError('Failed to send broadcast: $e');
     } finally {
-      setState(() => _isSending = false);
+      if (mounted) setState(() => _isSending = false);
     }
   }
 
@@ -178,7 +211,7 @@ class _BroadcastPageState extends State<BroadcastPage> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Reach thousands of partners and customers instantly via WhatsApp and Email.',
+                      'Email the selected partner and customer groups. WhatsApp campaigns are sent from the WhatsApp section.',
                       style: TextStyle(color: AppTheme.textSecondary, fontSize: 14),
                     ),
                     const SizedBox(height: 32),
@@ -303,24 +336,31 @@ class _BroadcastPageState extends State<BroadcastPage> {
                         children: [
                           Icon(Icons.preview_outlined, color: AppTheme.textSecondary, size: 20),
                           SizedBox(width: 8),
-                          Text('WHATSAPP PREVIEW', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textSecondary, letterSpacing: 1.0)),
+                          Text('EMAIL PREVIEW', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textSecondary, letterSpacing: 1.0)),
                         ],
                       ),
                       const SizedBox(height: 20),
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(16),
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFDCF8C6), // WhatsApp green tint
-                          borderRadius: BorderRadius.only(
-                            topRight: Radius.circular(16),
-                            bottomLeft: Radius.circular(16),
-                            bottomRight: Radius.circular(16),
-                          ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Text(
-                          _messageController.text.isEmpty ? 'Your message will appear here...' : _messageController.text,
-                          style: const TextStyle(color: Colors.black87, fontSize: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _subjectController.text.isEmpty ? 'Your subject will appear here' : _subjectController.text,
+                              style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.bold),
+                            ),
+                            const Divider(height: 20),
+                            Text(
+                              _messageController.text.isEmpty ? 'Your message will appear here...' : _messageController.text,
+                              style: const TextStyle(color: Colors.black87, fontSize: 14),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -392,7 +432,10 @@ class _BroadcastPageState extends State<BroadcastPage> {
                                                       padding: EdgeInsets.only(right: 8.0),
                                                       child: Icon(Icons.email, size: 14, color: Colors.blue),
                                                     ),
-                                                  Text('${item['recipient_count']} Recipients', style: const TextStyle(fontSize: 12, color: AppTheme.royalGold)),
+                                                  Text(
+                                                    _historyRecipientLabel(item),
+                                                    style: const TextStyle(fontSize: 12, color: AppTheme.royalGold),
+                                                  ),
                                                 ],
                                               ),
                                             ],
@@ -411,6 +454,19 @@ class _BroadcastPageState extends State<BroadcastPage> {
         ],
       ),
     );
+  }
+
+  String _historyRecipientLabel(Map<String, dynamic> item) {
+    final sent = (item['email_sent'] as num?)?.toInt() ?? 0;
+    final failed = (item['email_failed'] as num?)?.toInt() ?? 0;
+    final skipped = (item['email_skipped'] as num?)?.toInt() ?? 0;
+    final targeted = (item['recipient_count'] as num?)?.toInt() ?? 0;
+    // Legacy rows predate the delivery counters and only have a target count.
+    if (sent == 0 && failed == 0 && skipped == 0) return '$targeted Recipients';
+    final parts = <String>['$sent delivered'];
+    if (failed > 0) parts.add('$failed failed');
+    if (skipped > 0) parts.add('$skipped skipped');
+    return parts.join(' • ');
   }
 
   Widget _buildChannelToggle(String label, IconData icon, bool isActive, ValueChanged<bool> onChanged) {

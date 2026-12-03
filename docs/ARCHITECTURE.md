@@ -117,6 +117,7 @@ Total: about 132 route registrations.
 - Binding: `SEB` (`send_email`) in the root `wrangler.toml`.
 - Sender: a verified address on `dhankund.com`.
 - Used for contact form delivery, OTP mail, and admin notifications.
+- **CRM broadcast** (`POST /api/v1/broadcasts`, admin): resolves the selected audiences to users, emails their unique addresses through `SEB` with `{{name}}` personalisation, and records `email_sent`, `email_failed`, `email_skipped` and `push_sent` in `broadcast_history`. One request sends at most 100 emails (`BROADCAST_EMAIL_CAP`); the response reports how many were left for a follow-up batch. WhatsApp campaigns are **not** sent from this route; they use the WhatsApp module below.
 
 ## 8. WhatsApp module
 
@@ -131,7 +132,7 @@ Total: about 132 route registrations.
 - Server: `worker/fcm.js` calls the FCM HTTP v1 API with `FIREBASE_SERVICE_ACCOUNT`.
 - Tokens: `fcm_tokens` table.
 - Registration: `POST /api/v1/devices`.
-- Sending: `POST /api/v1/push` (single) and the broadcast route (all tokens).
+- Sending: `POST /api/v1/push` (single) and the broadcast route (tokens filtered by the selected audiences).
 - Client: the Flutter apps do not yet include `firebase_core` / `firebase_messaging`; this is the next planned change. Until then no device token is registered.
 - Missing FCM secrets must never break any other route.
 
