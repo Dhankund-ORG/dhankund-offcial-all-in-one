@@ -374,7 +374,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     final faqs = [
       {'q': 'What loan services does Dhankund offer?', 'a': 'Dhankund offers Personal Loans, Business Loans, Home Loans, Loan Against Property (LAP), Commercial Vehicle Loans, and Loan Transfers with top banks and NBFCs.'},
       {'q': 'How quickly are referrals and payouts processed?', 'a': 'Once your referred client completes loan disbursal, payout commission is automatically approved and credited to your verified bank account.'},
-      {'q': 'How do I complete KYC & Bank details?', 'a': 'Navigate to your profile or KYC screen to upload PAN, Aadhaar, and bank account proof for instant digital verification.'},
+      {'q': 'How do I complete KYC & Bank details?', 'a': 'Open My Earnings or your profile, submit your PAN, Aadhaar and a document, then add your bank account. An admin verifies the KYC details before payouts unlock.'},
       {'q': 'Is my data secure with Dhankund?', 'a': 'Yes, Dhankund utilizes encrypted Cloudflare edge storage and secure authentication ensuring complete privacy of all financial records.'},
     ];
 

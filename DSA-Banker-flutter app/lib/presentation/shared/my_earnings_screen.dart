@@ -45,9 +45,14 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
       decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       child: Form(key: formKey, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Center(child: Container(width: 50, height: 5, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)))),
-        const SizedBox(height: 24), const Text('KYC Authentication', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF4A3AFF))),
-        const SizedBox(height: 8), const Text('Please fill out your identity credentials for verification.', style: TextStyle(color: Colors.grey, fontSize: 13)),
-        const SizedBox(height: 24), const Text('PAN Card Number *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 8),
+        const SizedBox(height: 24), const Text('KYC Details', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF4A3AFF))),
+        const SizedBox(height: 8), const Text('Submit your identity details; an admin verifies them before payouts unlock.', style: TextStyle(color: Colors.grey, fontSize: 13)),
+        const SizedBox(height: 16),
+        if ((_userData['kycPan'] ?? '').toString().isNotEmpty) ...[
+          Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(10)), child: const Row(children: [Icon(Icons.hourglass_top, color: Colors.orange, size: 18), SizedBox(width: 8), Expanded(child: Text('Details already submitted — awaiting admin verification.', style: TextStyle(color: Colors.black87, fontSize: 12)))])),
+          const SizedBox(height: 16),
+        ],
+        const Text('PAN Card Number *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 8),
         TextFormField(controller: _panController, textCapitalization: TextCapitalization.characters, decoration: InputDecoration(hintText: 'Enter 10-digit PAN (e.g. ABCDE1234F)', prefixIcon: const Icon(Icons.credit_card_outlined), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), validator: (val) { if (val == null || val.trim().isEmpty) return 'PAN number is required'; if (!RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]{1}$').hasMatch(val.trim().toUpperCase())) return 'Invalid PAN Card Number format'; return null; }),
         const SizedBox(height: 16), const Text('Aadhaar Card Number *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 8),
         TextFormField(controller: _aadhaarController, keyboardType: TextInputType.number, decoration: InputDecoration(hintText: 'Enter 12-digit Aadhaar Card Number', prefixIcon: const Icon(Icons.fingerprint), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), validator: (val) { if (val == null || val.trim().isEmpty) return 'Aadhaar number is required'; if (!RegExp(r'^[0-9]{12}$').hasMatch(val.trim())) return 'Invalid Aadhaar (must be exactly 12 digits)'; return null; }),
@@ -62,11 +67,11 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
             setModalState(() => isSaving = true);
             try {
               await _api.submitKyc(pan: _panController.text.trim().toUpperCase(), aadhaar: _aadhaarController.text.trim(), docUrl: localKycDocUrl ?? '');
-              if (context.mounted) { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('KYC Submitted & Approved successfully!'))); _loadData(); }
+              if (context.mounted) { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('KYC details submitted. An admin will verify them.'))); _loadData(); }
             } catch (e) { setModalState(() => isSaving = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error updating KYC. ' + friendlyErrorMessage(e)))); }
           },
           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A3AFF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-          child: isSaving ? const CircularProgressIndicator(color: Colors.white) : const Text('Verify & Submit', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+          child: isSaving ? const CircularProgressIndicator(color: Colors.white) : const Text('Submit for Verification', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
         )),
       ]))),
     )));
@@ -119,6 +124,7 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
   Widget build(BuildContext context) {
     if (_isLoading) return const Scaffold(backgroundColor: Color(0xFFF3F5F9), body: Center(child: CircularProgressIndicator(color: Color(0xFF4A3AFF))));
     final kycCompleted = _userData['kycCompleted'] == true;
+    final kycSubmitted = !kycCompleted && ((_userData['kycPan'] ?? '').toString().isNotEmpty || (_userData['kycDocUrl'] ?? '').toString().isNotEmpty);
     final bankDetailsCompleted = _userData['bankDetailsCompleted'] == true;
     final tasksCompleted = kycCompleted && bankDetailsCompleted;
     int earnedCount = 0; int inProcessCount = 0; List<Map<String, dynamic>> payoutList = [];
@@ -148,24 +154,39 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
           ]),
         ])),
         const SizedBox(height: 28),
-        _buildTaskCard(title: '1. KYC Authentication', subtitle: kycCompleted ? 'PAN: ${_userData['kycPan'] ?? ''} • Aadhaar verified${(_userData['kycDocUrl'] != null && _userData['kycDocUrl'].toString().isNotEmpty) ? ' • Document uploaded' : ''}' : 'Complete identity verification to unlock commissions.', icon: Icons.verified_user_outlined, isDone: kycCompleted, onTap: () => _showKYCBottomSheet(context)),
+        _buildTaskCard(
+          title: '1. KYC Verification',
+          subtitle: kycCompleted
+              ? 'PAN: ${_userData['kycPan'] ?? ''} • Verified by admin${(_userData['kycDocUrl'] != null && _userData['kycDocUrl'].toString().isNotEmpty) ? ' • Document uploaded' : ''}'
+              : kycSubmitted
+                  ? 'Details submitted • Awaiting admin verification'
+                  : 'Submit PAN, Aadhaar and a document for admin verification.',
+          icon: Icons.verified_user_outlined,
+          isDone: kycCompleted,
+          isPending: kycSubmitted,
+          onTap: () => _showKYCBottomSheet(context),
+        ),
         const SizedBox(height: 16),
         _buildTaskCard(title: '2. Add Bank Account Details', subtitle: bankDetailsCompleted ? '${_userData['bankName'] ?? ''} • A/C ****${(_userData['bankAccountNumber'] ?? '').toString().substring((_userData['bankAccountNumber'] ?? '').toString().length > 4 ? (_userData['bankAccountNumber'] ?? '').toString().length - 4 : 0)}${(_userData['bankProofUrl'] != null && _userData['bankProofUrl'].toString().isNotEmpty) ? ' • Bank proof uploaded' : ''}' : 'Provide banking details for direct payouts.', icon: Icons.account_balance_outlined, isDone: bankDetailsCompleted, onTap: () => _showBankDetailsBottomSheet(context)),
         const SizedBox(height: 32),
         const Text('REFERRAL LEDGER', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)),
         const SizedBox(height: 16),
-        if (!tasksCompleted) Container(width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.grey.shade200)), child: Column(children: [Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.orange.shade50, shape: BoxShape.circle), child: const Icon(Icons.lock_outline, color: Colors.orange, size: 36)), const SizedBox(height: 16), const Text('Ledger Inactive', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)), const SizedBox(height: 8), Text('Please complete KYC authentication and add your Bank Account details above to activate your payout logs.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade500, fontSize: 13, height: 1.4))]))
+        if (!tasksCompleted) Container(width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.grey.shade200)), child: Column(children: [Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.orange.shade50, shape: BoxShape.circle), child: const Icon(Icons.lock_outline, color: Colors.orange, size: 36)), const SizedBox(height: 16), const Text('Ledger Inactive', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)), const SizedBox(height: 8), Text('Please complete KYC verification and add your Bank Account details above to activate your payout logs.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade500, fontSize: 13, height: 1.4))]))
         else if (payoutList.isEmpty) Container(width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 32), alignment: Alignment.center, child: Text('No referral commission payouts generated yet.', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)))
         else ListView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: payoutList.length, itemBuilder: (context, index) { final payout = payoutList[index]; return Container(margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)]), child: Row(children: [Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: (payout['color'] as Color).withOpacity(0.1), shape: BoxShape.circle), child: Icon(Icons.wallet, color: payout['color'], size: 22)), const SizedBox(width: 16), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(payout['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 4), Text(payout['loan_type'], style: const TextStyle(color: Colors.grey, fontSize: 12))])), Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: (payout['color'] as Color).withOpacity(0.1), borderRadius: BorderRadius.circular(20)), child: Text(payout['status'], style: TextStyle(color: payout['color'], fontSize: 10, fontWeight: FontWeight.bold)))]), ])); }),
       ]))),
     );
   }
 
-  Widget _buildTaskCard({required String title, required String subtitle, required IconData icon, required bool isDone, required VoidCallback onTap}) {
+  Widget _buildTaskCard({required String title, required String subtitle, required IconData icon, required bool isDone, bool isPending = false, required VoidCallback onTap}) {
     return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(20), child: Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: isDone ? const Color(0xFF27AE60).withOpacity(0.2) : Colors.grey.shade200, width: isDone ? 1.5 : 1), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 8, offset: const Offset(0, 2))]), child: Row(children: [
       Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: isDone ? const Color(0xFF27AE60).withOpacity(0.1) : const Color(0xFF4A3AFF).withOpacity(0.05), borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: isDone ? const Color(0xFF27AE60) : const Color(0xFF4A3AFF), size: 24)),
       const SizedBox(width: 16), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1A1D1F))), const SizedBox(height: 4), Text(subtitle, style: TextStyle(color: Colors.grey.shade500, fontSize: 12, height: 1.3))])),
-      const SizedBox(width: 12), Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: isDone ? const Color(0xFF27AE60).withOpacity(0.1) : const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(20)), child: Row(mainAxisSize: MainAxisSize.min, children: [if (isDone) ...[const Icon(Icons.check, size: 14, color: Color(0xFF27AE60)), const SizedBox(width: 4), const Text('Approved', style: TextStyle(color: Color(0xFF27AE60), fontSize: 11, fontWeight: FontWeight.bold))] else ...[const Text('Setup', style: TextStyle(color: Color(0xFF4A3AFF), fontSize: 11, fontWeight: FontWeight.bold)), const SizedBox(width: 2), const Icon(Icons.chevron_right, size: 14, color: Color(0xFF4A3AFF))]])),
+      const SizedBox(width: 12), Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: isDone ? const Color(0xFF27AE60).withOpacity(0.1) : (isPending ? Colors.orange.withOpacity(0.12) : const Color(0xFFE2E8F0)), borderRadius: BorderRadius.circular(20)), child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (isDone) ...[const Icon(Icons.check, size: 14, color: Color(0xFF27AE60)), const SizedBox(width: 4), const Text('Verified', style: TextStyle(color: Color(0xFF27AE60), fontSize: 11, fontWeight: FontWeight.bold))]
+        else if (isPending) ...[const Icon(Icons.hourglass_top, size: 14, color: Colors.orange), const SizedBox(width: 4), const Text('In review', style: TextStyle(color: Colors.orange, fontSize: 11, fontWeight: FontWeight.bold))]
+        else ...[const Text('Setup', style: TextStyle(color: Color(0xFF4A3AFF), fontSize: 11, fontWeight: FontWeight.bold)), const SizedBox(width: 2), const Icon(Icons.chevron_right, size: 14, color: Color(0xFF4A3AFF))],
+      ])),
     ])));
   }
 }
