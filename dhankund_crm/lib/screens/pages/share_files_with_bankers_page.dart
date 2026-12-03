@@ -119,6 +119,21 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
     }
   }
 
+  String? _leadDocumentUrl(Map<String, dynamic> loan) {
+    bool isLink(String value) =>
+        value.startsWith('http://') || value.startsWith('https://') || value.contains('/api/v1/download/');
+    final documents = loan['applicant_documents'];
+    if (documents is Map) {
+      for (final value in documents.values) {
+        final candidate = value?.toString() ?? '';
+        if (candidate.isEmpty || candidate == 'Uploading...') continue;
+        if (isLink(candidate)) return candidate;
+      }
+    }
+    final direct = (loan['document_url'] ?? '').toString().trim();
+    return isLink(direct) ? direct : null;
+  }
+
   void _populateFromExistingLoan(Map<String, dynamic> loan) {
     setState(() {
       _leadIdController.text = (loan['lead_id'] ?? loan['id'] ?? '').toString();
@@ -130,7 +145,7 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
       _cibilController.text = (loan['applicant_cibil'] ?? '').toString();
       _incomeController.text = (loan['salary'] ?? loan['turnover'] ?? '').toString();
       _cityController.text = (loan['current_address'] ?? '').toString();
-      _docUrlController.text = (loan['document_url'] ?? '').toString();
+      _docUrlController.text = _leadDocumentUrl(loan) ?? '';
 
       final lt = (loan['loan_type'] ?? '').toString();
       if (_loanTypes.any((t) => t.toLowerCase() == lt.toLowerCase())) {

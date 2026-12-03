@@ -1195,6 +1195,29 @@ app.patch('/api/v1/banker/shared-files/:id/status', auth, async function (c) {
   return c.json({ success: true, updated: updates });
 });
 
+// A forwarded lead's document usually lives in a private R2 prefix. The banker
+// is not the object owner, so a plain /api/v1/download/<key> link would 401.
+// Sign it at share time (30 days), and drop it when the sharer cannot read it.
+async function shareableDocumentUrl(env, me, rawUrl) {
+  const raw = (rawUrl || '').toString().trim();
+  if (!raw) return null;
+  const marker = '/api/v1/download/';
+  if (/^https?:\/\//i.test(raw) && !raw.includes(marker)) return raw;
+  const index = raw.indexOf(marker);
+  let key = index >= 0 ? raw.slice(index + marker.length) : raw;
+  key = key.split('?')[0].split('#')[0];
+  try { key = decodeURIComponent(key); } catch (_) {}
+  key = normalizeFileKey(key);
+  if (!key || !isSafeFileKey(key)) return null;
+  if (isPublicDownloadKey(key)) return '/api/v1/download/' + encodeURIComponent(key);
+  const head = await env.R2_BUCKET.head(key);
+  if (!head) return null;
+  const owner = head.customMetadata && head.customMetadata.owner;
+  if (!isAdminRole(me.role) && String(owner || '') !== String(me.sub)) return null;
+  const signed = await signFileKey(key, env.SESSION_SECRET || '', 30 * 24 * 60 * 60);
+  return '/api/v1/download/' + encodeURIComponent(key) + '?exp=' + signed.exp + '&sig=' + signed.sig;
+}
+
 app.post('/api/v1/crm/share-file-banker', auth, async function (c) {
   await ensureBankerSharedFilesSchema(c.env);
   const me = c.get('user');
@@ -1202,6 +1225,7 @@ app.post('/api/v1/crm/share-file-banker', auth, async function (c) {
   if (!b.banker_id || !b.lead_id || !b.customer_name) {
     return c.json({ error: 'banker_id, lead_id, customer_name are required' }, 400);
   }
+  const documentUrl = await shareableDocumentUrl(c.env, me, b.document_url);
   const id = randomId();
   const row = {
     id: id,
@@ -1220,7 +1244,7 @@ app.post('/api/v1/crm/share-file-banker', auth, async function (c) {
     monthly_income: (b.monthly_income != null) ? Number(b.monthly_income) : null,
     employment_type: b.employment_type || null,
     city: b.city || null,
-    document_url: b.document_url || null,
+    document_url: documentUrl,
     matched_policy_id: b.matched_policy_id || null,
     policy_notes: b.policy_notes || null,
     status: b.status || 'New',

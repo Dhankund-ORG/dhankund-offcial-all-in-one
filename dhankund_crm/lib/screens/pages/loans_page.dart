@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../cloudflare_r2_service.dart';
 
 class LoansPage extends StatefulWidget {
@@ -175,6 +176,70 @@ class _LoansPageState extends State<LoansPage> {
     );
   }
 
+  bool _isDocumentLink(String value) {
+    return value.startsWith('http://') ||
+        value.startsWith('https://') ||
+        value.contains('/api/v1/download/');
+  }
+
+  String _documentDisplayName(String value) {
+    if (value.isEmpty) return '';
+    if (!_isDocumentLink(value)) return value; // legacy rows stored only the file name
+    var name = value.split('?').first;
+    final marker = '/api/v1/download/';
+    final index = name.indexOf(marker);
+    if (index >= 0) name = name.substring(index + marker.length);
+    try {
+      name = Uri.decodeComponent(name);
+    } catch (_) {}
+    return name.split('/').last;
+  }
+
+  Future<void> _openDocument(BuildContext context, String storedValue) async {
+    if (storedValue.isEmpty) return;
+    try {
+      String? url;
+      if (storedValue.startsWith('http://') || storedValue.startsWith('https://')) {
+        url = storedValue;
+      } else if (_isDocumentLink(storedValue)) {
+        // Private R2 objects need a signed URL; the stored value is relative.
+        url = await _r2Service.getBankerDocumentUrl(storedValue);
+      }
+      if (url == null || url.isEmpty) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not open this document.')),
+          );
+        }
+        return;
+      }
+      final uri = Uri.parse(url);
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not open this document.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open this document: $e')),
+        );
+      }
+    }
+  }
+
+  String? _firstDocumentUrl(dynamic documents) {
+    if (documents is! Map) return null;
+    for (final value in documents.values) {
+      final candidate = value?.toString() ?? '';
+      if (candidate.isEmpty || candidate == 'Uploading...') continue;
+      if (_isDocumentLink(candidate)) return candidate;
+    }
+    return null;
+  }
+
   Widget _buildDocumentRow(
     BuildContext context,
     String docLabel,
@@ -183,9 +248,10 @@ class _LoansPageState extends State<LoansPage> {
     String defaultFileName,
     StateSetter setDialogState,
   ) {
-    final isUploaded = docMap[docKey] != null;
-    final fileName = docMap[docKey]?.toString() ?? '';
-    final isLoading = fileName == 'Uploading...';
+    final storedValue = docMap[docKey]?.toString() ?? '';
+    final isLoading = storedValue == 'Uploading...';
+    final isUploaded = storedValue.isNotEmpty && !isLoading;
+    final fileName = _documentDisplayName(storedValue);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8.0),
@@ -215,10 +281,22 @@ class _LoansPageState extends State<LoansPage> {
               ] else if (isUploaded) ...[
                 const Icon(Icons.check_circle, color: AppTheme.emeraldGreen, size: 18),
                 const SizedBox(width: 6),
-                Text(
-                  fileName,
-                  style: const TextStyle(color: AppTheme.emeraldGreen, fontSize: 12, fontWeight: FontWeight.bold),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(
+                    fileName,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: AppTheme.emeraldGreen, fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
                 ),
+                if (_isDocumentLink(storedValue))
+                  IconButton(
+                    icon: const Icon(Icons.open_in_new, color: AppTheme.royalGold, size: 18),
+                    tooltip: 'View document',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => _openDocument(context, storedValue),
+                  ),
                 const SizedBox(width: 8),
               ] else ...[
                 const Text(
@@ -246,7 +324,7 @@ class _LoansPageState extends State<LoansPage> {
                           
                           setDialogState(() {
                             if (uploadedUrl != null) {
-                              docMap[docKey] = uploadedFileName;
+                              docMap[docKey] = uploadedUrl;
                             } else {
                               docMap.remove(docKey); // Upload failed
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -1657,6 +1735,10 @@ class _LoansPageState extends State<LoansPage> {
                                   ) ??
                                   0,
                               'cibil_score': (lead['applicant_cibil'] as num?)?.toInt(),
+                              'document_url': _firstDocumentUrl(lead['applicant_documents']) ??
+                                  (_isDocumentLink((lead['document_url'] ?? '').toString())
+                                      ? lead['document_url']
+                                      : null),
                               'status': 'New',
                             });
 
