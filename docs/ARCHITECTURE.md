@@ -6,7 +6,7 @@ Dhankund is one monorepo that ships four products on a single Cloudflare account
 
 ```
                     ┌──────────────────────────────────────────┐
-   www.dhankund.com │  dhankund_official_site  (Next.js 15)     │
+   www.dhankund.com │  dhankund_official_site  (Next.js 16)     │
    dhankund.com ──► │  Worker + Assets, blog SSR in worker.js   │
                     └───────────────┬──────────────────────────┘
                                     │  fetch
