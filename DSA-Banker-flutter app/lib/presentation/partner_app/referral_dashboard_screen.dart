@@ -84,11 +84,9 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
     try {
       final dt = DateTime.parse(createdAt.toString());
       final diff = DateTime.now().difference(dt);
-      if (diff.inHours < 24) {
-        return 'TAT: ${diff.inHours}h elapsed (Within SLA)';
-      } else {
-        return 'TAT: ${diff.inDays}d ${diff.inHours % 24}h elapsed';
-      }
+      if (diff.isNegative) return '';
+      if (diff.inDays > 0) return 'Elapsed: ${diff.inDays}d ${diff.inHours % 24}h';
+      return 'Elapsed: ${diff.inHours}h';
     } catch (_) {
       return '';
     }
@@ -155,7 +153,7 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'Referred Leads & TAT Tracker',
+                        'Referred Leads',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
                       ),
                       Container(
@@ -257,22 +255,14 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
 
   Widget _buildReferralCard(Map<String, dynamic> r) {
     final status = (r['status'] ?? 'Invited').toString();
-    String leadId = (r['lead_id'] ?? r['leadId'] ?? r['leadID'] ?? '').toString();
+    // Show only a lead ID the server actually generated. The old fallback
+    // invented one from the row id and timestamp, which looked real, could be
+    // copied and quoted to support, and matched no record in the CRM.
+    final rawLeadId = (r['lead_id'] ?? r['leadId'] ?? r['leadID'] ?? '').toString().trim();
+    final leadId = (rawLeadId.isEmpty || rawLeadId == 'null' || rawLeadId == 'Pending ID') ? '' : rawLeadId;
     final createdAt = r['created_at'];
-    if (leadId.isEmpty || leadId == 'null' || leadId == 'Pending ID') {
-      final rawId = (r['id'] ?? '').toString();
-      final dt = DateTime.tryParse(createdAt?.toString() ?? '') ?? DateTime.now();
-      final dd = dt.day.toString().padLeft(2, '0');
-      final mm = dt.month.toString().padLeft(2, '0');
-      final yy = dt.year.toString().substring(2);
-      final hh = dt.hour.toString().padLeft(2, '0');
-      final min = dt.minute.toString().padLeft(2, '0');
-      final hashSeq = (rawId.hashCode.abs() % 900000 + 100000).toString();
-      leadId = '$dd$mm$yy$hh$min$hashSeq';
-    }
     final docUrl = (r['document_url'] ?? '').toString();
     final tatText = _getTatStatus(createdAt);
-    final isWithinSla = tatText.contains('Within SLA');
 
     Color statusColor;
     if (status.toLowerCase() == 'earned') {
@@ -300,7 +290,9 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Container(
+                child: leadId.isEmpty
+                    ? const SizedBox.shrink()
+                    : Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     color: const Color(0xFF4A3AFF).withOpacity(0.08),
@@ -437,14 +429,14 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
               ),
               if ((r['estimated_amount'] ?? '').toString().isNotEmpty)
                 Text(
-                  '₹${r['estimated_amount']}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF27AE60)),
+                  'Loan amount: ₹${r['estimated_amount']}',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.grey.shade800),
                 ),
             ],
           ),
           const SizedBox(height: 10),
 
-          // Date & Time + TAT Breach Protection Indicator
+          // Date & Time + time elapsed since the referral was created
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
@@ -471,7 +463,7 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: isWithinSla ? const Color(0xFF27AE60) : Colors.orange.shade800,
+                            color: Colors.grey.shade700,
                           ),
                         ),
                       ],
