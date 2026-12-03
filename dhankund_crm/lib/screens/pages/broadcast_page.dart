@@ -49,11 +49,42 @@ class _BroadcastPageState extends State<BroadcastPage> {
 
   Future<void> _loadHistory() async {
     setState(() => _isLoadingHistory = true);
-    final history = await _apiService.fetchBroadcastHistory();
-    setState(() {
-      _broadcastHistory = history;
-      _isLoadingHistory = false;
-    });
+    try {
+      final history = await _apiService.fetchBroadcastHistory();
+      if (!mounted) return;
+      setState(() => _broadcastHistory = history);
+    } catch (e) {
+      debugPrint('Error loading broadcast history: $e');
+      if (mounted) _showError('Could not load broadcast history: $e');
+    } finally {
+      if (mounted) setState(() => _isLoadingHistory = false);
+    }
+  }
+
+  Future<int> _audienceCount(String audience) async {
+    switch (audience) {
+      case 'DSAs':
+        return (await _apiService.fetchRegistrations('DSA')).length;
+      case 'Bankers':
+        return (await _apiService.fetchRegistrations('Banker')).length;
+      case 'Builder Partners':
+        return (await _apiService.fetchRegistrations('Partner')).length;
+      case 'Customers':
+        final users = await _apiService.fetchKycBankUsers();
+        return users
+            .where((u) => (u['role'] ?? '').toString().toLowerCase() == 'customer')
+            .length;
+      default:
+        return 0;
+    }
+  }
+
+  Future<int> _countSelectedAudience(List<String> selected) async {
+    var total = 0;
+    for (final audience in selected) {
+      total += await _audienceCount(audience);
+    }
+    return total;
   }
 
   Future<void> _sendBroadcast() async {
@@ -79,10 +110,7 @@ class _BroadcastPageState extends State<BroadcastPage> {
     setState(() => _isSending = true);
 
     try {
-      // Simulate API delay for Twilio/SendGrid dispatch
-      await Future.delayed(const Duration(seconds: 2));
-
-      int estimatedRecipients = selectedAudiences.length * 45; // Mock calculation
+      final recipientCount = await _countSelectedAudience(selectedAudiences);
 
       await _apiService.createBroadcast(
         audiences: selectedAudiences,
@@ -90,7 +118,7 @@ class _BroadcastPageState extends State<BroadcastPage> {
         sendEmail: _sendEmail,
         subject: _subjectController.text.trim(),
         message: _messageController.text.trim(),
-        recipientCount: estimatedRecipients,
+        recipientCount: recipientCount,
       );
 
       _subjectController.clear();
@@ -101,7 +129,11 @@ class _BroadcastPageState extends State<BroadcastPage> {
       
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Successfully broadcasted to $estimatedRecipients recipients!'),
+          content: Text(
+            recipientCount > 0
+                ? 'Broadcast recorded for $recipientCount recipients.'
+                : 'Broadcast recorded. No recipients matched the selected audiences.',
+          ),
           backgroundColor: AppTheme.emeraldGreen,
         ),
       );

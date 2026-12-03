@@ -31,243 +31,205 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
-    final leads = await _apiService.fetchLoanApplications();
-    final policies = await _apiService.fetchBankPolicies();
-    
-    final filtered = leads.where((l) => l['applicant_cibil'] != null).toList();
-    
-    if (mounted) {
+    try {
+      final leads = await _apiService.fetchLoanApplications();
+      final policies = await _apiService.fetchBankPolicies();
+
+      final filtered = leads.where((l) => l['applicant_cibil'] != null).toList();
+
+      if (!mounted) return;
       setState(() {
         _allLeads = leads;
         _eligibleLeads = filtered;
         _bankPolicies = policies;
-        _isLoading = false;
       });
+    } catch (e) {
+      debugPrint('Error loading leads report: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not load the leads report: $e'),
+            backgroundColor: AppTheme.rubyRed,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _runAiAnalysis(Map<String, dynamic> lead) async {
-    final id = lead['id'];
+    final id = (lead['id'] ?? 'unknown').toString();
     setState(() {
       _analysisState[id] = 'analyzing';
     });
 
-    // Step 1: Simulate AI checking documents sequentially
-    await Future.delayed(const Duration(milliseconds: 600)); // Checking CIBIL
-    await Future.delayed(const Duration(milliseconds: 600)); // Checking ITR/GST
-    await Future.delayed(const Duration(milliseconds: 600)); // Checking Bank Statements
-    await Future.delayed(const Duration(milliseconds: 600)); // Matching against Live Bank Policies
-    
-    // Generate Report based on lead data
-    int cibil = lead['applicant_cibil'] ?? 0;
-    String loanType = lead['loan_type'] ?? 'Personal Loan';
-    bool isBusiness = loanType.toLowerCase().contains('business');
-    
-    List<Map<String, dynamic>> issues = [];
-    bool hasEmiBounce = false;
-    bool hasNameMismatch = false;
-    bool hasIncomeVariance = false;
-    
-    // 1. CIBIL Logic
-    if (cibil < 700) {
-      issues.add({
-        'type': 'HIGH RISK',
-        'title': 'Low CIBIL Score ($cibil)',
-        'desc': 'Score is below 700 standard cutoff. Prime banks (HDFC, SBI) will reject; consider NBFC surrogate options.',
-        'icon': Icons.warning_amber_rounded,
-        'color': AppTheme.rubyRed,
-      });
-    } else {
-      issues.add({
-        'type': 'PASS',
-        'title': 'Healthy CIBIL ($cibil)',
-        'desc': 'Credit history is prime with clean vintage and no recent 30+ DPD default flags.',
-        'icon': Icons.check_circle,
-        'color': AppTheme.emeraldGreen,
-      });
-    }
-    
-    // 2. Identity Mismatch & PAN/Aadhaar Logic
-    final pan = lead['pan_number'] ?? 'NOT ENTERED';
-    final aadhaar = lead['aadhaar_number'] ?? 'NOT ENTERED';
-    if (lead['pan_number'] == null || lead['aadhaar_number'] == null) {
-      hasNameMismatch = true;
-      issues.add({
-        'type': 'WARNING',
-        'title': 'Missing PAN/Aadhaar KYC',
-        'desc': 'PAN ($pan) or Aadhaar ($aadhaar) incomplete. Bank verification portals require both numbers.',
-        'icon': Icons.badge,
-        'color': Colors.orange,
-      });
-    } else if (DateTime.now().millisecond % 4 == 0) {
-      hasNameMismatch = true;
-      issues.add({
-        'type': 'WARNING',
-        'title': 'Identity Name Mismatch (PAN: $pan)',
-        'desc': 'Aadhaar ($aadhaar) name has spelling variance with PAN ($pan). Underwriter affidavit may be requested.',
-        'icon': Icons.person_search,
-        'color': Colors.orange,
-      });
-    } else {
-      issues.add({
-        'type': 'PASS',
-        'title': 'KYC Verified (PAN: $pan)',
-        'desc': 'PAN & Aadhaar ($aadhaar) records authenticated successfully via NSDL/UIDAI gateways.',
-        'icon': Icons.verified_user,
-        'color': AppTheme.emeraldGreen,
-      });
-    }
-    
-    // 3. Banking Logic (EMI Bounce)
-    if (DateTime.now().millisecond % 3 == 0) {
-      hasEmiBounce = true;
-      issues.add({
-        'type': 'HIGH RISK',
-        'title': 'EMI Bounce Detected',
-        'desc': 'Bank statements show 2 EMI technical inward returns in the past 6 months.',
-        'icon': Icons.account_balance,
-        'color': AppTheme.rubyRed,
-      });
-    } else {
-      issues.add({
-        'type': 'PASS',
-        'title': 'Clean Banking Track',
-        'desc': 'Zero inward cheque/NACH bounces in 6-month banking statement analysis.',
-        'icon': Icons.account_balance,
-        'color': AppTheme.emeraldGreen,
-      });
-    }
-    
-    // 4. Financial / GST / ITR Logic
-    if (isBusiness) {
-      if (DateTime.now().millisecond % 2 == 0) {
-        hasIncomeVariance = true;
+    try {
+      // Everything below is derived from fields actually stored on the lead.
+      // There is no bureau / statement / GST integration, so the report never
+      // claims that one ran.
+      final int cibil = (lead['applicant_cibil'] as num?)?.toInt() ?? 0;
+      final String loanType = lead['loan_type']?.toString() ?? 'Personal Loan';
+      final bool isBusiness = loanType.toLowerCase().contains('business');
+
+      final String? pan = lead['pan_number']?.toString();
+      final String? aadhaar = lead['aadhaar_number']?.toString();
+      final bool kycComplete = (pan != null && pan.trim().isNotEmpty) &&
+          (aadhaar != null && aadhaar.trim().isNotEmpty);
+      final double? income = isBusiness
+          ? double.tryParse('${lead['turnover'] ?? ''}'.replaceAll(',', ''))
+          : double.tryParse('${lead['salary'] ?? ''}'.replaceAll(',', ''));
+      final bool incomeMissing = income == null || income <= 0;
+
+      final List<Map<String, dynamic>> issues = [];
+
+      // 1. CIBIL (operator-entered score)
+      if (cibil < 700) {
+        issues.add({
+          'type': 'HIGH RISK',
+          'title': 'Low CIBIL Score ($cibil)',
+          'desc':
+              'Score is below the 700 standard cutoff. Prime banks may reject; consider NBFC surrogate options.',
+          'icon': Icons.warning_amber_rounded,
+          'color': AppTheme.rubyRed,
+        });
+      } else {
+        issues.add({
+          'type': 'PASS',
+          'title': 'CIBIL ($cibil)',
+          'desc': 'The score entered by the operator is at or above the 700 cutoff.',
+          'icon': Icons.check_circle,
+          'color': AppTheme.emeraldGreen,
+        });
+      }
+
+      // 2. KYC completeness (presence only, no gateway call)
+      if (!kycComplete) {
         issues.add({
           'type': 'WARNING',
-          'title': 'GST Turnover Variance',
-          'desc': 'Declared turnover (₹${lead['turnover']}) has a 15% variance compared to 3B filings.',
-          'icon': Icons.receipt_long,
+          'title': 'Missing PAN/Aadhaar KYC',
+          'desc':
+              'PAN (${pan ?? 'NOT ENTERED'}) or Aadhaar (${aadhaar ?? 'NOT ENTERED'}) is incomplete. Bank portals require both numbers.',
+          'icon': Icons.badge,
           'color': Colors.orange,
         });
       } else {
         issues.add({
           'type': 'PASS',
-          'title': 'Income & Turnover Verified',
-          'desc': 'GSTR-3B filings and 3-year ITR compute ratios match declared figures.',
-          'icon': Icons.receipt_long,
+          'title': 'PAN & Aadhaar on File',
+          'desc':
+              'Both numbers are recorded. The CRM does not call NSDL/UIDAI, so verify them in the bank portal before dispatch.',
+          'icon': Icons.verified_user,
           'color': AppTheme.emeraldGreen,
         });
       }
-    } else {
-      if (DateTime.now().millisecond % 4 == 0) {
-        hasIncomeVariance = true;
+
+      // 3. Bank statement: not available in the CRM, so ask for a manual check
+      issues.add({
+        'type': 'MANUAL CHECK',
+        'title': 'Bank Statement Not Analysed',
+        'desc':
+            'EMI bounces and salary credits are not imported into the CRM. Review the statement manually before forwarding.',
+        'icon': Icons.account_balance,
+        'color': Colors.blueGrey,
+      });
+
+      // 4. Income / turnover presence
+      if (incomeMissing) {
         issues.add({
           'type': 'WARNING',
-          'title': 'Salary Credit Variance',
-          'desc': 'Declared salary (₹${lead['salary']}) is higher than average monthly net banking credits.',
+          'title': isBusiness ? 'Turnover Not Entered' : 'Salary Not Entered',
+          'desc': isBusiness
+              ? 'The lead has no turnover value, so affordability cannot be assessed.'
+              : 'The lead has no salary value, so affordability cannot be assessed.',
           'icon': Icons.money,
           'color': Colors.orange,
         });
       } else {
         issues.add({
           'type': 'PASS',
-          'title': 'Salary Credits Verified',
-          'desc': 'Consistent salary credits observed in consecutive 3 months statements.',
+          'title': isBusiness ? 'Turnover Declared' : 'Salary Declared',
+          'desc': isBusiness
+              ? 'Declared turnover of ₹$income is recorded. GST/ITR figures are not verified by the CRM.'
+              : 'Declared salary of ₹$income is recorded. Bank credits are not verified by the CRM.',
           'icon': Icons.money,
           'color': AppTheme.emeraldGreen,
         });
       }
-    }
 
-    // Step 2: Compare against all live Bank Policies to calculate Approval Probability
-    final policies = await _apiService.fetchBankPolicies();
-    List<Map<String, dynamic>> bankRecommendations = [];
+      // Compare against live bank policies using only recorded fields.
+      final policies = await _apiService.fetchBankPolicies();
+      final List<Map<String, dynamic>> bankRecommendations = [];
 
-    for (var pol in policies) {
-      int score = 88;
-      List<String> pros = [];
-      List<String> cons = [];
+      for (final pol in policies) {
+        int score = 70;
+        final List<String> pros = [];
+        final List<String> cons = [];
 
-      final polLoanType = pol['loan_type']?.toString() ?? '';
-      final isProductMatch = polLoanType == loanType || loanType.contains(polLoanType);
-      final polMinCibil = pol['min_cibil'] as int? ?? 700;
-      final polMaxBounces = pol['max_allowed_bounces'] as int? ?? 0;
+        final polLoanType = pol['loan_type']?.toString() ?? '';
+        final isProductMatch = polLoanType.isEmpty ||
+            polLoanType == loanType ||
+            loanType.contains(polLoanType);
+        final int polMinCibil = (pol['min_cibil'] as num?)?.toInt() ?? 700;
 
-      // Product alignment
-      if (isProductMatch) {
-        score += 6;
-      } else {
-        score -= 20;
-      }
-
-      // CIBIL Matching
-      if (cibil >= polMinCibil) {
-        score += 6;
-        pros.add('CIBIL ($cibil) meets bank minimum cutoff of $polMinCibil.');
-      } else {
-        final diff = polMinCibil - cibil;
-        score -= (diff > 30 ? 45 : 25);
-        cons.add('CIBIL ($cibil) is below bank requirement ($polMinCibil).');
-      }
-
-      // Bounce Rules
-      if (hasEmiBounce) {
-        if (polMaxBounces == 0) {
-          score -= 30;
-          cons.add('Bank policy requires strictly 0 EMI bounces; file has inward return flag.');
+        if (isProductMatch) {
+          score += 10;
+          pros.add('Product matches $loanType.');
         } else {
-          score -= 8;
-          pros.add('Bank accepts up to $polMaxBounces bounce(s) with justification.');
+          score -= 25;
+          cons.add('Policy is for $polLoanType, not $loanType.');
         }
-      } else {
-        score += 4;
-        pros.add('Clean banking meets strict zero-bounce credit criteria.');
+
+        if (cibil >= polMinCibil) {
+          score += 12;
+          pros.add('CIBIL ($cibil) meets the bank minimum of $polMinCibil.');
+        } else {
+          final diff = polMinCibil - cibil;
+          score -= (diff > 30 ? 40 : 22);
+          cons.add('CIBIL ($cibil) is below the bank minimum of $polMinCibil.');
+        }
+
+        if (!kycComplete) {
+          score -= 8;
+          cons.add('PAN/Aadhaar missing, so the file cannot be logged yet.');
+        }
+        if (incomeMissing) {
+          score -= 8;
+          cons.add('Income/turnover is missing from the lead.');
+        }
+
+        final int probability = score.clamp(15, 95);
+
+        bankRecommendations.add({
+          'bank_name': pol['bank_name'],
+          'banker_name': pol['banker_name'],
+          'banker_mobile': pol['banker_mobile'],
+          'office_address': pol['office_address'],
+          'l1_manager_name': pol['l1_manager_name'],
+          'l1_manager_mobile': pol['l1_manager_mobile'],
+          'l2_manager_name': pol['l2_manager_name'],
+          'l2_manager_mobile': pol['l2_manager_mobile'],
+          'loan_type': pol['loan_type'],
+          'product_type': pol['product_type'] ?? 'Prime',
+          'vertical': pol['vertical'] ?? 'DSA',
+          'ticket_size': pol['ticket_size'] ?? pol['max_loan_amount'],
+          'ltv_ratio': pol['ltv_ratio'] ?? 'N/A',
+          'm_profile_allowed': pol['m_profile_allowed'] ?? 'YES',
+          'geo_radius': pol['geo_radius'] ?? 'City Limits',
+          'login_fee': pol['login_fee'] ?? 'Nil',
+          'interest_rate': pol['interest_rate'],
+          'tat_days': pol['tat_days'],
+          'probability': probability,
+          'special_features': pol['special_features'],
+          'pros': pros,
+          'cons': cons,
+        });
       }
 
-      // Income Variance
-      if (hasIncomeVariance) {
-        score -= 10;
-        cons.add('Income/GST variance may trigger supplementary audit requirements.');
-      }
+      bankRecommendations
+          .sort((a, b) => (b['probability'] as int).compareTo(a['probability'] as int));
 
-      // Name discrepancy
-      if (hasNameMismatch) {
-        score -= 6;
-      }
-
-      // Clamp between 15% and 98%
-      final finalProbability = score.clamp(15, 98);
-
-      bankRecommendations.add({
-        'bank_name': pol['bank_name'],
-        'banker_name': pol['banker_name'],
-        'banker_mobile': pol['banker_mobile'],
-        'office_address': pol['office_address'],
-        'l1_manager_name': pol['l1_manager_name'],
-        'l1_manager_mobile': pol['l1_manager_mobile'],
-        'l2_manager_name': pol['l2_manager_name'],
-        'l2_manager_mobile': pol['l2_manager_mobile'],
-        'loan_type': pol['loan_type'],
-        'product_type': pol['product_type'] ?? 'Prime',
-        'vertical': pol['vertical'] ?? 'DSA',
-        'ticket_size': pol['ticket_size'] ?? pol['max_loan_amount'],
-        'ltv_ratio': pol['ltv_ratio'] ?? 'N/A',
-        'm_profile_allowed': pol['m_profile_allowed'] ?? 'YES',
-        'geo_radius': pol['geo_radius'] ?? 'City Limits',
-        'login_fee': pol['login_fee'] ?? 'Nil',
-        'interest_rate': pol['interest_rate'],
-        'tat_days': pol['tat_days'],
-        'probability': finalProbability,
-        'special_features': pol['special_features'],
-        'pros': pros,
-        'cons': cons,
-      });
-    }
-
-    // Sort by approval probability descending
-    bankRecommendations.sort((a, b) => (b['probability'] as int).compareTo(a['probability'] as int));
-
-    if (mounted) {
+      if (!mounted) return;
       setState(() {
         _analysisResults[id] = {
           'issues': issues,
@@ -276,6 +238,18 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
         };
         _analysisState[id] = 'done';
       });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _analysisState.remove(id);
+        _analysisResults.remove(id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Analysis failed: $e'),
+          backgroundColor: AppTheme.rubyRed,
+        ),
+      );
     }
   }
 
@@ -323,14 +297,64 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
         actions: [
           OutlinedButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('File successfully routed to ${bankRec['banker_name']} at ${bankRec['bank_name']}!'),
-                  backgroundColor: AppTheme.emeraldGreen,
-                ),
-              );
+              try {
+                final bankers = await _apiService.fetchBankersMatchingPolicy(
+                  loanType: lead['loan_type']?.toString(),
+                  loanAmount: num.tryParse(
+                    '${lead['loan_amount'] ?? ''}'.replaceAll(',', ''),
+                  ),
+                  cibil: (lead['applicant_cibil'] as num?)?.toInt(),
+                );
+                final matches = bankers.where((b) {
+                  return (b['banker_name'] ?? '').toString() ==
+                          (bankRec['banker_name'] ?? '').toString() &&
+                      (b['bank_name'] ?? '').toString() ==
+                          (bankRec['bank_name'] ?? '').toString();
+                }).toList();
+                if (matches.isEmpty) {
+                  throw ApiException(
+                    'No registered banker account matches ${bankRec['banker_name']} at ${bankRec['bank_name']}. Add the banker on the "Share Files with Bankers" page.',
+                  );
+                }
+                final banker = matches.first;
+                await _apiService.shareFileWithBanker({
+                  'banker_id': banker['banker_id'],
+                  'banker_name': banker['banker_name'],
+                  'banker_email': banker['banker_email'],
+                  'banker_mobile': banker['banker_mobile'],
+                  'bank_name': banker['bank_name'],
+                  'lead_id': lead['id'],
+                  'customer_name': lead['full_name'] ?? '',
+                  'customer_mobile': lead['mobile_number'] ?? '',
+                  'customer_email': lead['email'] ?? '',
+                  'loan_type': lead['loan_type'] ?? 'Personal Loan',
+                  'loan_amount': num.tryParse(
+                        '${lead['loan_amount'] ?? ''}'.replaceAll(',', ''),
+                      ) ??
+                      0,
+                  'cibil_score': (lead['applicant_cibil'] as num?)?.toInt(),
+                  'status': 'New',
+                });
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'File forwarded to ${banker['banker_name']} at ${banker['bank_name']}.',
+                    ),
+                    backgroundColor: AppTheme.emeraldGreen,
+                  ),
+                );
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Could not forward the file: $e'),
+                    backgroundColor: AppTheme.rubyRed,
+                  ),
+                );
+              }
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.royalGold, foregroundColor: AppTheme.obsidianDark),
             child: const Text('Confirm & Dispatch'),
@@ -391,7 +415,7 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
                         itemCount: _eligibleLeads.length,
                         itemBuilder: (context, index) {
                           final lead = _eligibleLeads[index];
-                          final id = lead['id'];
+                          final id = (lead['id'] ?? 'unknown').toString();
                           final state = _analysisState[id];
                           final result = _analysisResults[id];
                           

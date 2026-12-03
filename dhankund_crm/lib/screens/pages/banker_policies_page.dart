@@ -1222,9 +1222,9 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                 ElevatedButton(
                   onPressed: () async {
                     if (!formKey.currentState!.validate()) return;
-                    Navigator.of(context).pop();
-
-                    await _apiService.saveBankPolicy(
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      await _apiService.saveBankPolicy(
                       docId: existingPolicy?['id'],
                       bankName: bankNameController.text.trim(),
                       bankerName: bankerNameController.text.trim(),
@@ -1282,16 +1282,23 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                       bankingsConsidered: isBusinessLoan ? bankingsConsidered : null,
                     );
 
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                    if (!mounted) return;
+                    Navigator.of(context).pop();
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(isEdit ? 'Bank policy updated successfully!' : 'Bank policy created successfully!'),
+                        backgroundColor: AppTheme.emeraldGreen,
+                      ),
+                    );
+                    await _loadPolicies();
+                    } catch (e) {
+                      messenger.showSnackBar(
                         SnackBar(
-                          content: Text(isEdit ? 'Bank policy updated successfully!' : 'Bank policy created successfully!'),
-                          backgroundColor: AppTheme.emeraldGreen,
+                          content: Text('Could not save policy: $e'),
+                          backgroundColor: AppTheme.rubyRed,
                         ),
                       );
                     }
-
-                    _loadPolicies();
                   },
                   child: Text(isEdit ? 'Save Changes' : 'Create Policy'),
                 ),

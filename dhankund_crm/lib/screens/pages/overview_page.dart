@@ -20,6 +20,8 @@ class _OverviewPageState extends State<OverviewPage> {
   Map<String, dynamic> _metrics = {};
   List<Map<String, dynamic>> _recentDsa = [];
   List<Map<String, dynamic>> _recentBankers = [];
+  List<double> _signupSeries = [];
+  List<String> _signupLabels = [];
 
   @override
   void initState() {
@@ -34,10 +36,36 @@ class _OverviewPageState extends State<OverviewPage> {
       final dsaList = await _apiService.fetchRegistrations('DSA');
       final bankerList = await _apiService.fetchRegistrations('Banker');
 
+      final registrations = [...dsaList, ...bankerList];
+      final now = DateTime.now();
+      final series = <double>[];
+      final labels = <String>[];
+      const monthNames = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      ];
+      for (int i = 5; i >= 0; i--) {
+        final month = DateTime(now.year, now.month - i, 1);
+        var count = 0;
+        for (final reg in registrations) {
+          final raw = (reg['created_at'] ?? reg['timestamp'])?.toString();
+          final date = raw == null ? null : DateTime.tryParse(raw);
+          if (date != null &&
+              date.year == month.year &&
+              date.month == month.month) {
+            count++;
+          }
+        }
+        series.add(count.toDouble());
+        labels.add(monthNames[month.month - 1]);
+      }
+
       setState(() {
         _metrics = metrics;
         _recentDsa = dsaList.where((e) => e['status'] == 'pending').take(3).toList();
         _recentBankers = bankerList.where((e) => e['status'] == 'pending').take(3).toList();
+        _signupSeries = series;
+        _signupLabels = labels;
         _isLoading = false;
       });
     } catch (e) {
@@ -54,8 +82,10 @@ class _OverviewPageState extends State<OverviewPage> {
       );
     }
 
-    final double disbursedVal = _metrics['disbursedCommission'] ?? 0.0;
-    final double pendingVal = _metrics['pendingCommission'] ?? 0.0;
+    // The Worker returns plain JS numbers, so jsonDecode gives `int` for whole
+    // rupees. Casting through `num` avoids a runtime type error in build().
+    final double disbursedVal = (_metrics['disbursedCommission'] as num?)?.toDouble() ?? 0;
+    final double pendingVal = (_metrics['pendingCommission'] as num?)?.toDouble() ?? 0;
 
     return RefreshIndicator(
       onRefresh: _loadOverviewData,
@@ -113,7 +143,6 @@ class _OverviewPageState extends State<OverviewPage> {
                       subtitle: 'Active B2B Directory users',
                       icon: Icons.people,
                       iconColor: AppTheme.royalGold,
-                      trendText: '+12%',
                     ),
                     StatCard(
                       title: 'PENDING REGISTRATIONS',
@@ -130,7 +159,6 @@ class _OverviewPageState extends State<OverviewPage> {
                       subtitle: 'Personal, Business & Home loans',
                       icon: Icons.monetization_on,
                       iconColor: AppTheme.emeraldGreen,
-                      trendText: '+8%',
                     ),
                     StatCard(
                       title: 'TOTAL DISBURSED PAYOUT',
@@ -186,11 +214,18 @@ class _OverviewPageState extends State<OverviewPage> {
       padding: 24.0,
       child: SizedBox(
         height: 350,
-        child: CustomChart(
-          title: 'Partner Referral Earnings Growth (₹)',
-          data: const [30000, 45000, 60000, 95000, 110000, 150000],
-          labels: const ['Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'],
-        ),
+        child: _signupSeries.isEmpty
+            ? const Center(
+                child: Text(
+                  'No signup data yet.',
+                  style: TextStyle(color: AppTheme.textSecondary),
+                ),
+              )
+            : CustomChart(
+                title: 'New Registrations (last 6 months)',
+                data: _signupSeries,
+                labels: _signupLabels,
+              ),
       ),
     );
   }

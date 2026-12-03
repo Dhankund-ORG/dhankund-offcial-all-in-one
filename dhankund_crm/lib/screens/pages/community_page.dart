@@ -23,7 +23,7 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
-  final _imageUrlController = TextEditingController(text: 'intellij.png');
+  final _imageUrlController = TextEditingController();
 
   @override
   void initState() {
@@ -80,12 +80,25 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
 
       _titleController.clear();
       _contentController.clear();
-      
-      _loadCommunityData();
+      _imageUrlController.clear();
+
+      await _loadCommunityData();
     } catch (e) {
       debugPrint("Error publishing: $e");
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Announcement could not be published: $e'),
+          backgroundColor: AppTheme.rubyRed,
+        ),
+      );
       setState(() => _isLoading = false);
     }
+  }
+
+  String _initial(dynamic name) {
+    final text = (name ?? '').toString().trim();
+    return text.isEmpty ? 'U' : text.substring(0, 1).toUpperCase();
   }
 
   @override
@@ -191,8 +204,8 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
             TextFormField(
               controller: _imageUrlController,
               decoration: const InputDecoration(
-                labelText: 'Banner Image Key (S3/Web URL)',
-                hintText: 'intellij.png',
+                labelText: 'Banner Image Key (R2 key or public URL)',
+                hintText: 'e.g. blog/banner.jpg',
               ),
             ),
             const SizedBox(height: 24),
@@ -306,7 +319,7 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
                   leading: CircleAvatar(
                     backgroundColor: AppTheme.royalGold.withOpacity(0.1),
                     child: Text(
-                      (feed['name'] ?? 'P')[0].toUpperCase(),
+                      _initial(feed['name']),
                       style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -396,7 +409,7 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
                     radius: 12,
                     backgroundColor: AppTheme.royalGold.withOpacity(0.2),
                     child: Text(
-                      (status['name'] ?? 'P')[0].toUpperCase(),
+                      _initial(status['name']),
                       style: const TextStyle(color: AppTheme.royalGold, fontSize: 10, fontWeight: FontWeight.bold),
                     ),
                   ),

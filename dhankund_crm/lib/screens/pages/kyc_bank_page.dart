@@ -322,7 +322,8 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
   Widget _buildKycCard(Map<String, dynamic> u, bool isVerified) {
     final pan = u['kycPan']?.toString().toUpperCase() ?? 'N/A';
     final aadhaar = u['kycAadhaar'] ?? 'N/A';
-    final docUrl = u['kycDocUrl'] ?? 'intellij.png';
+    final rawKycDoc = u['kycDocUrl']?.toString().trim() ?? '';
+    final String? docUrl = rawKycDoc.isEmpty ? null : rawKycDoc;
 
     return Card(
       color: AppTheme.obsidianMedium,
@@ -384,7 +385,9 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: OutlinedButton.icon(
-                      onPressed: () => _showDocumentPreview(docUrl, 'KYC Document Proof'),
+                      onPressed: docUrl == null
+                          ? null
+                          : () => _showDocumentPreview(docUrl, 'KYC Document Proof'),
                       icon: const Icon(Icons.remove_red_eye, size: 14),
                       label: const Text('Proof File'),
                     ),
@@ -411,7 +414,8 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
     final accHolder = u['bankAccountHolder'] ?? 'N/A';
     final accNum = u['bankAccountNumber'] ?? 'N/A';
     final ifsc = u['bankIfsc']?.toString().toUpperCase() ?? 'N/A';
-    final docUrl = u['bankProofUrl'] ?? 'intellij.png';
+    final rawBankDoc = u['bankProofUrl']?.toString().trim() ?? '';
+    final String? docUrl = rawBankDoc.isEmpty ? null : rawBankDoc;
 
     return Card(
       color: AppTheme.obsidianMedium,
@@ -480,7 +484,9 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: OutlinedButton.icon(
-                      onPressed: () => _showDocumentPreview(docUrl, 'Bank Account Proof'),
+                      onPressed: docUrl == null
+                          ? null
+                          : () => _showDocumentPreview(docUrl, 'Bank Account Proof'),
                       icon: const Icon(Icons.remove_red_eye, size: 14),
                       label: const Text('Passbook Proof'),
                     ),

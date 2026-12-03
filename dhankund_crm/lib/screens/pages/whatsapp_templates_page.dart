@@ -186,6 +186,10 @@ class _WhatsappTemplatesPageState extends State<WhatsappTemplatesPage> {
                 _load();
               }, selected: _languageFilter == 'en'),
               const SizedBox(width: 16),
+              _filterChip('All statuses', '', (v) {
+                setState(() => _statusFilter = v);
+                _load();
+              }, selected: _statusFilter.isEmpty),
               _filterChip('Approved', 'APPROVED', (v) {
                 setState(() => _statusFilter = v);
                 _load();

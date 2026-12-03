@@ -457,8 +457,26 @@ class _WhatsappBroadcastPageState extends State<WhatsappBroadcastPage> {
     );
   }
 
+  Color _broadcastStatusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'completed':
+        return AppTheme.emeraldGreen;
+      case 'failed':
+      case 'cancelled':
+        return AppTheme.rubyRed;
+      case 'paused':
+        return Colors.orange;
+      case 'running':
+      case 'queued':
+        return AppTheme.brightGold;
+      default:
+        return AppTheme.textSecondary;
+    }
+  }
+
   Widget _broadcastRow(WaBroadcast broadcast) {
     final running = broadcast.status == 'running' || broadcast.status == 'queued';
+    final statusColor = _broadcastStatusColor(broadcast.status);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
@@ -480,24 +498,47 @@ class _WhatsappBroadcastPageState extends State<WhatsappBroadcastPage> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: (running ? AppTheme.brightGold : AppTheme.emeraldGreen).withValues(alpha: 0.12),
+                  color: statusColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(broadcast.status,
                     style: TextStyle(
                       fontSize: 9,
                       fontWeight: FontWeight.w700,
-                      color: running ? AppTheme.brightGold : AppTheme.emeraldGreen,
+                      color: statusColor,
                     )),
               ),
               if (running)
                 IconButton(
                   tooltip: 'Pause',
                   onPressed: () async {
-                    await _service.pauseBroadcast(broadcast.id);
-                    _loadBroadcasts();
+                    try {
+                      await _service.pauseBroadcast(broadcast.id);
+                      await _loadBroadcasts();
+                    } catch (e) {
+                      _toast(
+                        e.toString().replaceFirst('ApiException: ', ''),
+                        error: true,
+                      );
+                    }
                   },
                   icon: const Icon(Icons.pause_circle_outline, size: 16),
+                ),
+              if (broadcast.status.toLowerCase() == 'paused')
+                IconButton(
+                  tooltip: 'Resume',
+                  onPressed: () async {
+                    try {
+                      await _service.resumeBroadcast(broadcast.id);
+                      await _loadBroadcasts();
+                    } catch (e) {
+                      _toast(
+                        e.toString().replaceFirst('ApiException: ', ''),
+                        error: true,
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.play_circle_outline, size: 16),
                 ),
             ],
           ),

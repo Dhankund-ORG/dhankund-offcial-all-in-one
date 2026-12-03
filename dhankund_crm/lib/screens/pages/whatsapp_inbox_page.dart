@@ -31,6 +31,8 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
   bool _sending = false;
   String? _error;
   Timer? _poll;
+  Timer? _searchDebounce;
+  int _threadRequestId = 0;
 
   @override
   void initState() {
@@ -46,6 +48,7 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
   @override
   void dispose() {
     _poll?.cancel();
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _composerController.dispose();
     _scrollController.dispose();
@@ -53,17 +56,18 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
   }
 
   Future<void> _loadThreads({bool silent = false}) async {
+    final requestId = ++_threadRequestId;
     if (!silent) setState(() => _loadingThreads = true);
     try {
       final threads = await _service.fetchThreads(search: _searchController.text);
-      if (!mounted) return;
+      if (!mounted || requestId != _threadRequestId) return;
       setState(() {
         _threads = threads;
         _loadingThreads = false;
         _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestId != _threadRequestId) return;
       setState(() {
         _loadingThreads = false;
         if (!silent) _error = e.toString();
@@ -71,7 +75,14 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
     }
   }
 
+  bool _isNearBottom() {
+    if (!_scrollController.hasClients) return true;
+    final position = _scrollController.position;
+    return position.maxScrollExtent - position.pixels < 120;
+  }
+
   Future<void> _loadConversation(String phone, {bool silent = false, bool markRead = false}) async {
+    final shouldScroll = !silent || _isNearBottom();
     if (!silent) setState(() => _loadingConversation = true);
     try {
       final conversation = await _service.fetchConversation(phone, markRead: markRead);
@@ -80,7 +91,7 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
         _conversation = conversation;
         _loadingConversation = false;
       });
-      _scrollToBottom();
+      if (shouldScroll) _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -267,7 +278,13 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: TextField(
               controller: _searchController,
-              onChanged: (_) => _loadThreads(),
+              onChanged: (_) {
+                _searchDebounce?.cancel();
+                _searchDebounce = Timer(
+                  const Duration(milliseconds: 300),
+                  _loadThreads,
+                );
+              },
               decoration: InputDecoration(
                 hintText: 'Search name or number',
                 hintStyle: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),

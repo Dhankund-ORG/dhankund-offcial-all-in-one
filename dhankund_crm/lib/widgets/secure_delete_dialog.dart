@@ -43,20 +43,21 @@ class _SecureDeleteDialogState extends State<SecureDeleteDialog> {
     });
 
     try {
-      await ApiService().verifyPassword(password);
+      try {
+        await ApiService().verifyPassword(password);
+      } on ApiException catch (e) {
+        _errorMessage = e.statusCode == 401
+            ? 'Incorrect password. Deletion denied.'
+            : e.message;
+        return;
+      }
       await widget.onDeleteConfirmed();
       if (mounted) {
         Navigator.of(context).pop(true);
       }
-    } on ApiException catch (e) {
-      if (e.message.toLowerCase().contains('password')) {
-        _errorMessage = 'Incorrect password. Deletion denied.';
-      } else {
-        _errorMessage = e.message;
-      }
     } catch (e) {
       debugPrint('Delete operation failed: ' + e.toString());
-      _errorMessage = 'An error occurred during deletion.';
+      _errorMessage = 'Deletion failed: $e';
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
