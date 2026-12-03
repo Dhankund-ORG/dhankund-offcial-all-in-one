@@ -15,6 +15,7 @@ import 'pages/share_files_with_bankers_page.dart';
 import 'pages/blog_posts_page.dart';
 import 'pages/banners_page.dart';
 import 'pages/whatsapp_page.dart';
+import 'pages/insurance_applications_page.dart';
 
 class DashboardLayout extends StatefulWidget {
   final Map<String, dynamic>? user;
@@ -44,6 +45,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     'Blog Posts',
     'App Banners',
     'WhatsApp',
+    'Insurance Leads',
   ];
 
   final List<IconData> _tabsIcons = [
@@ -61,9 +63,10 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.article_outlined,
     Icons.view_carousel_outlined,
     Icons.chat_bubble_outline,
+    Icons.health_and_safety_outlined,
   ];
 
-  // Pages are built lazily: building all 14 up front fired every page's
+  // Pages are built lazily: building all 15 up front fired every page's
   // initState (and the WhatsApp poller) on login, even for tabs never opened.
   final Map<int, Widget> _pages = {};
 
@@ -111,6 +114,8 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         return const BannersPage();
       case 13:
         return const WhatsappPage();
+      case 14:
+        return const InsuranceApplicationsPage();
       default:
         return const SizedBox.shrink();
     }

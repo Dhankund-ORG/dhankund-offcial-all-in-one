@@ -441,6 +441,15 @@ class ApiService {
     await ApiClient.patch('/api/v1/referrals/' + docId + '/status', {'status': status});
   }
 
+  Future<List<Map<String, dynamic>>> fetchInsuranceApplications() async {
+    final data = await ApiClient.get('/api/v1/insurance-applications');
+    return _asList(data);
+  }
+
+  Future<void> updateInsuranceStatus(String id, String status) async {
+    await ApiClient.patch('/api/v1/insurance-applications/' + id + '/status', {'status': status});
+  }
+
   Future<void> createReferral({
     required String referrerId,
     required String friendName,
