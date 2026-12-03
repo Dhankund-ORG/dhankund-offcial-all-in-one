@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
+import '../../referral_payout.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/glass_card.dart';
 
@@ -42,10 +43,10 @@ class _ReferralsPageState extends State<ReferralsPage> {
       for (var ref in refs) {
         final status = ref['status']?.toString().toLowerCase() ?? '';
         if (status == 'earned') {
-          disbursed += 5000;
+          disbursed += referralPayout(ref['estimated_amount']);
           earned++;
         } else if (status == 'approved') {
-          processing += 5000;
+          processing += referralPayout(ref['estimated_amount']);
           approved++;
         }
       }
@@ -942,16 +943,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                           final referrerName = _getReferrerName(ref);
                           
                           // Wallet reward amount based on loan amount slab
-                          double loanAmount = double.tryParse(ref['estimated_amount']?.toString() ?? '0') ?? 0;
-                          double calculatePayout(double amount) {
-                            if (amount >= 10000001) return amount * 0.0050; // 0.50%
-                            if (amount >= 5000001) return amount * 0.0045; // 0.45%
-                            if (amount >= 2000001) return amount * 0.0040; // 0.40%
-                            if (amount >= 1000001) return amount * 0.0035; // 0.35%
-                            if (amount >= 1) return amount * 0.0030; // 0.30%
-                            return 0;
-                          }
-                          double calculatedReward = calculatePayout(loanAmount);
+                          double calculatedReward = referralPayout(ref['estimated_amount']);
                           
                           double payoutReward = 0;
                           String payoutState = 'No Payout';
