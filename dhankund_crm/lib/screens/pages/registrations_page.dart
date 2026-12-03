@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/document_actions.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
 class RegistrationsPage extends StatefulWidget {
@@ -289,7 +290,10 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
                                   fit: BoxFit.cover,
                                   errorBuilder: (context, error, stackTrace) {
                                     return const Center(
-                                      child: Text('Document preview placeholder'),
+                                      child: Text(
+                                        'Preview unavailable. Use Open Document.',
+                                        style: TextStyle(color: AppTheme.textSecondary),
+                                      ),
                                     );
                                   },
                                 ),
@@ -299,18 +303,34 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
                             ListTile(
                               leading: const Icon(Icons.insert_drive_file, color: AppTheme.royalGold),
                               title: Text(documentKey),
-                              subtitle: const Text('Presigned R2 document URL ready'),
+                              subtitle: const Text('Tap to open the document'),
+                              trailing: const Icon(Icons.open_in_new, size: 16, color: AppTheme.royalGold),
+                              onTap: () => openDocumentLink(context, url),
                             ),
                           const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              debugPrint("Presigned Link: $url");
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Document Link: $url')),
-                              );
-                            },
-                            icon: const Icon(Icons.open_in_new, size: 16),
-                            label: const Text('Access Document URL'),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: () => openDocumentLink(context, url),
+                                icon: const Icon(Icons.open_in_new, size: 16),
+                                label: const Text('Open Document'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.royalGold,
+                                  foregroundColor: Colors.black,
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => copyDocumentLink(context, url),
+                                icon: const Icon(Icons.copy, size: 16),
+                                label: const Text('Copy Link'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.royalGold,
+                                  side: const BorderSide(color: AppTheme.royalGold),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       );
