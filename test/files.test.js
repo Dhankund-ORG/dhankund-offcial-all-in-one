@@ -154,3 +154,22 @@ test('contact lead is rate limited and escapes email HTML', () => {
   assert.ok(block.includes('honeypot'), 'contact lead must detect bots');
   assert.ok(block.includes('escapeHtml'), 'contact lead must escape email HTML');
 });
+
+test('forwarding a lead signs private documents for the banker', () => {
+  const start = workerSrc.indexOf('async function shareableDocumentUrl');
+  assert.ok(start >= 0, 'share-file-banker must prepare the document URL');
+  const block = workerSrc.slice(start, start + 3000);
+  assert.ok(block.includes('isPublicDownloadKey'), 'public documents must stay unsigned');
+  assert.ok(block.includes('signFileKey'), 'private documents must be signed');
+  assert.ok(block.includes('30 * 24 * 60 * 60'), 'shared documents must live for 30 days');
+  assert.ok(block.includes('isAdminRole(me.role)'), 'only an owner or admin may share a private object');
+  assert.ok(block.includes('R2_BUCKET.head'), 'missing objects must not be shared');
+});
+
+test('share-file-banker stores the prepared document URL', () => {
+  const start = workerSrc.indexOf("app.post('/api/v1/crm/share-file-banker'");
+  const block = workerSrc.slice(start, start + 2200);
+  assert.ok(block.includes('shareableDocumentUrl(c.env, me, b.document_url)'), 'route must prepare document_url');
+  assert.ok(block.includes('document_url: documentUrl'), 'route must store the prepared document_url');
+  assert.ok(!block.includes('document_url: b.document_url'), 'route must not store a raw private key');
+});

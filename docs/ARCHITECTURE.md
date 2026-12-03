@@ -103,6 +103,7 @@ Total: about 132 route registrations.
 
 - Uploads record `customMetadata.owner` (the session user) and `visibility`.
 - A private download needs either `Authorization: Bearer <token>` or a short-lived signed URL from `POST /api/v1/files/sign` (`?exp=&sig=`, 10 minutes).
+- When a lead file is forwarded to a banker (`POST /api/v1/crm/share-file-banker`), a private `document_url` is re-signed for 30 days so the banker can open it. An object the sharer cannot read is dropped instead of shared.
 - Owner metadata is enforced for new uploads. Legacy objects without owner metadata are admin/staff-only, because ownership cannot be proven.
 - Unsafe keys (`..`, control characters, backslashes) and active content types (`text/html`, `image/svg+xml`, JavaScript) are rejected.
 - Uploads are capped at 25 MB.
