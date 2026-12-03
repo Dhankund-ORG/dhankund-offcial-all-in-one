@@ -1702,6 +1702,21 @@ app.get('/api/v1/insurance-applications', auth, async function (c) {
   return c.json(rows);
 });
 
+const INSURANCE_STATUSES = ['Pending', 'Contacted', 'Quoted', 'Converted', 'Rejected'];
+app.patch('/api/v1/insurance-applications/:id/status', requireAdmin, async function (c) {
+  await ensureInsuranceSchema(c.env);
+  const id = c.req.param('id');
+  const b = await readJson(c);
+  const status = (b.status || '').toString().trim();
+  if (INSURANCE_STATUSES.indexOf(status) < 0) {
+    return c.json({ error: 'status must be one of ' + INSURANCE_STATUSES.join(', ') }, 400);
+  }
+  const row = await first(c.env, 'SELECT id FROM insurance_applications WHERE id = ?', [id]);
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  await updateRow(c.env, 'insurance_applications', 'id', id, { status: status, updated_at: nowIso() });
+  return c.json({ success: true, status: status });
+});
+
 app.post('/api/v1/devices', auth, async function (c) {
   const me = c.get('user');
   const b = await readJson(c);
