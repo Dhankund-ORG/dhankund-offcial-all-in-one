@@ -5,6 +5,13 @@ import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../theme/app_theme.dart';
 
+/// Formats an API timestamp without assuming it is at least 10 characters,
+/// so a null or short value can never throw a substring RangeError.
+String _shortDate(dynamic value) {
+  final text = value?.toString() ?? '';
+  return text.length >= 10 ? text.substring(0, 10) : text;
+}
+
 class BlogPostsPage extends StatefulWidget {
   const BlogPostsPage({super.key});
 
@@ -28,14 +35,23 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
-    final posts = await _api.fetchBlogPosts();
-    final categories = await _api.fetchBlogCategories();
-    if (mounted) {
+    try {
+      final posts = await _api.fetchBlogPosts();
+      final categories = await _api.fetchBlogCategories();
+      if (!mounted) return;
       setState(() {
         _posts = posts;
         _categories = categories;
-        _isLoading = false;
       });
+    } catch (e) {
+      debugPrint('Error loading blog posts: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('लेख लोड नहीं हो सके: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -78,9 +94,22 @@ class _BlogPostsPageState extends State<BlogPostsPage> {
       ),
     );
     if (confirmed != true) return;
-    await _api.deleteBlogPost(post['id'].toString());
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('लेख हटा दिया गया')));
-    await _loadData();
+    try {
+      await _api.deleteBlogPost(post['id'].toString());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('लेख हटा दिया गया')),
+      );
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('लेख हटाया नहीं जा सका: $e'),
+          backgroundColor: AppTheme.rubyRed,
+        ),
+      );
+    }
   }
 
   void _openCategories() async {
@@ -281,7 +310,7 @@ class _PostCard extends StatelessWidget {
                   runSpacing: 4,
                   children: [
                     Text(
-                      '${post['author_name'] ?? 'Dhankund'} • ${post['updated_at']?.toString().substring(0, 10) ?? ''}',
+                      '${post['author_name'] ?? 'Dhankund'} • ${_shortDate(post['updated_at'])}',
                       style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                     ),
                     Container(
@@ -961,7 +990,7 @@ class _BlogEditorPageState extends State<BlogEditorPage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '${_language == 'hi' ? 'Dhankund' : 'Dhankund'} • ${DateTime.now().year}',
+                    'Dhankund • ${DateTime.now().year}',
                     style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                   ),
                   const SizedBox(height: 16),
@@ -1005,11 +1034,6 @@ class _BlogEditorPageState extends State<BlogEditorPage> {
                             errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined),
                           ),
                         );
-                      },
-                      onTapLink: (text, href, title) {
-                        if (href != null && href.startsWith('http')) {
-                          // open external link
-                        }
                       },
                     ),
                 ],

@@ -52,16 +52,28 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
     }
   }
 
+  int _loadRequestId = 0;
+
   Future<void> _loadRegistrations() async {
+    final role = _currentRoleType;
+    final requestId = ++_loadRequestId;
     setState(() => _isLoading = true);
     try {
-      final list = await _apiService.fetchRegistrations(_currentRoleType);
+      final list = await _apiService.fetchRegistrations(role);
+      // Ignore a response that belongs to a tab the user already left,
+      // otherwise a slow DSA response can overwrite the Banker list.
+      if (!mounted ||
+          requestId != _loadRequestId ||
+          role != _currentRoleType) {
+        return;
+      }
       setState(() {
         _registrations = list;
         _isLoading = false;
       });
     } catch (e) {
       debugPrint("Error fetching registrations: $e");
+      if (!mounted || requestId != _loadRequestId) return;
       setState(() => _isLoading = false);
     }
   }
@@ -105,7 +117,6 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
       };
 
       await _apiService.updateRegistrationStatus(
-        collection: collection,
         docId: docId,
         uid: uid,
         status: status,
@@ -183,7 +194,8 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
           documentField = 'gumastaUrl'; // default fallbacks
         }
 
-        final documentKey = reg[documentField] ?? 'intellij.png';
+        final rawDocument = reg[documentField]?.toString().trim() ?? '';
+        final String? documentKey = rawDocument.isEmpty ? null : rawDocument;
 
         return AlertDialog(
           backgroundColor: AppTheme.obsidianMedium,
@@ -235,6 +247,12 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
                   // Document Proof Section
                   Text('$documentName:', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.goldAccent)),
                   const SizedBox(height: 8),
+                  if (documentKey == null)
+                    const Text(
+                      'No document uploaded.',
+                      style: TextStyle(color: AppTheme.textSecondary),
+                    )
+                  else
                   FutureBuilder<String?>(
                     future: _r2Service.getBankerDocumentUrl(documentKey),
                     builder: (context, snapshot) {
@@ -243,7 +261,10 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
                       }
                       final url = snapshot.data;
                       if (url == null) {
-                        return const Text('Failed to load document path.', style: TextStyle(color: AppTheme.rubyRed));
+                        return const Text(
+                          'Could not load the document (missing file, expired session or access denied).',
+                          style: TextStyle(color: AppTheme.rubyRed),
+                        );
                       }
                       
                       final isImage = documentKey.toLowerCase().endsWith('.png') || 
@@ -278,7 +299,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
                             ListTile(
                               leading: const Icon(Icons.insert_drive_file, color: AppTheme.royalGold),
                               title: Text(documentKey),
-                              subtitle: const Text('Presigned S3 Document URL ready'),
+                              subtitle: const Text('Presigned R2 document URL ready'),
                             ),
                           const SizedBox(height: 12),
                           OutlinedButton.icon(
@@ -421,7 +442,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'List of ${widget.key == null ? _currentRoleType : ""} Registrations',
+                  'List of $_currentRoleType Registrations',
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 DropdownButton<String>(

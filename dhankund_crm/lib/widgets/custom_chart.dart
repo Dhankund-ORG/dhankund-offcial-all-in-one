@@ -111,7 +111,10 @@ class _ChartPainter extends CustomPainter {
 
     // Coordinates points list
     final List<Offset> points = [];
-    final double stepX = chartWidth / (data.length - 1);
+    // A single point has no line to draw; keep the divisor non-zero so the
+    // chart still renders instead of throwing.
+    final double stepX =
+        data.length > 1 ? chartWidth / (data.length - 1) : 0;
 
     for (int i = 0; i < data.length; i++) {
       double x = paddingLeft + i * stepX;

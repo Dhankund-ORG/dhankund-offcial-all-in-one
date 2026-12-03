@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiException implements Exception {
   final String message;
-  ApiException(this.message);
+  final int? statusCode;
+  ApiException(this.message, [this.statusCode]);
   @override
   String toString() => message;
 }
@@ -17,6 +18,10 @@ class ApiClient {
   static String? currentUserId;
   static String? currentUserRole;
   static Future<bool>? _refreshInFlight;
+
+  /// Called when the refresh token is rejected and the stored session is no
+  /// longer usable. The app shell uses it to send the user back to login.
+  static void Function()? onSessionExpired;
 
   static void init() {
     var url = (dotenv.env['API_BASE_URL'] ?? dotenv.env['CLOUDFLARE_API_BASE_URL'] ?? '').trim();
@@ -142,7 +147,7 @@ class ApiClient {
     if (data is Map && data['detail'] != null) {
       message = message + '\n' + data['detail'].toString();
     }
-    throw ApiException(message);
+    throw ApiException(message, response.statusCode);
   }
 
   static Future<dynamic> _request(String method, String path, {Object? body, bool allowRefresh = true}) async {
@@ -165,6 +170,10 @@ class ApiClient {
       if (refreshed) {
         return _request(method, path, body: body, allowRefresh: false);
       }
+      // The refresh token is gone or rejected: keeping the dead session would
+      // make every later request 401 silently. Drop it and tell the shell.
+      await clearSession();
+      onSessionExpired?.call();
     }
     return _decode(response);
   }
@@ -178,7 +187,10 @@ class ApiClient {
 
 List<Map<String, dynamic>> _asList(dynamic data) {
   if (data is List) {
-    return data.map((e) => (e as Map).cast<String, dynamic>()).toList();
+    return data
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
   }
   return [];
 }
@@ -221,7 +233,6 @@ class ApiService {
   }
 
   Future<void> updateRegistrationStatus({
-    required String collection,
     required String docId,
     required String uid,
     required String status,
@@ -250,6 +261,13 @@ class ApiService {
   }
 
   Future<void> deleteUserRecord({required String uid, String? collection, String? docId}) async {
+    if (uid.trim().isEmpty) {
+      // A registration can exist before its user row, so `DELETE /users/` with
+      // an empty id never matched a route and the delete silently failed.
+      if (docId == null || docId.trim().isEmpty) return;
+      await ApiClient.delete('/api/v1/registrations/' + docId);
+      return;
+    }
     await ApiClient.delete('/api/v1/users/' + uid, body: {
       if (collection != null) 'collection': collection,
       if (docId != null) 'docId': docId,
@@ -712,11 +730,6 @@ class ApiService {
 
   Future<void> deleteBanner(String id) async {
     await ApiClient.delete('/api/v1/banners/' + id);
-  }
-
-  Future<List<Map<String, dynamic>>> fetchInsuranceApplications() async {
-    final data = await ApiClient.get('/api/v1/insurance-applications');
-    return _asList(data);
   }
 
   Future<List<Map<String, dynamic>>> fetchAppUploadedPolicies() async {

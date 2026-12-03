@@ -42,7 +42,16 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void initState() {
     super.initState();
+    ApiClient.onSessionExpired = _onSignedOut;
     _session = _resolveSession();
+  }
+
+  @override
+  void dispose() {
+    if (ApiClient.onSessionExpired == _onSignedOut) {
+      ApiClient.onSessionExpired = null;
+    }
+    super.dispose();
   }
 
   Future<Map<String, dynamic>?> _resolveSession() async {
@@ -55,15 +64,47 @@ class _AuthGateState extends State<AuthGate> {
         if (role == 'admin' || role == 'staff') return user;
       }
       await ApiClient.clearSession();
-    } catch (_) {
+    } on ApiException catch (e) {
+      final message = e.message.toLowerCase();
+      final isAuthFailure = e.statusCode == 401 ||
+          e.statusCode == 403 ||
+          message.contains('(401)') ||
+          message.contains('(403)') ||
+          message.contains('unauthorized') ||
+          message.contains('forbidden') ||
+          message.contains('invalid or expired');
+      if (!isAuthFailure) {
+        // A network hiccup or a 5xx must not destroy a valid session.
+        return _cachedUser();
+      }
       await ApiClient.clearSession();
+    } catch (_) {
+      return _cachedUser();
     }
     return null;
+  }
+
+  Map<String, dynamic>? _cachedUser() {
+    final role = ApiClient.currentUserRole;
+    if (role != 'admin' && role != 'staff') return null;
+    return {
+      'id': ApiClient.currentUserId,
+      'role': role,
+      'name': 'Administrator',
+      'email': '',
+    };
   }
 
   void _onLoggedIn() {
     setState(() {
       _session = _resolveSession();
+    });
+  }
+
+  void _onSignedOut() {
+    if (!mounted) return;
+    setState(() {
+      _session = Future<Map<String, dynamic>?>.value(null);
     });
   }
 
@@ -76,7 +117,10 @@ class _AuthGateState extends State<AuthGate> {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
         if (snapshot.data != null) {
-          return const DashboardLayout();
+          return DashboardLayout(
+            user: snapshot.data,
+            onSignedOut: _onSignedOut,
+          );
         }
         return LoginScreen(onLogin: _onLoggedIn);
       },

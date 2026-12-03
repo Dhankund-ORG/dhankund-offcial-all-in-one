@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../api_service.dart';
 import '../theme/app_theme.dart';
 import 'pages/overview_page.dart';
 import 'pages/registrations_page.dart';
@@ -16,7 +17,10 @@ import 'pages/banners_page.dart';
 import 'pages/whatsapp_page.dart';
 
 class DashboardLayout extends StatefulWidget {
-  const DashboardLayout({super.key});
+  final Map<String, dynamic>? user;
+  final VoidCallback? onSignedOut;
+
+  const DashboardLayout({super.key, this.user, this.onSignedOut});
 
   @override
   State<DashboardLayout> createState() => _DashboardLayoutState();
@@ -59,35 +63,57 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.chat_bubble_outline,
   ];
 
-  late List<Widget> _pages;
+  // Pages are built lazily: building all 14 up front fired every page's
+  // initState (and the WhatsApp poller) on login, even for tabs never opened.
+  final Map<int, Widget> _pages = {};
 
   @override
   void initState() {
     super.initState();
-    _pages = [
-      OverviewPage(onNavigateToTab: (index) {
-        setState(() {
-          _activeTabIndex = index;
-        });
-      }),
-      const RegistrationsPage(),
-      const KycBankPage(),
-      const LoansPage(),
-      ReferralsPage(onNavigateToLoanPipeline: () {
-        setState(() {
-          _activeTabIndex = 3;
-        });
-      }),
-      const CommunityPage(),
-      const BroadcastPage(),
-      const LeadsReportPage(),
-      const BankerPoliciesPage(),
-      const AppUploadedPoliciesPage(),
-      const ShareFilesWithBankersPage(),
-      const BlogPostsPage(),
-      const BannersPage(),
-      const WhatsappPage(),
-    ];
+    _pages[0] = _buildPage(0);
+  }
+
+  void _selectTab(int index) {
+    if (index < 0 || index >= _tabsTitles.length) return;
+    _pages[index] ??= _buildPage(index);
+    setState(() {
+      _activeTabIndex = index;
+    });
+  }
+
+  Widget _buildPage(int index) {
+    switch (index) {
+      case 0:
+        return OverviewPage(onNavigateToTab: _selectTab);
+      case 1:
+        return const RegistrationsPage();
+      case 2:
+        return const KycBankPage();
+      case 3:
+        return const LoansPage();
+      case 4:
+        return ReferralsPage(onNavigateToLoanPipeline: () => _selectTab(3));
+      case 5:
+        return const CommunityPage();
+      case 6:
+        return const BroadcastPage();
+      case 7:
+        return const LeadsReportPage();
+      case 8:
+        return const BankerPoliciesPage();
+      case 9:
+        return const AppUploadedPoliciesPage();
+      case 10:
+        return const ShareFilesWithBankersPage();
+      case 11:
+        return const BlogPostsPage();
+      case 12:
+        return const BannersPage();
+      case 13:
+        return const WhatsappPage();
+      default:
+        return const SizedBox.shrink();
+    }
   }
 
   @override
@@ -119,7 +145,10 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                     Expanded(
                       child: IndexedStack(
                         index: _activeTabIndex,
-                        children: _pages,
+                        children: List.generate(
+                          _tabsTitles.length,
+                          (i) => _pages[i] ?? const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   ],
@@ -203,9 +232,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                   padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
                   child: InkWell(
                     onTap: () {
-                      setState(() {
-                        _activeTabIndex = index;
-                      });
+                      _selectTab(index);
                       if (isDrawer) {
                         Navigator.of(context).pop(); // Close drawer on mobile selection
                       }
@@ -256,25 +283,36 @@ class _DashboardLayoutState extends State<DashboardLayout> {
               children: [
                 CircleAvatar(
                   backgroundColor: AppTheme.royalGold.withOpacity(0.1),
-                  child: const Text('AD', style: TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold)),
+                  child: Text(
+                    _initials,
+                    style: const TextStyle(
+                      color: AppTheme.royalGold,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Super Administrator',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        _displayName,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        'admin@dhankund.com',
-                        style: TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+                        _displayEmail,
+                        style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Sign out',
+                  icon: const Icon(Icons.logout, size: 18, color: AppTheme.textSecondary),
+                  onPressed: _signOut,
                 ),
               ],
             ),
@@ -282,6 +320,35 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         ],
       ),
     );
+  }
+
+  String get _displayName {
+    final name = widget.user?['name']?.toString().trim() ?? '';
+    return name.isEmpty ? 'Administrator' : name;
+  }
+
+  String get _displayEmail => widget.user?['email']?.toString() ?? '';
+
+  String get _initials {
+    final parts = _displayName.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'AD';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts.first.substring(0, 1) + parts.last.substring(0, 1)).toUpperCase();
+  }
+
+  Future<void> _signOut() async {
+    await ApiService().logout();
+    if (!mounted) return;
+    widget.onSignedOut?.call();
+  }
+
+  String get _todayLabel {
+    const months = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    final now = DateTime.now();
+    return '${months[now.month - 1]} ${now.day}, ${now.year}';
   }
 
   Widget _buildHeader() {
@@ -342,9 +409,9 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                 ),
               ),
               const SizedBox(width: 16),
-              const Text(
-                'July 28, 2026',
-                style: TextStyle(color: AppTheme.textSecondary, fontSize: 13, fontWeight: FontWeight.w500),
+              Text(
+                _todayLabel,
+                style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, fontWeight: FontWeight.w500),
               ),
             ],
           ),

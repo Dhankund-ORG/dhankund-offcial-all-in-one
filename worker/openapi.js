@@ -38,6 +38,7 @@ export const endpoints = [
   { method: 'GET', path: '/api/v1/overview', auth: 'admin', summary: 'Dashboard metrics (admin)' },
   { method: 'GET', path: '/api/v1/registrations', auth: 'admin', summary: 'List registrations by role (admin)' },
   { method: 'PATCH', path: '/api/v1/registrations/{id}', auth: 'admin', summary: 'Update registration status (admin)' },
+  { method: 'DELETE', path: '/api/v1/registrations/{id}', auth: 'admin', summary: 'Delete a registration record (admin)' },
   { method: 'GET', path: '/api/v1/kyc-bank-users', auth: 'admin', summary: 'List users for KYC/bank verification (admin)' },
   { method: 'PATCH', path: '/api/v1/users/{uid}/kyc', auth: 'admin', summary: 'Toggle KYC verification (admin)' },
   { method: 'PATCH', path: '/api/v1/users/{uid}/bank', auth: 'admin', summary: 'Toggle bank verification (admin)' },

@@ -88,7 +88,15 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              if (reasonController.text.trim().isEmpty) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Enter a rejection reason.')),
+                );
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.rubyRed, foregroundColor: Colors.white),
             child: const Text('Reject Policy'),
           ),
@@ -96,10 +104,13 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
       ),
     );
 
+    final rejectReason = reasonController.text.trim();
+    reasonController.dispose();
+
     if (confirmed == true) {
       setState(() => _isLoading = true);
       try {
-        await _api.rejectBankPolicy(policy['id'].toString(), reasonController.text.trim());
+        await _api.rejectBankPolicy(policy['id'].toString(), rejectReason);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Policy rejected and banker notified.'), backgroundColor: Colors.orange),
@@ -160,10 +171,14 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
       text: policy['repayment_tenure'] ?? 'Up to 30 Years (HL) / 20 Years (LAP)',
     );
 
-    String loanType = ['Personal Loan', 'Business Loan', 'Home Loan', 'Mortgage Loan', 'Car Loan', 'Commercial Vehicle Loan', 'CC/OD Limit']
-            .contains(policy['loan_type'])
-        ? policy['loan_type']
-        : 'Home Loan';
+    // Keep an unknown category unset instead of silently turning it into a
+    // Home Loan. The reviewer must pick the real product before approving.
+    const knownLoanTypes = [
+      'Personal Loan', 'Business Loan', 'Home Loan', 'Mortgage Loan',
+      'Car Loan', 'Commercial Vehicle Loan', 'CC/OD Limit',
+    ];
+    final rawLoanType = policy['loan_type'];
+    String? loanType = knownLoanTypes.contains(rawLoanType) ? rawLoanType : null;
     String vertical = ['Prime', 'Affordable', 'Informal'].contains(policy['vertical'])
         ? policy['vertical']
         : (['Prime', 'Affordable', 'Informal'].contains(policy['product_type']) ? policy['product_type'] : 'Prime');
@@ -225,7 +240,16 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
             pincodesController.text = existingPins.join(', ');
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Could not read the pincode file: $e'),
+              backgroundColor: AppTheme.rubyRed,
+            ),
+          );
+        }
+      }
     }
 
     showDialog(
@@ -292,6 +316,8 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                               value: loanType,
                               dropdownColor: AppTheme.obsidianMedium,
                               decoration: const InputDecoration(labelText: 'Loan Category *'),
+                              validator: (v) =>
+                                  v == null ? 'Select the loan category' : null,
                               items: const [
                                 DropdownMenuItem(value: 'Personal Loan', child: Text('Personal Loan')),
                                 DropdownMenuItem(value: 'Business Loan', child: Text('Business Loan')),

@@ -94,7 +94,27 @@ class _ReferralsPageState extends State<ReferralsPage> {
       _loadReferralData();
     } catch (e) {
       debugPrint("Error updating referral status: $e");
+      if (!mounted) return;
       setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not update referral status: $e'),
+          backgroundColor: AppTheme.rubyRed,
+        ),
+      );
+    }
+  }
+
+  String _canonicalStatus(dynamic raw) {
+    switch ((raw ?? '').toString().trim().toLowerCase()) {
+      case 'approved':
+        return 'Approved';
+      case 'earned':
+        return 'Earned';
+      case 'converted to pipeline':
+        return 'Converted to Pipeline';
+      default:
+        return 'Invited';
     }
   }
 
@@ -1066,7 +1086,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                   ),
                                   const SizedBox(width: 12),
                                   DropdownButton<String>(
-                                    value: ['invited', 'approved', 'earned', 'converted to pipeline'].contains(status.toLowerCase()) ? status : 'Invited',
+                                    value: _canonicalStatus(status),
                                     dropdownColor: AppTheme.obsidianMedium,
                                     style: TextStyle(color: statusColor, fontWeight: FontWeight.bold),
                                     underline: Container(),
@@ -1077,7 +1097,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                       DropdownMenuItem(value: 'Converted to Pipeline', child: Text('Converted to Pipeline')),
                                     ],
                                     onChanged: (val) {
-                                      if (val != null && val != status) {
+                                      if (val != null && val != _canonicalStatus(status)) {
                                         _updateStatus(ref['id'], val);
                                       }
                                     },

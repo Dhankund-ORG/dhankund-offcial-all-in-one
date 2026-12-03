@@ -667,7 +667,7 @@ class _LoansPageState extends State<LoansPage> {
     String occupation = existingLead?['occupation']?.toString() ?? 'Salaried';
     String status = existingLead?['status']?.toString() ?? 'Pending Details';
     String gender = existingLead?['gender']?.toString() ?? 'Male';
-    int? applicantCibil = existingLead?['applicant_cibil'] as int?;
+    int? applicantCibil = (existingLead?['applicant_cibil'] as num?)?.toInt();
 
     // Documents Map
     final Map<String, dynamic> applicantDocs = Map<String, dynamic>.from(existingLead?['applicant_documents'] ?? {});
@@ -1223,33 +1223,28 @@ class _LoansPageState extends State<LoansPage> {
                         const SizedBox(height: 16),
                         // CIBIL Check Section
                         _buildSectionHeader('CIBIL Check'),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Run CIBIL check for all applicants to verify creditworthiness.',
-                                style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
-                              ),
-                            ),
-                            ElevatedButton.icon(
-                              onPressed: () {
-                                setDialogState(() {
-                                  // Simulate CIBIL run
-                                  applicantCibil = 700 + (DateTime.now().millisecond % 150); // random 700-850
-                                  for (var coApp in coApplicants) {
-                                    coApp['cibil'] = 680 + (DateTime.now().microsecond % 120); 
-                                  }
-                                });
-                              },
-                              icon: const Icon(Icons.speed, size: 18),
-                              label: const Text('Run CIBIL (App & Co-Apps)'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.emeraldGreen,
-                                foregroundColor: Colors.white,
-                              ),
-                            ),
-                          ],
+                        TextFormField(
+                          initialValue: applicantCibil?.toString() ?? '',
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Applicant CIBIL score',
+                            hintText: 'Enter the score from the bureau report',
+                            helperText: 'The CRM has no bureau integration, so the score must be entered manually.',
+                          ),
+                          validator: (val) {
+                            final text = val?.trim() ?? '';
+                            if (text.isEmpty) return null;
+                            final score = int.tryParse(text);
+                            if (score == null || score < 300 || score > 900) {
+                              return 'Enter a CIBIL score between 300 and 900';
+                            }
+                            return null;
+                          },
+                          onChanged: (val) {
+                            setDialogState(() {
+                              applicantCibil = int.tryParse(val.trim());
+                            });
+                          },
                         ),
                         if (applicantCibil != null) ...[
                           const SizedBox(height: 16),
@@ -1277,7 +1272,7 @@ class _LoansPageState extends State<LoansPage> {
                                     var coApp = entry.value;
                                     String coName = coAppControllers[idx]['name']?.text ?? 'Co-Applicant ${idx+1}';
                                     if (coName.isEmpty) coName = 'Co-Applicant ${idx+1}';
-                                    int? cibil = coApp['cibil'] as int?;
+                                    int? cibil = (coApp['cibil'] as num?)?.toInt();
                                     return Padding(
                                       padding: const EdgeInsets.only(top: 8.0),
                                       child: Row(
@@ -1473,61 +1468,16 @@ class _LoansPageState extends State<LoansPage> {
 
                       await _loadApplications();
                     } catch (e) {
-                      debugPrint('Error saving loan application, fallback to local: $e');
-
-                      final localId = isEditMode ? existingLead['id'] : 'loan_mock_local_${DateTime.now().millisecondsSinceEpoch}';
-                      final updatedLead = {
-                        'id': localId,
-                        'loan_type': loanType,
-                        'full_name': fullName,
-                        'mobile_number': mobileNumber,
-                        'email': email,
-                        'loan_amount': loanAmount,
-                        'salary': loanType == 'Personal Loan' ? (salary.isNotEmpty ? salary : null) : null,
-                        'turnover': loanType == 'Business Loan' ? (turnover.isNotEmpty ? turnover : null) : null,
-                        'father_name': fatherName.isNotEmpty ? fatherName : null,
-                        'mother_name': motherName.isNotEmpty ? motherName : null,
-                        'marital_status': maritalStatus,
-                        'spouse_name': maritalStatus == 'Married' ? (spouseName.isNotEmpty ? spouseName : null) : null,
-                        'occupation': occupation,
-                        'personal_email': personalEmail.isNotEmpty ? personalEmail : null,
-                        'official_email': officialEmail.isNotEmpty ? officialEmail : null,
-                        'current_address': currentAddress.isNotEmpty ? currentAddress : null,
-                        'office_address': officeAddress.isNotEmpty ? officeAddress : null,
-                        'ref1_name': ref1Name.isNotEmpty ? ref1Name : null,
-                        'ref1_mobile': ref1Mobile.isNotEmpty ? ref1Mobile : null,
-                        'ref1_address': ref1Address.isNotEmpty ? ref1Address : null,
-                        'ref2_name': ref2Name.isNotEmpty ? ref2Name : null,
-                        'ref2_mobile': ref2Mobile.isNotEmpty ? ref2Mobile : null,
-                        'ref2_address': ref2Address.isNotEmpty ? ref2Address : null,
-                        'applicant_documents': applicantDocs,
-                        'co_applicants': coApplicants,
-                        'status': status,
-                        'login_company_name': loginCompanyName.isNotEmpty ? loginCompanyName : null,
-                        'bank_executive_name': bankExecutiveName.isNotEmpty ? bankExecutiveName : null,
-                        'gender': gender,
-                        'applicant_cibil': applicantCibil,
-                        'pan_number': panNumber.isNotEmpty ? panNumber : null,
-                        'aadhaar_number': aadhaarNumber.isNotEmpty ? aadhaarNumber : null,
-                        'submitted_at': existingLead?['submitted_at'] ?? DateTime.now().toIso8601String(),
-                      };
-
-                      setState(() {
-                        if (isEditMode) {
-                          final idx = _applications.indexWhere((app) => app['id'] == localId);
-                          if (idx != -1) {
-                            _applications[idx] = updatedLead;
-                          }
-                        } else {
-                          _applications.insert(0, updatedLead);
-                        }
-                        _isLoading = false;
-                      });
-
+                      // Never invent a local lead here: the old fallback told the
+                      // user the lead saved while it only lived in memory and was
+                      // lost on refresh. Surface the real error instead.
+                      debugPrint('Error saving loan application: $e');
+                      if (!mounted) return;
+                      setState(() => _isLoading = false);
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(isEditMode ? 'Lead updated successfully (local simulation)!' : 'Lead added successfully (local simulation)!'),
-                          backgroundColor: AppTheme.emeraldGreen,
+                          content: Text('Lead save failed: $e'),
+                          backgroundColor: AppTheme.rubyRed,
                         ),
                       );
                     }
@@ -1564,7 +1514,7 @@ class _LoansPageState extends State<LoansPage> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    'Send File to Bank Executive',
+                    'Forward File to Banker',
                     style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                   ),
                   IconButton(
@@ -1606,7 +1556,7 @@ class _LoansPageState extends State<LoansPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Sending file for: ${lead['full_name'] ?? 'Applicant'}',
+                              'Forwarding file for: ${lead['full_name'] ?? 'Applicant'}',
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.royalGold),
                             ),
                             const SizedBox(height: 16),
@@ -1614,8 +1564,8 @@ class _LoansPageState extends State<LoansPage> {
                               controller: emailController,
                               keyboardType: TextInputType.emailAddress,
                               decoration: const InputDecoration(
-                                labelText: "Executive's Email Address *",
-                                hintText: "enter executive email",
+                                labelText: "Banker's registered email *",
+                                hintText: "banker account email",
                                 prefixIcon: Icon(Icons.email, size: 20),
                               ),
                               validator: (val) {
@@ -1658,77 +1608,85 @@ class _LoansPageState extends State<LoansPage> {
                             progress = 0.1;
                           });
 
-                          // Simulating files compression & upload
-                          await Future.delayed(const Duration(milliseconds: 1000));
                           setDialogState(() {
-                            currentStep = "Compressing uploaded PDF documents...";
+                            currentStep = "Looking up the banker account...";
                             progress = 0.4;
                           });
 
-                          await Future.delayed(const Duration(milliseconds: 1000));
-                          setDialogState(() {
-                            currentStep = "Encrypting documents package...";
-                            progress = 0.7;
-                          });
-
-                          await Future.delayed(const Duration(milliseconds: 1000));
-                          setDialogState(() {
-                            currentStep = "Sending encrypted email to $email...";
-                            progress = 0.95;
-                          });
-
                           try {
-                            // Log action to the API
-                            await _apiService.updateLoanStatus(lead['id'], lead['status'] ?? 'Pending Details');
-                            
-                            await _apiService.updateLoanApplication(
-                              docId: lead['id'],
-                              loanType: lead['loan_type'] ?? 'Personal Loan',
-                              fullName: lead['full_name'] ?? '',
-                              mobileNumber: lead['mobile_number'] ?? '',
-                              email: lead['email'] ?? '',
-                              loanAmount: lead['loan_amount'] ?? '',
-                              salary: lead['salary'],
-                              turnover: lead['turnover'],
-                              fatherName: lead['father_name'],
-                              motherName: lead['mother_name'],
-                              maritalStatus: lead['marital_status'],
-                              spouseName: lead['spouse_name'],
-                              occupation: lead['occupation'],
-                              personalEmail: lead['personal_email'],
-                              officialEmail: lead['official_email'],
-                              currentAddress: lead['current_address'],
-                              officeAddress: lead['office_address'],
-                              ref1Name: lead['ref1_name'],
-                              ref1Mobile: lead['ref1_mobile'],
-                              ref1Address: lead['ref1_address'],
-                              ref2Name: lead['ref2_name'],
-                              ref2Mobile: lead['ref2_mobile'],
-                              ref2Address: lead['ref2_address'],
-                              applicantDocuments: lead['applicant_documents'],
-                              coApplicants: lead['co_applicants'],
-                              status: lead['status'] ?? 'Pending Details',
-                              loginCompanyName: lead['login_company_name'],
-                              bankExecutiveName: lead['bank_executive_name'],
-                              gender: lead['gender'],
+                            final bankers = await _apiService.fetchBankersMatchingPolicy(
+                              loanType: lead['loan_type']?.toString(),
+                              loanAmount: num.tryParse(
+                                '${lead['loan_amount'] ?? ''}'.replaceAll(',', ''),
+                              ),
+                              cibil: (lead['applicant_cibil'] as num?)?.toInt(),
                             );
-                          } catch (e) {
-                            debugPrint("Log warning: $e");
-                          }
+                            final matches = bankers.where((b) {
+                              return (b['banker_email'] ?? '')
+                                      .toString()
+                                      .trim()
+                                      .toLowerCase() ==
+                                  email.toLowerCase();
+                            }).toList();
+                            if (matches.isEmpty) {
+                              throw ApiException(
+                                'No registered banker uses $email. Pick an existing banker on the "Share Files with Bankers" page.',
+                              );
+                            }
+                            final banker = matches.first;
 
-                          await Future.delayed(const Duration(milliseconds: 800));
-                          if (context.mounted) {
+                            setDialogState(() {
+                              currentStep =
+                                  "Forwarding the lead file to ${banker['banker_name']}...";
+                              progress = 0.8;
+                            });
+
+                            await _apiService.shareFileWithBanker({
+                              'banker_id': banker['banker_id'],
+                              'banker_name': banker['banker_name'],
+                              'banker_email': banker['banker_email'],
+                              'banker_mobile': banker['banker_mobile'],
+                              'bank_name': banker['bank_name'],
+                              'lead_id': lead['id'],
+                              'customer_name': lead['full_name'] ?? '',
+                              'customer_mobile': lead['mobile_number'] ?? '',
+                              'customer_email': lead['email'] ?? '',
+                              'loan_type': lead['loan_type'] ?? 'Personal Loan',
+                              'loan_amount': num.tryParse(
+                                    '${lead['loan_amount'] ?? ''}'.replaceAll(',', ''),
+                                  ) ??
+                                  0,
+                              'cibil_score': (lead['applicant_cibil'] as num?)?.toInt(),
+                              'status': 'New',
+                            });
+
+                            if (!context.mounted) return;
                             Navigator.of(context).pop();
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Complete file and documents successfully sent to $email!'),
+                                content: Text(
+                                  'File forwarded to ${banker['banker_name']} (${banker['bank_name']}).',
+                                ),
                                 backgroundColor: AppTheme.emeraldGreen,
+                              ),
+                            );
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            setDialogState(() {
+                              isSending = false;
+                              currentStep = '';
+                              progress = 0;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Could not forward the file: $e'),
+                                backgroundColor: AppTheme.rubyRed,
                               ),
                             );
                           }
                         },
                         icon: const Icon(Icons.send_rounded),
-                        label: const Text('Send File'),
+                        label: const Text('Forward'),
                       ),
                     ],
             );
@@ -2154,15 +2112,15 @@ class _LoansPageState extends State<LoansPage> {
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                                 decoration: BoxDecoration(
-                                                  color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen.withOpacity(0.1) : Colors.orange.withOpacity(0.1),
+                                                  color: (app['applicant_cibil'] as num).toInt() >= 700 ? AppTheme.emeraldGreen.withOpacity(0.1) : Colors.orange.withOpacity(0.1),
                                                   borderRadius: BorderRadius.circular(4),
-                                                  border: Border.all(color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen : Colors.orange),
+                                                  border: Border.all(color: (app['applicant_cibil'] as num).toInt() >= 700 ? AppTheme.emeraldGreen : Colors.orange),
                                                 ),
-                                                child: Text('APP CIBIL: ${app['applicant_cibil']}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: (app['applicant_cibil'] as int) >= 700 ? AppTheme.emeraldGreen : Colors.orange)),
+                                                child: Text('APP CIBIL: ${app['applicant_cibil']}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: (app['applicant_cibil'] as num).toInt() >= 700 ? AppTheme.emeraldGreen : Colors.orange)),
                                               ),
                                             if (app['co_applicants'] != null && (app['co_applicants'] as List).isNotEmpty)
                                               ...(app['co_applicants'] as List).asMap().entries.where((e) => e.value['cibil'] != null).map((e) {
-                                                int cibil = e.value['cibil'] as int;
+                                                int cibil = (e.value['cibil'] as num).toInt();
                                                 return Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                                   decoration: BoxDecoration(
@@ -2181,7 +2139,7 @@ class _LoansPageState extends State<LoansPage> {
                                           IconButton(
                                             icon: const Icon(Icons.mail_outline, color: AppTheme.royalGold, size: 20),
                                             onPressed: () => _showSendFileDialog(app),
-                                            tooltip: 'Send File to Executive',
+                                            tooltip: 'Forward file to banker',
                                           ),
                                           const SizedBox(width: 8),
                                           IconButton(
