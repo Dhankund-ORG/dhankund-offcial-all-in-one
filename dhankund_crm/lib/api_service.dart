@@ -702,24 +702,23 @@ class ApiService {
     return _asList(data);
   }
 
-  Future<void> createBroadcast({
+  Future<Map<String, dynamic>> createBroadcast({
     required List<String> audiences,
     required bool sendWhatsapp,
     required bool sendEmail,
     required String subject,
     required String message,
-    required int recipientCount,
     bool sendPush = false,
   }) async {
-    await ApiClient.post('/api/v1/broadcasts', {
+    final data = await ApiClient.post('/api/v1/broadcasts', {
       'audiences': audiences,
       'send_whatsapp': sendWhatsapp,
       'send_email': sendEmail,
       'send_push': sendPush,
       'subject': subject,
       'message': message,
-      'recipient_count': recipientCount,
     });
+    return data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
   }
 
   Future<List<Map<String, dynamic>>> fetchBanners() async {

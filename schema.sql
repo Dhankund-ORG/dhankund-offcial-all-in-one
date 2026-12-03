@@ -312,6 +312,10 @@ CREATE TABLE IF NOT EXISTS broadcast_history (
   subject TEXT,
   message TEXT,
   recipient_count INTEGER NOT NULL DEFAULT 0,
+  email_sent INTEGER NOT NULL DEFAULT 0,
+  email_failed INTEGER NOT NULL DEFAULT 0,
+  email_skipped INTEGER NOT NULL DEFAULT 0,
+  push_sent INTEGER NOT NULL DEFAULT 0,
   timestamp TEXT
 );
 

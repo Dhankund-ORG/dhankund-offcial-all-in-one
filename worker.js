@@ -2283,8 +2283,195 @@ app.post('/api/v1/contact-lead', async function (c) {
 
   return c.json({ success: true, lead_id: leadId, id: id });
 });
-app.get('/api/v1/broadcasts', requireAdmin, async function (c) { const rows = await all(c.env, 'SELECT * FROM broadcast_history ORDER BY timestamp DESC'); return c.json(parseJsonList(boolify(rows, ['send_whatsapp', 'send_email', 'send_push']), 'audiences')); });
-app.post('/api/v1/broadcasts', requireAdmin, async function (c) { const b = await readJson(c); const id = randomId(); const audiences = Array.isArray(b.audiences) ? b.audiences : []; const sendPush = !!b.send_push || !!b.sendPush; await insertRow(c.env, 'broadcast_history', { id: id, audiences: JSON.stringify(audiences), send_whatsapp: b.send_whatsapp ? 1 : 0, send_email: b.send_email ? 1 : 0, send_push: sendPush ? 1 : 0, subject: b.subject || null, message: b.message || null, recipient_count: (b.recipient_count != null) ? b.recipient_count : 0, timestamp: nowIso() }); let pushSent = 0; if (sendPush) { const tokens = await all(c.env, 'SELECT token FROM fcm_tokens'); for (const t of tokens) { try { await sendFcm(c.env, { token: t.token, title: b.subject || 'Dhankund', body: b.message || '', data: {} }); pushSent += 1; } catch (e) { console.error('push failed', e.message); } } } return c.json({ success: true, id: id, push_sent: pushSent }); });
+// ---------- Email / push broadcast ----------
+// The CRM composer used to write a history row and send nothing. This route
+// now resolves the selected audiences to real users, emails them through the
+// SEB binding and pushes to their registered devices, and records what was
+// actually delivered.
+const BROADCAST_EMAIL_CAP = 100;
+const BROADCAST_EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const BROADCAST_AUDIENCE_ROLES = { dsas: 'dsa', bankers: 'banker', 'builder partners': 'partner', customers: 'customer' };
+
+function broadcastRoles(audiences) {
+  const roles = [];
+  for (const raw of audiences) {
+    const key = String(raw || '').trim().toLowerCase();
+    let role = BROADCAST_AUDIENCE_ROLES[key];
+    if (!role) {
+      if (key.indexOf('dsa') >= 0) role = 'dsa';
+      else if (key.indexOf('banker') >= 0) role = 'banker';
+      else if (key.indexOf('builder') >= 0 || key.indexOf('partner') >= 0) role = 'partner';
+      else if (key.indexOf('customer') >= 0) role = 'customer';
+    }
+    if (role && roles.indexOf(role) < 0) roles.push(role);
+  }
+  return roles;
+}
+
+let broadcastSchemaEnsured = false;
+async function ensureBroadcastSchema(env) {
+  if (broadcastSchemaEnsured || !env || !env.DB) return;
+  try {
+    await run(env, `CREATE TABLE IF NOT EXISTS broadcast_history (
+      id TEXT PRIMARY KEY,
+      audiences TEXT,
+      send_whatsapp INTEGER NOT NULL DEFAULT 0,
+      send_email INTEGER NOT NULL DEFAULT 0,
+      send_push INTEGER NOT NULL DEFAULT 0,
+      subject TEXT,
+      message TEXT,
+      recipient_count INTEGER NOT NULL DEFAULT 0,
+      email_sent INTEGER NOT NULL DEFAULT 0,
+      email_failed INTEGER NOT NULL DEFAULT 0,
+      email_skipped INTEGER NOT NULL DEFAULT 0,
+      push_sent INTEGER NOT NULL DEFAULT 0,
+      timestamp TEXT
+    )`);
+    const cols = await all(env, 'PRAGMA table_info(broadcast_history)');
+    const names = new Set((cols || []).map(function (c) { return c.name; }));
+    const newCols = ['email_sent', 'email_failed', 'email_skipped', 'push_sent'];
+    for (const col of newCols) {
+      if (!names.has(col)) await run(env, 'ALTER TABLE broadcast_history ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT 0');
+    }
+    broadcastSchemaEnsured = true;
+  } catch (err) {
+    console.error('ensureBroadcastSchema warning:', err);
+  }
+}
+
+function broadcastEmailHtml(message) {
+  return '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a;line-height:1.6">' +
+    '<h2 style="color:#093a7a;margin:0 0 16px">Dhankund</h2>' +
+    '<div style="white-space:pre-wrap">' + escapeHtml(message) + '</div>' +
+    '<hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0" />' +
+    '<p style="color:#64748b;font-size:12px">You are receiving this because you registered with Dhankund. Reply to this email to opt out.</p>' +
+    '</div>';
+}
+
+app.get('/api/v1/broadcasts', requireAdmin, async function (c) {
+  await ensureBroadcastSchema(c.env);
+  const rows = await all(c.env, 'SELECT * FROM broadcast_history ORDER BY timestamp DESC');
+  return c.json(parseJsonList(boolify(rows, ['send_whatsapp', 'send_email', 'send_push']), 'audiences'));
+});
+
+app.post('/api/v1/broadcasts', requireAdmin, async function (c) {
+  await ensureBroadcastSchema(c.env);
+  const b = await readJson(c);
+  const id = randomId();
+  const audiences = (Array.isArray(b.audiences) ? b.audiences : []).map(function (a) { return String(a || '').trim(); }).filter(Boolean);
+  const sendWhatsapp = !!b.send_whatsapp || !!b.sendWhatsapp;
+  const sendEmail = !!b.send_email || !!b.sendEmail;
+  const sendPush = !!b.send_push || !!b.sendPush;
+  const subject = (b.subject || '').toString().trim();
+  const message = (b.message || '').toString().trim();
+
+  if (!audiences.length) return c.json({ error: 'Select at least one target audience.' }, 400);
+  if (sendWhatsapp) return c.json({ error: 'WhatsApp campaigns are sent from the WhatsApp section, not this route.' }, 400);
+  if (!sendEmail && !sendPush) return c.json({ error: 'Select at least one delivery channel.' }, 400);
+  if (!message) return c.json({ error: 'Message body is required.' }, 400);
+  if (sendEmail && !subject) return c.json({ error: 'Subject is required for an email broadcast.' }, 400);
+  if (sendEmail && (!c.env.SEB || typeof c.env.SEB.send !== 'function')) {
+    return c.json({ error: 'Email sending is not configured on this Worker.' }, 503);
+  }
+
+  const roles = broadcastRoles(audiences);
+  if (!roles.length) return c.json({ error: 'Unknown target audience.' }, 400);
+  const placeholders = roles.map(function () { return '?'; }).join(',');
+
+  // Email recipients: one row per address, personalised with the user's name.
+  const emailMap = new Map();
+  if (sendEmail) {
+    const rows = await all(c.env,
+      'SELECT name, lower(email) AS email FROM users WHERE lower(role) IN (' + placeholders + ') ORDER BY created_at ASC',
+      roles);
+    for (const row of rows) {
+      const mail = (row.email || '').toString().trim();
+      if (!BROADCAST_EMAIL_RE.test(mail) || emailMap.has(mail)) continue;
+      emailMap.set(mail, (row.name || '').toString().trim());
+    }
+  }
+  const allRecipients = Array.from(emailMap.entries()).map(function (entry) { return { email: entry[0], name: entry[1] }; });
+  const targets = allRecipients.slice(0, BROADCAST_EMAIL_CAP);
+  let emailSent = 0;
+  let emailFailed = 0;
+  const errors = [];
+
+  for (const target of targets) {
+    const personalName = target.name || 'there';
+    const mailSubject = subject.replace(/\{\{\s*name\s*\}\}/gi, personalName);
+    const mailBody = message.replace(/\{\{\s*name\s*\}\}/gi, personalName);
+    try {
+      await c.env.SEB.send({
+        to: target.email,
+        from: 'noreply@dhankund.com',
+        replyTo: 'info@dhankund.com',
+        subject: mailSubject,
+        text: mailBody + '\n\nYou are receiving this because you registered with Dhankund. Reply to this email to opt out.\n',
+        html: broadcastEmailHtml(mailBody)
+      });
+      emailSent += 1;
+    } catch (e) {
+      emailFailed += 1;
+      if (errors.length < 5) {
+        errors.push({ email: target.email, code: (e && e.code) ? String(e.code) : '', message: (e && e.message) ? String(e.message) : String(e) });
+      }
+      console.error('broadcast email failed for', target.email, e && e.message);
+    }
+  }
+  const emailSkipped = allRecipients.length - targets.length;
+
+  let pushSent = 0;
+  let pushTargets = 0;
+  if (sendPush) {
+    const tokens = await all(c.env,
+      'SELECT t.token FROM fcm_tokens t JOIN users u ON t.user_id = u.id WHERE lower(u.role) IN (' + placeholders + ')',
+      roles);
+    pushTargets = tokens.length;
+    for (const row of tokens) {
+      try {
+        await sendFcm(c.env, { token: row.token, title: subject || 'Dhankund', body: message, data: {} });
+        pushSent += 1;
+      } catch (e) {
+        console.error('broadcast push failed', e && e.message);
+      }
+    }
+  }
+
+  if (sendEmail && allRecipients.length === 0 && !sendPush) {
+    return c.json({ error: 'No users with an email address matched the selected audiences.' }, 400);
+  }
+  if (sendPush && pushTargets === 0 && !sendEmail) {
+    return c.json({ error: 'No registered devices matched the selected audiences.' }, 400);
+  }
+
+  const recipientCount = sendEmail ? allRecipients.length : pushTargets;
+  await insertRow(c.env, 'broadcast_history', {
+    id: id,
+    audiences: JSON.stringify(audiences),
+    send_whatsapp: 0,
+    send_email: sendEmail ? 1 : 0,
+    send_push: sendPush ? 1 : 0,
+    subject: subject || null,
+    message: message || null,
+    recipient_count: recipientCount,
+    email_sent: emailSent,
+    email_failed: emailFailed,
+    email_skipped: emailSkipped,
+    push_sent: pushSent,
+    timestamp: nowIso()
+  });
+
+  return c.json({
+    success: true,
+    id: id,
+    recipients: recipientCount,
+    email_sent: emailSent,
+    email_failed: emailFailed,
+    email_skipped: emailSkipped,
+    push_sent: pushSent,
+    errors: errors
+  });
+});
 app.post('/api/v1/push', requireAdmin, async function (c) { const b = await readJson(c); if (!b.token) return c.json({ error: 'token is required' }, 400); await sendFcm(c.env, { token: String(b.token), title: b.title || '', body: b.body || '', data: b.data || {} }); return c.json({ success: true }); });
 
 
