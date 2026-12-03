@@ -67,36 +67,22 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
   Future<void> _fetchBanners() async {
     try {
       final banners = await _api.fetchBanners();
-      List<Map<String, dynamic>> finalBanners = banners.take(5).toList();
-      if (finalBanners.isEmpty) {
-        finalBanners = [
-          {'title': 'Special Personal Loan Offer', 'subtitle': 'Instant approval up to ₹15 Lakhs @ 10.49% ROI', 'color_hex': '0xFF093A7A'},
-          {'title': 'Instant Business Loan', 'subtitle': 'Unsecured working capital for retail & MSMEs', 'color_hex': '0xFF27AE60'},
-          {'title': 'Home Loan Balance Transfer', 'subtitle': 'Reduce EMI with rates starting @ 8.40% p.a.', 'color_hex': '0xFF0984E3'},
-          {'title': 'Fast-Track Vehicle Funding', 'subtitle': '100% on-road commercial & private vehicle loans', 'color_hex': '0xFF6C5CE7'},
-          {'title': 'Earn Unlimited with Referrals', 'subtitle': 'Highest payout commission on every disbursed loan', 'color_hex': '0xFFE17055'},
-        ];
-      }
       if (mounted) {
         setState(() {
-          _dynamicBanners = finalBanners;
+          _dynamicBanners = banners.take(5).toList();
           _isBannersLoading = false;
         });
         _startAdTimer();
       }
     } catch (_) {
+      // No banners is a valid state: the admin has not published an offer.
+      // Showing invented rates or "instant approval" promises here would be a
+      // claim no bank policy backs, so the carousel simply stays hidden.
       if (mounted) {
         setState(() {
-          _dynamicBanners = [
-            {'title': 'Special Personal Loan Offer', 'subtitle': 'Instant approval up to ₹15 Lakhs @ 10.49% ROI', 'color_hex': '0xFF093A7A'},
-            {'title': 'Instant Business Loan', 'subtitle': 'Unsecured working capital for retail & MSMEs', 'color_hex': '0xFF27AE60'},
-            {'title': 'Home Loan Balance Transfer', 'subtitle': 'Reduce EMI with rates starting @ 8.40% p.a.', 'color_hex': '0xFF0984E3'},
-            {'title': 'Fast-Track Vehicle Funding', 'subtitle': '100% on-road commercial & private vehicle loans', 'color_hex': '0xFF6C5CE7'},
-            {'title': 'Earn Unlimited with Referrals', 'subtitle': 'Highest payout commission on every disbursed loan', 'color_hex': '0xFFE17055'},
-          ];
+          _dynamicBanners = [];
           _isBannersLoading = false;
         });
-        _startAdTimer();
       }
     }
   }
