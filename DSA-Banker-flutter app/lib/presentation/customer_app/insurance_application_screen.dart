@@ -152,13 +152,13 @@ class _InsuranceApplicationScreenState extends State<InsuranceApplicationScreen>
               child: Column(
                 children: [
                   Text(
-                    'धन्यवाद! आपके ${widget.insuranceType} आवेदन के संबंध में हमारे बीमा प्रतिनिधि २ घंटे के भीतर आपसे संपर्क कर लेंगे।',
+                    'धन्यवाद! आपका ${widget.insuranceType} आवेदन हमें मिल गया है। हमारी टीम इसे जाँचकर आपसे संपर्क करेगी।',
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 14, color: Colors.black87, height: 1.5, fontWeight: FontWeight.w500),
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    '(Our insurance representative will contact you within 2 hours to provide tailored coverage and premium options.)',
+                    '(We have received your application. Our team will review it and contact you on the number you provided.)',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: Colors.black54, height: 1.3),
                   ),
@@ -236,7 +236,7 @@ class _InsuranceApplicationScreenState extends State<InsuranceApplicationScreen>
                                 ),
                                 const SizedBox(height: 4),
                                 const Text(
-                                  'Get instant quotes & dedicated support within 2 hours.',
+                                  'Share your details and our insurance desk will review your application.',
                                   style: TextStyle(color: Colors.white70, fontSize: 12),
                                 ),
                               ],
@@ -403,6 +403,12 @@ class _InsuranceApplicationScreenState extends State<InsuranceApplicationScreen>
                           ],
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'This form only shares your details with our insurance desk. It does not create a policy, a premium quote, or any payment.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11, color: Colors.black45, height: 1.4),
                     ),
                     const SizedBox(height: 40),
                   ],
