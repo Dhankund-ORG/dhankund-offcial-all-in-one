@@ -89,7 +89,6 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
         title: Text(_selectedIndex == 0 || _selectedIndex == 2 ? 'Dhankund' : _selectedIndex == 1 ? 'My Referrals' : _selectedIndex == 3 ? 'My Earnings' : 'My Profile', style: const TextStyle(color: Color(0xFF093A7A), fontWeight: FontWeight.bold, fontSize: 24, letterSpacing: -0.5)),
         actions: [
           if (_selectedIndex != 4) ...[
-            IconButton(icon: const Icon(Icons.notifications_none, color: Colors.black87), onPressed: () {}),
             InkWell(onTap: () => setState(() => _selectedIndex = 4), borderRadius: BorderRadius.circular(18), child: CircleAvatar(radius: 18, backgroundColor: const Color(0xFF093A7A), backgroundImage: _currentUserProfile['profilePictureUrl'] != null ? NetworkImage(_currentUserProfile['profilePictureUrl']) : null, child: _currentUserProfile['profilePictureUrl'] == null ? const Icon(Icons.person, color: Colors.white, size: 20) : null)),
             const SizedBox(width: 16),
           ],
@@ -174,7 +173,35 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
       Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Row(children: [
         const CircleAvatar(radius: 20, backgroundColor: Color(0xFF093A7A), child: Icon(Icons.campaign, color: Colors.white, size: 20)),
         const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(authorName.toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)), Text('Admin Announcement • $dateStr', style: const TextStyle(color: Colors.grey, fontSize: 12))])),
-        if (_isAdmin) IconButton(icon: const Icon(Icons.more_horiz, color: Colors.grey), onPressed: () async { await _api.deleteAdminPost(docId); _refreshDirectory(); }),
+        if (_isAdmin)
+          IconButton(
+            icon: const Icon(Icons.more_horiz, color: Colors.grey),
+            tooltip: 'Delete announcement',
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Delete Announcement'),
+                  content: const Text('Are you sure you want to delete this announcement?'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                    TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+                  ],
+                ),
+              );
+              if (confirm != true) return;
+              try {
+                await _api.deleteAdminPost(docId);
+                if (!mounted) return;
+                messenger.showSnackBar(const SnackBar(content: Text('Announcement deleted.')));
+                _refreshDirectory();
+              } catch (e) {
+                if (!mounted) return;
+                messenger.showSnackBar(SnackBar(content: Text('Could not delete announcement. ${friendlyErrorMessage(e)}')));
+              }
+            },
+          ),
       ])),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title.toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1A1D1F))), const SizedBox(height: 4), ExpandableText(text: content.toString())])),
       const SizedBox(height: 8),
@@ -303,6 +330,7 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
                   IconButton(
                     icon: const Icon(Icons.more_horiz, color: Colors.grey),
                     onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
                       final confirm = await showDialog<bool>(
                         context: context,
                         builder: (context) => AlertDialog(
@@ -316,7 +344,13 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
                       );
                       if (confirm == true) {
                         setState(() => _newsFeed.removeWhere((item) => (item['id'] ?? '').toString() == docId));
-                        _api.deleteNewsFeedPost(docId).catchError((_) => _refreshSocial());
+                        try {
+                          await _api.deleteNewsFeedPost(docId);
+                        } catch (e) {
+                          if (!mounted) return;
+                          messenger.showSnackBar(SnackBar(content: Text('Could not delete post. ${friendlyErrorMessage(e)}')));
+                          _refreshSocial();
+                        }
                       }
                     },
                   ),
