@@ -1,6 +1,6 @@
 # Dhankund Official Site
 
-The public website for Dhankund Global Private Limited. Built with **Next.js 16 (App Router)**, **React 19**, and **Tailwind CSS 4**, and deployed to **Cloudflare Workers with Assets** at `www.dhankund.com`.
+The public website for Dhankund Global Private Limited. Built with **Next.js 15 (App Router)**, **React 19**, and **Tailwind CSS 4**, and deployed to **Cloudflare Workers with Assets** at `www.dhankund.com`.
 
 ## Deployment target: Workers, not Pages
 
