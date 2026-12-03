@@ -74,7 +74,33 @@ export function whatsappConfig(env) {
 
 export function isWhatsappConfigured(env) {
   const c = whatsappConfig(env);
-  return c.token && c.phoneNumberId;
+  return !!(c.token && c.phoneNumberId);
+}
+
+// Body of GET /api/v1/whatsapp/status. This is readable by admin sessions in
+// the browser, so it must never contain a token, app secret or full id: only
+// *_set booleans and masked tails. Keep the raw secrets out even if
+// whatsappConfig() ever changes to return them.
+export function whatsappStatusPayload(env, stats) {
+  const c = whatsappConfig(env);
+  const s = stats || {};
+  return {
+    configured: isWhatsappConfigured(env),
+    token_set: !!c.token,
+    phone_number_id: c.phoneNumberId ? '…' + String(c.phoneNumberId).slice(-4) : null,
+    waba_id: c.wabaId ? '…' + String(c.wabaId).slice(-4) : null,
+    webhook: {
+      verify_token_set: !!c.verifyToken,
+      signature_set: !!c.appSecret,
+      path_secret_set: !!c.pathSecret,
+      last_event_at: s.last_event_at || null,
+    },
+    api_version: c.apiVersion,
+    contacts: s.contacts || 0,
+    messages: s.messages || 0,
+    templates: s.templates || [],
+    active_broadcasts: s.active_broadcasts || 0,
+  };
 }
 
 export function assertConfigured(env) {
