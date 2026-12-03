@@ -46,7 +46,6 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
   final _api = ApiService();
 
   bool _isBiometricEnabled = false;
-  String _selectedLanguage = 'English';
 
   bool _isBankerProfile([Map<String, dynamic>? profileData]) {
     final p = profileData ?? _profile;
@@ -67,7 +66,6 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
       if (mounted) {
         setState(() {
           _isBiometricEnabled = prefs.getBool('biometric_enabled') ?? false;
-          _selectedLanguage = prefs.getString('app_language') ?? 'English';
         });
       }
     } catch (_) {}
@@ -469,49 +467,6 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     );
   }
 
-  void _showLanguageDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Select Language / भाषा चुनें', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RadioListTile<String>(
-              title: const Text('English (Default)', style: TextStyle(fontWeight: FontWeight.w600)),
-              value: 'English',
-              groupValue: _selectedLanguage,
-              activeColor: const Color(0xFF093A7A),
-              onChanged: (val) async {
-                if (val != null) {
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.setString('app_language', val);
-                  setState(() => _selectedLanguage = val);
-                  Navigator.pop(context);
-                }
-              },
-            ),
-            RadioListTile<String>(
-              title: const Text('हिंदी (Hindi)', style: TextStyle(fontWeight: FontWeight.w600)),
-              value: 'Hindi',
-              groupValue: _selectedLanguage,
-              activeColor: const Color(0xFF093A7A),
-              onChanged: (val) async {
-                if (val != null) {
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.setString('app_language', val);
-                  setState(() => _selectedLanguage = val);
-                  Navigator.pop(context);
-                }
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _inviteFriends() {
     final customId = _profile['customerId'] ?? _profile['partnerId'] ?? _profile['customId'] ?? 'DK100';
     final inviteText = 'Apply for instant loans and track financial services on Dhankund Global App! Use my referral code: $customId. Download here: https://dhankund.com/app';
@@ -879,23 +834,25 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                     child: const Text('Update', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
                   ),
                 ),
-                const Divider(height: 1, indent: 60),
+                if (!kIsWeb) ...[
+                  const Divider(height: 1, indent: 60),
 
-                // Enable Biometric
-                ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: const Color(0xFF27AE60).withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                    child: const Icon(Icons.fingerprint, color: Color(0xFF27AE60), size: 20),
+                  // Enable Biometric (mobile only: browsers expose no fingerprint API)
+                  ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(color: const Color(0xFF27AE60).withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                      child: const Icon(Icons.fingerprint, color: Color(0xFF27AE60), size: 20),
+                    ),
+                    title: const Text('Enable Biometric', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    subtitle: Text(_isBiometricEnabled ? 'Biometric login is ON' : 'Biometric login is OFF', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                    trailing: Switch(
+                      value: _isBiometricEnabled,
+                      activeColor: const Color(0xFF27AE60),
+                      onChanged: _toggleBiometric,
+                    ),
                   ),
-                  title: const Text('Enable Biometric', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  subtitle: Text(_isBiometricEnabled ? 'Biometric login is ON' : 'Biometric login is OFF', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                  trailing: Switch(
-                    value: _isBiometricEnabled,
-                    activeColor: const Color(0xFF27AE60),
-                    onChanged: _toggleBiometric,
-                  ),
-                ),
+                ],
               ],
             ),
           ),
@@ -938,16 +895,6 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                   subtitle: const Text('Contact helpline or email info@dhankund.com', style: TextStyle(fontSize: 12, color: Colors.grey)),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
                   onTap: _showHelpSupportDialog,
-                ),
-                const Divider(height: 1, indent: 60),
-
-                // Language
-                ListTile(
-                  leading: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFF6C5CE7).withOpacity(0.1), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.translate, color: Color(0xFF6C5CE7), size: 20)),
-                  title: const Text('Language', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  subtitle: Text('Selected: $_selectedLanguage (English/Hindi)', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
-                  onTap: _showLanguageDialog,
                 ),
                 const Divider(height: 1, indent: 60),
 
