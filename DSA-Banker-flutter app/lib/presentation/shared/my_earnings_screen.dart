@@ -121,11 +121,15 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
     final kycCompleted = _userData['kycCompleted'] == true;
     final bankDetailsCompleted = _userData['bankDetailsCompleted'] == true;
     final tasksCompleted = kycCompleted && bankDetailsCompleted;
-    int totalEarnings = 0; int pendingEarnings = 0; List<Map<String, dynamic>> payoutList = [];
+    int earnedCount = 0; int inProcessCount = 0; List<Map<String, dynamic>> payoutList = [];
     for (var r in _referrals) {
-      final status = (r['status'] ?? 'Invited').toString();
-      if (status == 'Earned') { totalEarnings += 5000; payoutList.add({'name': r['friend_name'] ?? 'Friend', 'loan_type': r['loan_type'] ?? 'Loan', 'amount': '₹5,000', 'status': 'Disbursed', 'color': Colors.green}); }
-      else if (status == 'Approved') { pendingEarnings += 5000; payoutList.add({'name': r['friend_name'] ?? 'Friend', 'loan_type': r['loan_type'] ?? 'Loan', 'amount': '₹5,000', 'status': 'Processing', 'color': Colors.orange}); }
+      final status = (r['status'] ?? 'Invited').toString().toLowerCase();
+      // Referrals carry no commission amount: the payout is decided after the
+      // loan is disbursed, so show the status and never invent an amount.
+      final name = (r['friend_name'] ?? 'Friend').toString();
+      final loanType = (r['loan_type'] ?? 'Loan').toString();
+      if (status == 'earned') { earnedCount++; payoutList.add({'name': name, 'loan_type': loanType, 'status': 'Disbursed', 'color': Colors.green}); }
+      else if (status == 'approved') { inProcessCount++; payoutList.add({'name': name, 'loan_type': loanType, 'status': 'In process', 'color': Colors.orange}); }
     }
     return Scaffold(
       backgroundColor: const Color(0xFFF3F5F9),
@@ -134,12 +138,13 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
         const SizedBox(height: 6), Text('Manage your profile setup and monitor referral payouts.', style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
         const SizedBox(height: 20),
         Container(width: double.infinity, padding: const EdgeInsets.all(24), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF4A3AFF), Color(0xFF6C5DD3)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(24), boxShadow: [BoxShadow(color: const Color(0xFF4A3AFF).withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 8))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('TOTAL EARNINGS', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1)),
-          const SizedBox(height: 8), Text('₹$totalEarnings', style: const TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.bold)),
+          const Text('REFERRAL PAYOUTS', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1)),
+          const SizedBox(height: 8), const Text('Credited after disbursal', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10), const Text('Commission is calculated once the referred loan is disbursed, as per the lender policy for that case.', style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4)),
           const SizedBox(height: 16), const Divider(color: Colors.white24, height: 1), const SizedBox(height: 16),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Received Amount', style: TextStyle(color: Colors.white70, fontSize: 11)), const SizedBox(height: 4), Text('₹$totalEarnings', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold))]),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [const Text('Pending Payouts', style: TextStyle(color: Colors.white70, fontSize: 11)), const SizedBox(height: 4), Text('₹$pendingEarnings', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold))]),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Disbursed Referrals', style: TextStyle(color: Colors.white70, fontSize: 11)), const SizedBox(height: 4), Text('$earnedCount', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold))]),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [const Text('In Process', style: TextStyle(color: Colors.white70, fontSize: 11)), const SizedBox(height: 4), Text('$inProcessCount', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold))]),
           ]),
         ])),
         const SizedBox(height: 28),
@@ -151,7 +156,7 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
         const SizedBox(height: 16),
         if (!tasksCompleted) Container(width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.grey.shade200)), child: Column(children: [Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.orange.shade50, shape: BoxShape.circle), child: const Icon(Icons.lock_outline, color: Colors.orange, size: 36)), const SizedBox(height: 16), const Text('Ledger Inactive', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)), const SizedBox(height: 8), Text('Please complete KYC authentication and add your Bank Account details above to activate your payout logs.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade500, fontSize: 13, height: 1.4))]))
         else if (payoutList.isEmpty) Container(width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 32), alignment: Alignment.center, child: Text('No referral commission payouts generated yet.', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)))
-        else ListView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: payoutList.length, itemBuilder: (context, index) { final payout = payoutList[index]; return Container(margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)]), child: Row(children: [Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: (payout['color'] as Color).withOpacity(0.1), shape: BoxShape.circle), child: Icon(Icons.wallet, color: payout['color'], size: 22)), const SizedBox(width: 16), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Referral Bonus - ${payout['name']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 4), Text(payout['loan_type'], style: const TextStyle(color: Colors.grey, fontSize: 12))])), Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text(payout['amount'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1A1D1F))), const SizedBox(height: 4), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: (payout['color'] as Color).withOpacity(0.1), borderRadius: BorderRadius.circular(20)), child: Text(payout['status'], style: TextStyle(color: payout['color'], fontSize: 10, fontWeight: FontWeight.bold)))]), ])); }),
+        else ListView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: payoutList.length, itemBuilder: (context, index) { final payout = payoutList[index]; return Container(margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)]), child: Row(children: [Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: (payout['color'] as Color).withOpacity(0.1), shape: BoxShape.circle), child: Icon(Icons.wallet, color: payout['color'], size: 22)), const SizedBox(width: 16), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(payout['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 4), Text(payout['loan_type'], style: const TextStyle(color: Colors.grey, fontSize: 12))])), Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: (payout['color'] as Color).withOpacity(0.1), borderRadius: BorderRadius.circular(20)), child: Text(payout['status'], style: TextStyle(color: payout['color'], fontSize: 10, fontWeight: FontWeight.bold)))]), ])); }),
       ]))),
     );
   }
