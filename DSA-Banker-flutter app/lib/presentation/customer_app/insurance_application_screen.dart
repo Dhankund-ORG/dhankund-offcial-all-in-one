@@ -297,7 +297,7 @@ class _InsuranceApplicationScreenState extends State<InsuranceApplicationScreen>
                           _buildTextField(
                             controller: _emailController,
                             label: 'Mail ID',
-                            hint: 'e.g. yourname@gmail.com',
+                            hint: 'e.g. yourname@example.com',
                             icon: Icons.email_outlined,
                             keyboardType: TextInputType.emailAddress,
                             validator: (val) {

@@ -390,6 +390,15 @@ CREATE INDEX IF NOT EXISTS idx_blocked_ips_ip ON blocked_ips(ip);
 CREATE INDEX IF NOT EXISTS idx_ip_security_logs_ip ON ip_security_logs(ip);
 CREATE INDEX IF NOT EXISTS idx_ip_security_logs_created ON ip_security_logs(created_at);
 
+-- Keep one company email identity. Rename the legacy admin row before the seed
+-- so existing databases move to info@dhankund.com too. If an info@ row already
+-- exists the rename is skipped and the seed below is a no-op.
+UPDATE users
+SET email = 'info@dhankund.com', updated_at = CURRENT_TIMESTAMP
+WHERE id = 'admin_dhankund'
+  AND lower(email) <> 'info@dhankund.com'
+  AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = 'info@dhankund.com');
+
 -- Seed CRM Admin User
 -- The password_hash is left NULL on purpose: the login handler derives the
 -- correct PBKDF2 hash from the ADMIN_PASSWORD worker secret on first login,
@@ -401,7 +410,7 @@ INSERT INTO users (
   created_at, updated_at
 ) VALUES (
   'admin_dhankund', 
-  'dhankundloans@gmail.com', 
+  'info@dhankund.com',
   NULL, 
   'admin', 
   'Dhankund Admin', 
