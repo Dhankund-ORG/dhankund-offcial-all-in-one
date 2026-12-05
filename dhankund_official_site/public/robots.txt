@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /api/
 Disallow: /blog/admin
 
 Sitemap: https://www.dhankund.com/sitemap.xml

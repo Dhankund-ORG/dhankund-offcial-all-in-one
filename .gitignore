@@ -31,3 +31,6 @@ runs.json
 
 # dependencies
 node_modules/
+
+# Wrangler local dev state
+**/.wrangler/

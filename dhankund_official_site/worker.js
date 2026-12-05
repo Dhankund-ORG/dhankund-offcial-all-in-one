@@ -159,7 +159,20 @@ function layout(opts) {
   const canonicalUrl = `${siteUrl}${opts.canonical || "/blog"}`;
   const pageTitle = opts.title ? `${opts.title} | ${SITE_NAME}` : `Dhankund — Loan Tips, DSA Guide & Finance Insights`;
   const pageDesc = opts.description || "धनकुण्ड (Dhankund) — सम्पूर्ण भारत में पर्सनल लोन, होम लोन, बिजनेस लोन और DSA पार्टनर गाइड। सर्वश्रेष्ठ ब्याज दरों और त्वरित लोन प्रक्रिया की सम्पूर्ण जानकारी।";
-  const ogImage = opts.image || `${siteUrl}/globe.svg`;
+  const usingDefaultImage = !opts.image;
+  const ogImage = opts.image || `${siteUrl}/og-image.png`;
+  const ogImageAlt = opts.imageAlt || pageTitle;
+  const ogImageDimensions = usingDefaultImage
+    ? `<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:type" content="image/png" />`
+    : "";
+  const articleMeta = opts.type === "article" && opts.publishedTime
+    ? `<meta property="article:published_time" content="${escapeHtml(opts.publishedTime)}" />
+<meta property="article:modified_time" content="${escapeHtml(opts.modifiedTime || opts.publishedTime)}" />
+${opts.section ? `<meta property="article:section" content="${escapeHtml(opts.section)}" />` : ""}
+${opts.author ? `<meta name="author" content="${escapeHtml(opts.author)}" />` : ""}`
+    : "";
   const jsonLdScripts = (opts.jsonLd || []).map((schema) => `<script type="application/ld+json">${JSON.stringify(schema)}</script>`).join("\n");
 
   const navItems = [
@@ -183,6 +196,11 @@ function layout(opts) {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#093a7a" />
+<link rel="icon" href="/favicon.ico" sizes="any" />
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
 <title>${escapeHtml(pageTitle)}</title>
 <meta name="description" content="${escapeHtml(pageDesc)}" />
 <meta name="keywords" content="${escapeHtml(opts.keywords || 'personal loan indore, home loan best rate, business loan india, low cibil score loan, dhankund banker, loan against property')}" />
@@ -197,12 +215,16 @@ function layout(opts) {
 <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
 <meta property="og:site_name" content="Dhankund Global Private Limited" />
 <meta property="og:image" content="${escapeHtml(ogImage)}" />
+<meta property="og:image:alt" content="${escapeHtml(ogImageAlt)}" />
+${ogImageDimensions}
+${articleMeta}
 
 <!-- Twitter -->
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${escapeHtml(pageTitle)}" />
 <meta name="twitter:description" content="${escapeHtml(pageDesc)}" />
 <meta name="twitter:image" content="${escapeHtml(ogImage)}" />
+<meta name="twitter:image:alt" content="${escapeHtml(ogImageAlt)}" />
 
 <!-- Google Rich Snippets Structured Data -->
 ${jsonLdScripts}
@@ -374,7 +396,10 @@ main { flex:1; }
 
   return new Response(html, {
     status: 200,
-    headers: { "Content-Type": "text/html; charset=utf-8" },
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400",
+    },
   });
 }
 
@@ -506,7 +531,7 @@ async function renderListing(request) {
   ];
 
   return layout({
-    title: "लोन टिप्स &amp; वित्तीय गाइड (Blog)",
+    title: "लोन टिप्स & वित्तीय गाइड (Blog)",
     description: "धनकुण्ड लोन ब्लॉग: पर्सनल लोन, होम लोन, बिजनेस लोन और सिबिल स्कोर में सुधार की आसान गाइड।",
     keywords: "loan tips india, personal loan indore, home loan guide, business loan eligibility, cibil score tips, dhankund",
     active: "blog",
@@ -665,7 +690,7 @@ async function renderDetail(request, slug) {
     },
     "headline": post.title,
     "description": post.excerpt || post.seo_description || post.title,
-    "image": post.cover_image ? resolveUrl(post.cover_image, apiBase) : `${siteUrl}/globe.svg`,
+    "image": post.cover_image ? resolveUrl(post.cover_image, apiBase) : `${siteUrl}/og-image.png`,
     "author": {
       "@type": "Organization",
       "name": post.author_name || "Dhankund Team",
@@ -676,7 +701,7 @@ async function renderDetail(request, slug) {
       "name": "Dhankund Global Private Limited",
       "logo": {
         "@type": "ImageObject",
-        "url": `${siteUrl}/globe.svg`,
+        "url": `${siteUrl}/og-image.png`,
       },
     },
     "datePublished": post.published_at || new Date().toISOString(),
@@ -722,6 +747,10 @@ async function renderDetail(request, slug) {
     siteUrl,
     canonical: `/blog/${encodeURIComponent(post.slug)}`,
     image: post.cover_image ? resolveUrl(post.cover_image, apiBase) : undefined,
+    publishedTime: post.published_at,
+    modifiedTime: post.updated_at,
+    section: post.category_name,
+    author: post.author_name || "Dhankund Team",
     jsonLd,
     body,
   });
@@ -758,12 +787,13 @@ async function renderSitemap(request) {
     lastmod: (p.updated_at || p.published_at || new Date().toISOString()).split("T")[0],
     priority: "0.8",
     changefreq: "weekly",
+    image: p.cover_image ? resolveUrl(p.cover_image, apiBase) : undefined,
   }));
 
   const allUrls = [...staticUrls, ...blogUrls];
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${allUrls
   .map(
     (u) => `  <url>
@@ -771,6 +801,7 @@ ${allUrls
     ${u.lastmod ? `<lastmod>${escapeHtml(u.lastmod)}</lastmod>` : ""}
     <changefreq>${u.changefreq}</changefreq>
     <priority>${u.priority}</priority>
+    ${u.image ? `<image:image><image:loc>${escapeHtml(u.image)}</image:loc></image:image>` : ""}
   </url>`,
   )
   .join("\n")}
@@ -791,6 +822,7 @@ function renderRobots(request) {
   const siteUrl = getSiteUrl(request.url);
   const robots = `User-agent: *
 Allow: /
+Disallow: /api/
 Disallow: /blog/admin
 
 Sitemap: ${siteUrl}/sitemap.xml
@@ -1582,7 +1614,10 @@ checkExistingSession();
 
   return new Response(html, {
     status: 200,
-    headers: { "Content-Type": "text/html; charset=utf-8" },
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
   });
 }
 
@@ -1645,6 +1680,7 @@ export default {
         const mobile = String(body.mobile ?? "").trim();
         const email = String(body.email ?? "").trim();
         const message = String(body.message ?? "").trim();
+        const website = String(body.website ?? "").trim();
 
         if (!firstName || !mobile || !email || !message) {
           return new Response(
@@ -1666,7 +1702,7 @@ export default {
                 ? { "X-Forwarded-For": request.headers.get("cf-connecting-ip") }
                 : {}),
             },
-            body: JSON.stringify({ firstName, lastName, mobile, email, message }),
+            body: JSON.stringify({ firstName, lastName, mobile, email, message, website }),
           });
           crmSynced = crmRes.ok;
         } catch (crmErr) {
