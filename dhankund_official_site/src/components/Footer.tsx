@@ -58,7 +58,6 @@ export default function Footer() {
             <div>
               <span className="text-slate-200 block font-medium">Email:</span>
               <p><a href="mailto:info@dhankund.com" className="hover:text-white transition-colors">info@dhankund.com</a></p>
-              <p><a href="mailto:dhankundloans@gmail.com" className="hover:text-white transition-colors">dhankundloans@gmail.com</a></p>
             </div>
           </div>
         </div>

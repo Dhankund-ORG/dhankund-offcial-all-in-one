@@ -88,7 +88,6 @@ export default function Contact() {
                     <h4 className="font-semibold text-slate-900 text-lg">Email Us</h4>
                     <div className="flex flex-col space-y-1">
                       <a href="mailto:info@dhankund.com" className="text-primary hover:underline">info@dhankund.com</a>
-                      <a href="mailto:dhankundloans@gmail.com" className="text-primary hover:underline">dhankundloans@gmail.com</a>
                     </div>
                   </div>
                 </div>

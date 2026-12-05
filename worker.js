@@ -1491,7 +1491,7 @@ app.post('/api/v1/blog-admin/request-otp', async function (c) {
 
   try {
     await sendEmail(c.env, {
-      to: 'dhankundloans@gmail.com',
+      to: 'info@dhankund.com',
       from: 'noreply@dhankund.com',
       subject: 'Dhankund - Blog Admin Login OTP',
       text: `Your Blog Admin login OTP for mobile ${mobile} is: ${otp}\n\nValid for 10 minutes.`,
