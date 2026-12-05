@@ -35,7 +35,7 @@ export default function Navbar() {
           aria-label="Dhankund home"
         >
           <Image
-            src="/images/dhankund-logo.png"
+            src="/images/dhankund-logo-96.png"
             alt="Dhankund logo"
             width={40}
             height={40}
