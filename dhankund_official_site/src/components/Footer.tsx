@@ -11,7 +11,7 @@ export default function Footer() {
         <div>
           <Link href="/" className="text-2xl font-extrabold text-white flex items-center gap-2.5 mb-4">
             <Image
-              src="/images/dhankund-logo.png"
+              src="/images/dhankund-logo-96.png"
               alt="Dhankund logo"
               width={36}
               height={36}
