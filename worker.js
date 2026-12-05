@@ -3,6 +3,7 @@ import { all, first, run, insertRow, updateRow, safeJson, nowIso, randomId } fro
 import { hashPassword, verifyPassword, signSession, verifySession, verifyFirebasePassword, signFileKey, verifyFileKey } from './worker/auth.js';
 import { MAX_UPLOAD_BYTES, normalizeFileKey, isSafeFileKey, isPublicDownloadKey, isAllowedContentType, isAllowedUploadKey, inferContentType } from './worker/files.js';
 import { sendFcm } from './worker/fcm.js';
+import { sendEmail, isEmailConfigured } from './worker/email.js';
 import { routeIndex, openApiSpec, docsHtml } from './worker/openapi.js';
 import { slugify, uniqueBlogSlug, blogPostOut, ensureBlogSchema } from './worker/blog.js';
 import { allowedOrigins, isOriginAllowed } from './worker/cors.js';
@@ -862,6 +863,9 @@ app.post('/api/v1/auth/forgot-password', async function (c) {
   } catch (_) {}
 
   // 6. Generate OTP and store in DB
+  if (!isEmailConfigured(c.env)) {
+    return c.json({ error: 'Password reset email is not available right now. Please contact support.' }, 503);
+  }
   const otp = String(Math.floor(100000 + Math.random() * 900000));
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   await run(c.env, 'DELETE FROM password_reset_otps WHERE email = ?', [email]);
@@ -870,9 +874,9 @@ app.post('/api/v1/auth/forgot-password', async function (c) {
 
   const requestTime = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium' });
 
-  // 7. Send Security-Enriched Email via Cloudflare Email Service
+  // 7. Send Security-Enriched Email
   try {
-    await c.env.SEB.send({
+    await sendEmail(c.env, {
       to: email,
       from: 'noreply@dhankund.com',
       subject: 'Dhankund - Password Reset OTP & Security Alert',
@@ -902,7 +906,11 @@ app.post('/api/v1/auth/forgot-password', async function (c) {
         '</div>',
       text: 'Dhankund Password Reset OTP: ' + otp + '\n\nValid for 10 minutes.\n\nSecurity Details:\n- IP Address: ' + clientIp + '\n- Location: ' + country + '\n- Time: ' + requestTime + ' IST\n- Device: ' + userAgent.slice(0, 75) + '\n\nIf you did not request this, please ignore this email. Repeated abuse is automatically blocked.'
     });
-  } catch (e) { console.error('Email send error:', e.message); return c.json({ error: 'Failed to send OTP email' }, 500); }
+  } catch (e) {
+    console.error('Email send error:', e && e.message);
+    await run(c.env, 'DELETE FROM password_reset_otps WHERE email = ?', [email]).catch(function () {});
+    return c.json({ error: 'We could not send the OTP email right now. Please try again later.' }, 502);
+  }
   return c.json({ success: true, message: 'If the email exists, an OTP has been sent.' });
 });
 
@@ -1476,30 +1484,34 @@ app.post('/api/v1/blog-admin/request-otp', async function (c) {
   await run(c.env, 'DELETE FROM blog_admin_otps WHERE mobile = ?', [mobile]);
   await run(c.env, 'INSERT INTO blog_admin_otps (mobile, otp, expires_at, created_at) VALUES (?, ?, ?, ?)', [mobile, otp, tenMinutesFromNow, now]);
 
+  if (!isEmailConfigured(c.env)) {
+    await run(c.env, 'DELETE FROM blog_admin_otps WHERE mobile = ?', [mobile]);
+    return c.json({ error: 'OTP email is not configured on this Worker.' }, 503);
+  }
+
   try {
-    if (c.env.SEB && c.env.SEB.send) {
-      await c.env.SEB.send({
-        to: 'dhankundloans@gmail.com',
-        from: 'noreply@dhankund.com',
-        subject: 'Dhankund - Blog Admin Login OTP',
-        text: `Your Blog Admin login OTP for mobile ${mobile} is: ${otp}\n\nValid for 10 minutes.`,
-        html: `<div style="font-family:sans-serif;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
-          <h2 style="color:#093a7a;">Dhankund Global - Blog Admin OTP</h2>
-          <p>The One-Time Password (OTP) for Blog Admin login (${mobile}) is:</p>
-          <div style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#093a7a;padding:12px 24px;background:#f8fafc;border:2px dashed #cbd5e1;display:inline-block;border-radius:8px;">${otp}</div>
-          <p style="color:#64748b;font-size:13px;margin-top:16px;">Valid for 10 minutes.</p>
-        </div>`
-      });
-    }
+    await sendEmail(c.env, {
+      to: 'dhankundloans@gmail.com',
+      from: 'noreply@dhankund.com',
+      subject: 'Dhankund - Blog Admin Login OTP',
+      text: `Your Blog Admin login OTP for mobile ${mobile} is: ${otp}\n\nValid for 10 minutes.`,
+      html: `<div style="font-family:sans-serif;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="color:#093a7a;">Dhankund Global - Blog Admin OTP</h2>
+        <p>The One-Time Password (OTP) for Blog Admin login (${mobile}) is:</p>
+        <div style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#093a7a;padding:12px 24px;background:#f8fafc;border:2px dashed #cbd5e1;display:inline-block;border-radius:8px;">${otp}</div>
+        <p style="color:#64748b;font-size:13px;margin-top:16px;">Valid for 10 minutes.</p>
+      </div>`
+    });
   } catch (e) {
-    console.error('Email send error for blog otp:', e.message);
+    console.error('Email send error for blog otp:', e && e.message);
+    await run(c.env, 'DELETE FROM blog_admin_otps WHERE mobile = ?', [mobile]);
+    return c.json({ error: 'OTP email could not be sent. Please try again later.' }, 502);
   }
 
   return c.json({
     success: true,
     message: 'ओटीपी सफलतापूर्वक भेजा गया।',
-    otp_sent: true,
-    debug_otp: otp
+    otp_sent: true
   });
 });
 
@@ -2283,13 +2295,13 @@ app.post('/api/v1/contact-lead', async function (c) {
     created_at: nowIso()
   });
 
-  if (c.env.SEB && typeof c.env.SEB.send === 'function') {
+  if (isEmailConfigured(c.env)) {
     try {
       const safeName = escapeHtml(fullName);
       const safeMobile = escapeHtml(mobile);
       const safeEmail = escapeHtml(email);
       const safeMessage = escapeHtml(message);
-      await c.env.SEB.send({
+      await sendEmail(c.env, {
         to: 'info@dhankund.com',
         from: 'noreply@dhankund.com',
         replyTo: email || undefined,
@@ -2307,8 +2319,8 @@ app.post('/api/v1/contact-lead', async function (c) {
 // ---------- Email / push broadcast ----------
 // The CRM composer used to write a history row and send nothing. This route
 // now resolves the selected audiences to real users, emails them through the
-// SEB binding and pushes to their registered devices, and records what was
-// actually delivered.
+// configured provider (Resend by default) and pushes to their registered
+// devices, and records what was actually delivered.
 const BROADCAST_EMAIL_CAP = 100;
 const BROADCAST_EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const BROADCAST_AUDIENCE_ROLES = { dsas: 'dsa', bankers: 'banker', 'builder partners': 'partner', customers: 'customer' };
@@ -2391,7 +2403,7 @@ app.post('/api/v1/broadcasts', requireAdmin, async function (c) {
   if (!sendEmail && !sendPush) return c.json({ error: 'Select at least one delivery channel.' }, 400);
   if (!message) return c.json({ error: 'Message body is required.' }, 400);
   if (sendEmail && !subject) return c.json({ error: 'Subject is required for an email broadcast.' }, 400);
-  if (sendEmail && (!c.env.SEB || typeof c.env.SEB.send !== 'function')) {
+  if (sendEmail && !isEmailConfigured(c.env)) {
     return c.json({ error: 'Email sending is not configured on this Worker.' }, 503);
   }
 
@@ -2422,7 +2434,7 @@ app.post('/api/v1/broadcasts', requireAdmin, async function (c) {
     const mailSubject = subject.replace(/\{\{\s*name\s*\}\}/gi, personalName);
     const mailBody = message.replace(/\{\{\s*name\s*\}\}/gi, personalName);
     try {
-      await c.env.SEB.send({
+      await sendEmail(c.env, {
         to: target.email,
         from: 'noreply@dhankund.com',
         replyTo: 'info@dhankund.com',

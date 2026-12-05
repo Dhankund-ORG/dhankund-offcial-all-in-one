@@ -26,9 +26,9 @@ Dhankund is one monorepo that ships four products on a single Cloudflare account
                     └───┬──────────┬──────────┬─────────┬───────┘
                         │          │          │         │
                     ┌───▼───┐  ┌───▼───┐  ┌───▼────┐ ┌──▼──────────┐
-                    │  D1   │  │  R2   │  │ Email  │ │ Durable Obj │
-                    │dhankund│  │dhankund│ │send_   │ │ WhatsApp    │
-                    │  -crm │  │-storage│ │email   │ │ broadcast   │
+                    │  D1   │  │  R2   │  │ Resend │ │ Durable Obj │
+                    │dhankund│  │dhankund│ │ HTTP   │ │ WhatsApp    │
+                    │  -crm │  │-storage│ │ API    │ │ broadcast   │
                     └───────┘  └───────┘  └────────┘ └─────────────┘
                                                           │
                                             FCM HTTP v1 ──┘ (push)
@@ -52,7 +52,7 @@ No `*.pages.dev` host exists, and Cloudflare Pages must never be introduced.
 2. `worker.js` matches the route, applies CORS (`worker/cors.js`) and security middleware, then calls the route handler.
 3. Handlers use `worker/db.js` (`all`, `first`, `insertRow`, `updateRow`, `deleteRow`) against the `DB` D1 binding.
 4. File uploads/downloads use the R2 helpers in `worker/files.js` with the `R2_BUCKET` binding.
-5. Email goes through the `SEB` `send_email` binding.
+5. Email goes through `sendEmail()` in `worker/email.js` (Resend HTTP API, `RESEND_API_KEY`).
 6. Auth uses an HS256 JWT signed with `SESSION_SECRET`; clients send `Authorization: Bearer <token>`.
 7. Admin-only routes use `requireAdmin` (49 uses) which verifies the JWT and the user's role in D1.
 
@@ -114,10 +114,14 @@ Total: about 132 route registrations.
 
 ## 7. Email
 
-- Binding: `SEB` (`send_email`) in the root `wrangler.toml`.
-- Sender: a verified address on `dhankund.com`.
-- Used for contact form delivery, OTP mail, and admin notifications.
-- **CRM broadcast** (`POST /api/v1/broadcasts`, admin): resolves the selected audiences to users, emails their unique addresses through `SEB` with `{{name}}` personalisation, and records `email_sent`, `email_failed`, `email_skipped` and `push_sent` in `broadcast_history`. One request sends at most 100 emails (`BROADCAST_EMAIL_CAP`); the response reports how many were left for a follow-up batch. WhatsApp campaigns are **not** sent from this route; they use the WhatsApp module below.
+- Provider: Resend HTTP API through `worker/email.js` (`sendEmail`, `isEmailConfigured`).
+- Secret: `RESEND_API_KEY` (optional). When it is absent, email-only routes return a clear `503` instead of crashing. `EMAIL_FROM` overrides the default sender `Dhankund <noreply@dhankund.com>`.
+- Why: Cloudflare's `send_email` binding only delivers to arbitrary recipients on the Workers Paid plan. Resend works on the Workers Free plan with a plain `fetch()`.
+- Compatibility: if a `SEB` `send_email` binding is present it is still used as a fallback, so an account with Cloudflare Email Sending keeps working.
+- Sender: a verified address on `dhankund.com` (or a Resend test sender while testing).
+- Used for contact form delivery, password-reset OTP, blog-admin OTP, and admin notifications.
+- **CRM broadcast** (`POST /api/v1/broadcasts`, admin): resolves the selected audiences to users, emails their unique addresses through `sendEmail()` with `{{name}}` personalisation, and records `email_sent`, `email_failed`, `email_skipped` and `push_sent` in `broadcast_history`. One request sends at most 100 emails (`BROADCAST_EMAIL_CAP`); the response reports how many were left for a follow-up batch. WhatsApp campaigns are **not** sent from this route; they use the WhatsApp module below.
+- **Official site**: `/api/contact` forwards the lead to the shared API (`/api/v1/contact-lead`), which owns the notification email. The site Worker has no email provider of its own.
 
 ## 8. WhatsApp module
 

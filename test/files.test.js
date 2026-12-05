@@ -148,7 +148,8 @@ test('upload route records owner metadata and enforces limits', () => {
 
 test('contact lead is rate limited and escapes email HTML', () => {
   const start = workerSrc.indexOf("app.post('/api/v1/contact-lead'");
-  const block = workerSrc.slice(start, start + 4000);
+  const nextRoute = workerSrc.indexOf("app.get('/api/v1/broadcasts'", start);
+  const block = workerSrc.slice(start, nextRoute > start ? nextRoute : start + 6000);
   assert.ok(block.includes('checkClientIpBlocked'), 'contact lead must honour IP blocks');
   assert.ok(block.includes("'contact-lead'"), 'contact lead must log a rate-limit action');
   assert.ok(block.includes('honeypot'), 'contact lead must detect bots');

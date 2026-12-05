@@ -14,7 +14,7 @@ This rule file covers the `dhankund_crm` project inside the Dhankund monorepo. T
 - Backend API: the shared root Worker at `api.dhankund.com` (`worker.js` + `worker/`, Hono.js). The CRM has no backend of its own and must never talk to D1 directly.
 - Database: Cloudflare D1 `dhankund-crm` (binding `DB`), reached only through the shared API.
 - File storage: Cloudflare R2 bucket `dhankund-storage` (binding `R2_BUCKET`), through the shared API.
-- Email: Cloudflare Email Services (`send_email` binding in the root `wrangler.toml`).
+- Email: Resend HTTP API through the shared API (`worker/email.js`, `RESEND_API_KEY` secret).
 - Push notifications: Firebase Cloud Messaging only (see the next section).
 - FORBIDDEN: Cloudflare Pages, `wrangler pages deploy`, `wrangler pages project`, `pages_build_output_dir`, Cloudflare Pages build settings, and any Vercel/Netlify hosting.
 - GitHub only reads workflows from the repository-root `.github/workflows/` directory. The nested `dhankund_crm/.github/workflows/` folder is dead code and must not be used for deployments.

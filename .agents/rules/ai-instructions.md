@@ -23,7 +23,7 @@ Real-time State & Instant Processing: Cloudflare Durable Objects (use for instan
 
 Storage: Cloudflare R2 Buckets (one shared bucket `dhankund-storage`, bound as `R2_BUCKET`).
 
-Email Services: Cloudflare Email Services (strictly use the `send_email` binding in `wrangler.toml`).
+Email Services: Resend HTTP API through the shared `worker/email.js` helper and the `RESEND_API_KEY` secret (works on the Workers Free plan). Do not add a Cloudflare `send_email` binding unless the account is on the Workers Paid plan.
 
 Frontend/App Framework: Flutter (Web, Android APK/AAB builds, and iOS builds) & Next.js.
 
@@ -113,7 +113,7 @@ Database (Cloudflare D1): Always read and verify the existing D1 SQL schema befo
 
 Instant State (Durable Objects): Use Durable Objects to handle instant tasks, user sessions, or synchronized states required by the apps.
 
-Cloudflare Email Services: Strictly use Cloudflare Email Services (configure `send_email` binding in `wrangler.toml`).
+Email: Strictly use the shared `sendEmail()` helper in `worker/email.js` (Resend HTTP API + `RESEND_API_KEY`). Cloudflare's `send_email` binding requires the Workers Paid plan for arbitrary recipients, so it must not be added to `wrangler.toml` on the free plan.
 
 Cloudflare Workers with Assets Bindings: Verify actively supported bindings in the official Cloudflare Workers documentation. Configure `wrangler.toml` carefully for serving assets, routing backend requests, and connecting D1, R2, Durable Objects, and Email.
 

@@ -13,9 +13,9 @@ const pageSrc = readFileSync(join(root, 'dhankund_crm/lib/screens/pages/broadcas
 const routeStart = workerSrc.indexOf("app.post('/api/v1/broadcasts'");
 const routeBlock = workerSrc.slice(routeStart, workerSrc.indexOf("app.post('/api/v1/push'", routeStart));
 
-test('a broadcast actually sends the emails through the SEB binding', () => {
+test('a broadcast actually sends the emails through the configured provider', () => {
   assert.ok(routeStart > 0, 'the broadcast route must exist');
-  assert.ok(routeBlock.includes('c.env.SEB.send'), 'the route must call the email binding');
+  assert.ok(routeBlock.includes('sendEmail(c.env'), 'the route must call the shared email helper');
   assert.ok(routeBlock.includes('broadcastEmailHtml'), 'emails need an HTML body');
   assert.ok(routeBlock.includes('text: mailBody'), 'emails need a text body');
   assert.equal(routeBlock.includes('Broadcast recorded'), false);

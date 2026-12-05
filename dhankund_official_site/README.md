@@ -20,7 +20,7 @@ This project does **not** use Cloudflare Pages or Vercel.
 | `public/` | Static files (logo, robots.txt, images) |
 | `worker.js` → `getApiBase()` | All business data comes from the shared API at `https://api.dhankund.com` |
 
-The contact form posts to `/api/contact`, which syncs the lead to the CRM (`/api/v1/contact-lead`) and sends an email through the Cloudflare `send_email` binding.
+The contact form posts to `/api/contact`, which syncs the lead to the CRM (`/api/v1/contact-lead`). The shared API owns the enquiry email and sends it through Resend (`RESEND_API_KEY`).
 
 ## Local development
 
