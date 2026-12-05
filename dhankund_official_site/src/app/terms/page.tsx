@@ -1,3 +1,12 @@
+import { pageMetadata } from "@/lib/seo";
+
+export const metadata = pageMetadata({
+  title: "Terms and Conditions | Dhankund Global",
+  description:
+    "Review the terms and conditions for the Dhankund Global website, loan enquiry services and DSA partner platform.",
+  path: "/terms",
+});
+
 export default function TermsAndConditions() {
   return (
     <div className="py-20 bg-slate-50">

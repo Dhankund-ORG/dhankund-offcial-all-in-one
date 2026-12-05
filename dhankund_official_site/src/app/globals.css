@@ -16,9 +16,38 @@
     display: flex;
     flex-direction: column;
   }
+  html {
+    scroll-behavior: smooth;
+  }
+  ::selection {
+    background-color: var(--color-primary);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  [id] {
+    scroll-margin-top: 5rem;
+  }
 }
 
 @layer components {
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 100;
+  }
+  .skip-link:focus {
+    left: 1rem;
+    top: 1rem;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    background-color: var(--color-primary);
+    color: #fff;
+    font-weight: 600;
+  }
   .glass-panel {
     @apply bg-white/70 backdrop-blur-lg border border-white/30 rounded-2xl shadow-md;
   }
@@ -93,5 +122,19 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

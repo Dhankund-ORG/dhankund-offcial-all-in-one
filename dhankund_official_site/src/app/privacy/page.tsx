@@ -1,3 +1,12 @@
+import { pageMetadata } from "@/lib/seo";
+
+export const metadata = pageMetadata({
+  title: "Privacy Policy | Dhankund Global",
+  description:
+    "Read how Dhankund Global Private Limited collects, uses, stores and protects the personal information you share through our website and apps.",
+  path: "/privacy",
+});
+
 export default function PrivacyPolicy() {
   return (
     <div className="py-20 bg-slate-50">

@@ -22,6 +22,16 @@ This project does **not** use Cloudflare Pages or Vercel.
 
 The contact form posts to `/api/contact`, which syncs the lead to the CRM (`/api/v1/contact-lead`). The shared API owns the enquiry email and sends it through Resend (`RESEND_API_KEY`).
 
+## SEO and social assets
+
+- `src/lib/seo.ts` is the single source for the site URL, default title/description, keywords, the 1200×630 OG image, and the `pageMetadata()` helper used by every page.
+- Each route exports its own `metadata` (title, description, canonical, Open Graph, Twitter, robots). The contact page is a server wrapper around the client `ContactForm`, so it can export metadata too.
+- `src/app/layout.tsx` renders Organization/FinancialService + WebSite JSON-LD; the home page adds FAQPage JSON-LD.
+- `public/og-image.png` is the social preview (PNG, not SVG, so WhatsApp/X/LinkedIn render it).
+- `public/manifest.webmanifest`, `public/icons/*`, and `public/apple-touch-icon.png` provide the PWA/mobile icons.
+- The Worker owns `/sitemap.xml` and `/robots.txt`. Do **not** add a Next.js `sitemap.ts` or `robots.ts`; they would conflict with the Worker routes. The sitemap includes blog cover images and the robots file disallows `/api/` and `/blog/admin`.
+- Blog pages in `worker.js` emit canonical, Open Graph, Twitter and article meta, plus Article/FAQ JSON-LD.
+
 ## Local development
 
 ```bash

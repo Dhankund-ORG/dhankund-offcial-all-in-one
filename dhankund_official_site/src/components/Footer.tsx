@@ -1,6 +1,9 @@
 import Link from "next/link";
 import Image from "next/image";
 
+const playStoreUrl =
+  "https://play.google.com/store/apps/details?id=com.dhankund.banker";
+
 export default function Footer() {
   return (
     <footer className="bg-slate-900 text-slate-300 py-12 mt-auto">
@@ -9,10 +12,11 @@ export default function Footer() {
           <Link href="/" className="text-2xl font-extrabold text-white flex items-center gap-2.5 mb-4">
             <Image
               src="/images/dhankund-logo.png"
-              alt="Dhankund Logo"
+              alt="Dhankund logo"
               width={36}
               height={36}
               className="w-9 h-9 object-contain rounded-full bg-white/10 p-0.5 shadow-sm"
+              loading="lazy"
               unoptimized
             />
             <span className="tracking-tight">Dhankund Global</span>
@@ -32,6 +36,16 @@ export default function Footer() {
             <li><Link href="/blog" className="hover:text-white transition-colors">Blog</Link></li>
             <li><Link href="/about" className="hover:text-white transition-colors">About Us</Link></li>
             <li><Link href="/contact" className="hover:text-white transition-colors">Contact</Link></li>
+            <li>
+              <a
+                href={playStoreUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-white transition-colors"
+              >
+                Dhankund Banker App
+              </a>
+            </li>
           </ul>
         </div>
         
