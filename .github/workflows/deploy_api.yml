@@ -79,6 +79,8 @@ jobs:
           WHATSAPP_APP_SECRET: ${{ secrets.WHATSAPP_APP_SECRET }}
           WHATSAPP_WEBHOOK_PATH_SECRET: ${{ secrets.WHATSAPP_WEBHOOK_PATH_SECRET }}
           WHATSAPP_API_VERSION: ${{ secrets.WHATSAPP_API_VERSION }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
         run: |
           printf %s "$SESSION_SECRET" | npx wrangler secret put SESSION_SECRET --env production
           printf %s "$ADMIN_EMAIL" | npx wrangler secret put ADMIN_EMAIL --env production
@@ -92,6 +94,8 @@ jobs:
           if [ -n "$WHATSAPP_APP_SECRET" ]; then printf %s "$WHATSAPP_APP_SECRET" | npx wrangler secret put WHATSAPP_APP_SECRET --env production; fi
           if [ -n "$WHATSAPP_WEBHOOK_PATH_SECRET" ]; then printf %s "$WHATSAPP_WEBHOOK_PATH_SECRET" | npx wrangler secret put WHATSAPP_WEBHOOK_PATH_SECRET --env production; fi
           if [ -n "$WHATSAPP_API_VERSION" ]; then printf %s "$WHATSAPP_API_VERSION" | npx wrangler secret put WHATSAPP_API_VERSION --env production; fi
+          if [ -n "$RESEND_API_KEY" ]; then printf %s "$RESEND_API_KEY" | npx wrangler secret put RESEND_API_KEY --env production; fi
+          if [ -n "$EMAIL_FROM" ]; then printf %s "$EMAIL_FROM" | npx wrangler secret put EMAIL_FROM --env production; fi
 
       - name: Smoke test API health
         run: |

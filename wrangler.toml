@@ -11,9 +11,6 @@ route = { pattern = "api.dhankund.com", custom_domain = true }
 binding = "R2_BUCKET"
 bucket_name = "dhankund-storage"
 
-[[env.production.send_email]]
-name = "SEB"
-
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "dhankund-crm"

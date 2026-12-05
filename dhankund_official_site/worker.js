@@ -1673,21 +1673,8 @@ export default {
           console.error("CRM contact-lead sync error:", crmErr);
         }
 
-        if (env && env.SEB && typeof env.SEB.send === "function") {
-          const fullName = [firstName, lastName].filter(Boolean).join(" ");
-          try {
-            await env.SEB.send({
-              to: "info@dhankund.com",
-              from: "noreply@dhankund.com",
-              replyTo: email,
-              subject: `New contact enquiry from ${fullName}`,
-              text: `New contact enquiry received from the Dhankund website.\n\nName: ${fullName}\nMobile: ${mobile}\nEmail: ${email}\n\nMessage:\n${message}\n`,
-              html: `<h2>New contact enquiry</h2><p>A visitor submitted the contact form on the Dhankund website.</p><p><strong>Name:</strong> ${escapeHtml(fullName)}<br/><strong>Mobile:</strong> ${escapeHtml(mobile)}<br/><strong>Email:</strong> ${escapeHtml(email)}</p><p><strong>Message:</strong></p><blockquote>${escapeHtml(message).replace(/\n/g, "<br/>")}</blockquote>`,
-            });
-          } catch (mailErr) {
-            console.warn("SEB email warning:", mailErr);
-          }
-        }
+        // The shared API (`/api/v1/contact-lead`) owns the enquiry email, so the
+        // site Worker does not need its own mail provider or a second secret.
 
         return new Response(JSON.stringify({ success: true, crm_synced: crmSynced }), {
           status: 200,

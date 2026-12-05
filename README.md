@@ -16,7 +16,7 @@ Dhankund Global Private Limited — loan services, business consulting, and a DS
 - **Cloudflare Workers with Assets** for every frontend and the API (no Cloudflare Pages).
 - **Cloudflare D1** (`dhankund-crm`) for all relational data.
 - **Cloudflare R2** (`dhankund-storage`) for uploads.
-- **Cloudflare Email** (`send_email` binding) for transactional email.
+- **Resend** HTTP API for transactional email (`RESEND_API_KEY` secret; works on the Workers Free plan).
 - **Cloudflare Durable Objects** for the WhatsApp broadcast sender.
 - **Flutter** for the CRM (Web) and the DSA app (Web, Android, iOS).
 - **Next.js 15 + React 19 + Tailwind 4** for the official site.

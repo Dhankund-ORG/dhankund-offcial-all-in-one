@@ -16,6 +16,3 @@ route = { pattern = "www.dhankund.com", custom_domain = true }
 [[env.production.r2_buckets]]
 binding = "R2_BUCKET"
 bucket_name = "dhankund-storage"
-
-[[env.production.send_email]]
-name = "SEB"

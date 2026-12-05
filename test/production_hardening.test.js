@@ -75,11 +75,13 @@ test('fields the API does not map are reported, not dropped silently', () => {
 // ---------- WhatsApp inbound ----------
 test('a failed contact upsert leaves the webhook event retryable', () => {
   // Anchor on the webhook loop branch, not the earlier setOptIn guard.
+  // Normalise line endings so the test behaves the same on Windows and Linux.
+  const source = whatsappSrc.replace(/\r\n/g, '\n');
   const anchor = 'if (!contact) {\n      summary.errors += 1;';
-  const start = whatsappSrc.indexOf(anchor);
+  const start = source.indexOf(anchor);
   assert.ok(start > 0, 'the webhook contact failure branch must exist');
-  const end = whatsappSrc.indexOf('continue;', start) + 'continue;'.length;
-  const branch = whatsappSrc.slice(start, end);
+  const end = source.indexOf('continue;', start) + 'continue;'.length;
+  const branch = source.slice(start, end);
   assert.equal(branch.includes('record('), false, 'recording the event made Meta retries look like duplicates');
   assert.ok(branch.endsWith('continue;'), 'the message must be skipped without marking the event processed');
 });

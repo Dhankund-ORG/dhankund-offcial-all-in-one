@@ -21,7 +21,7 @@ All four projects share one Cloudflare account, one D1 database (`dhankund-crm`)
 - **Cloudflare Workers with Assets only.** Never Cloudflare Pages, never `wrangler pages deploy`, never `pages_build_output_dir`.
 - **D1** for all relational data. No Firestore, no Firebase database.
 - **R2** for all files. No S3.
-- **Cloudflare Email** via the `send_email` binding.
+- **Resend** HTTP API for transactional email via the `RESEND_API_KEY` secret. The Cloudflare `send_email` binding is optional and only sends to arbitrary recipients on the Workers Paid plan.
 - **Durable Objects** for long-running/instant work (WhatsApp broadcast sender).
 - **Firebase only for FCM push.** No Firebase Auth, Firestore, Storage, Hosting, Analytics, Crashlytics.
 - **Deploy only through GitHub Actions.** Local commands are for inspection, tests and builds.

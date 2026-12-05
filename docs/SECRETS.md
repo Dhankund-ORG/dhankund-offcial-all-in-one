@@ -28,8 +28,10 @@ The repository is **public**. Every credential lives in **GitHub â†’ Settings â†
 | `WHATSAPP_APP_SECRET` | optional | verifies `X-Hub-Signature-256` |
 | `WHATSAPP_WEBHOOK_PATH_SECRET` | optional | secret path segment for the webhook |
 | `WHATSAPP_API_VERSION` | optional | defaults to `v21.0` |
+| `RESEND_API_KEY` | optional | Resend API key for outbound email (password-reset OTP, contact form, broadcasts) |
+| `EMAIL_FROM` | optional | sender override, defaults to `Dhankund <noreply@dhankund.com>` |
 
-Push and WhatsApp are optional: when their secrets are absent the related routes fail gracefully and every other route keeps working.
+Push, WhatsApp and email are optional: when their secrets are absent the related routes fail gracefully and every other route keeps working. Without `RESEND_API_KEY` (and without a Cloudflare `SEB` binding) email-only routes return `503` with a clear message.
 
 ## Firebase client configuration
 
