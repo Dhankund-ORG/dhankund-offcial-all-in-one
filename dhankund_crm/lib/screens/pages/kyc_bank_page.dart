@@ -381,12 +381,14 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                             ),
                             child: const Text('Verify KYC'),
                           ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.delete_forever, color: AppTheme.rubyRed),
-                      tooltip: 'Delete User',
-                      onPressed: () => _handleDeleteUser(u),
-                    ),
+                    if (ApiClient.isPrimaryAdmin) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(Icons.delete_forever, color: AppTheme.rubyRed),
+                        tooltip: 'Delete User',
+                        onPressed: () => _handleDeleteUser(u),
+                      ),
+                    ],
                   ],
                 ),
               ],
@@ -473,12 +475,14 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                             ),
                             child: const Text('Verify Bank Details'),
                           ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.delete_forever, color: AppTheme.rubyRed),
-                      tooltip: 'Delete User',
-                      onPressed: () => _handleDeleteUser(u),
-                    ),
+                    if (ApiClient.isPrimaryAdmin) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(Icons.delete_forever, color: AppTheme.rubyRed),
+                        tooltip: 'Delete User',
+                        onPressed: () => _handleDeleteUser(u),
+                      ),
+                    ],
                   ],
                 ),
               ],

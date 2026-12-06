@@ -12,12 +12,20 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
+  static const String primaryAdminEmail = 'dhankundloans@gmail.com';
   static String baseUrl = '';
   static String? token;
   static String? refreshToken;
   static String? currentUserId;
   static String? currentUserRole;
+  static String? currentUserEmail;
   static Future<bool>? _refreshInFlight;
+
+  /// Only the main administrator (dhankundloans@gmail.com) may see or perform
+  /// destructive lead/record deletions across the CRM.
+  static bool get isPrimaryAdmin =>
+      (currentUserRole ?? '').trim().toLowerCase() == 'admin' &&
+      (currentUserEmail ?? '').trim().toLowerCase() == primaryAdminEmail;
 
   /// Called when the refresh token is rejected and the stored session is no
   /// longer usable. The app shell uses it to send the user back to login.
@@ -44,14 +52,16 @@ class ApiClient {
       refreshToken = prefs.getString('crm_session_refresh_token');
       currentUserId = prefs.getString('crm_session_uid');
       currentUserRole = prefs.getString('crm_session_role');
+      currentUserEmail = prefs.getString('crm_session_email');
     } catch (_) {}
   }
 
-  static Future<void> saveSession(String t, String uid, String role, {String? rt}) async {
+  static Future<void> saveSession(String t, String uid, String role, {String? rt, String? email}) async {
     token = t;
     if (rt != null) refreshToken = rt;
     currentUserId = uid;
     currentUserRole = role;
+    if (email != null) currentUserEmail = email;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('crm_session_token', t);
@@ -60,6 +70,9 @@ class ApiClient {
       }
       await prefs.setString('crm_session_uid', uid);
       await prefs.setString('crm_session_role', role);
+      if (email != null) {
+        await prefs.setString('crm_session_email', email);
+      }
     } catch (_) {}
   }
 
@@ -68,12 +81,14 @@ class ApiClient {
     refreshToken = null;
     currentUserId = null;
     currentUserRole = null;
+    currentUserEmail = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('crm_session_token');
       await prefs.remove('crm_session_refresh_token');
       await prefs.remove('crm_session_uid');
       await prefs.remove('crm_session_role');
+      await prefs.remove('crm_session_email');
     } catch (_) {}
   }
 
@@ -98,6 +113,7 @@ class ApiClient {
               user['id']?.toString() ?? currentUserId ?? '',
               user['role']?.toString() ?? currentUserRole ?? '',
               rt: data['refreshToken']?.toString() ?? rt,
+              email: user['email']?.toString() ?? currentUserEmail,
             );
             return true;
           }
@@ -201,7 +217,13 @@ class ApiService {
     final t = data['token'] as String? ?? '';
     final rt = data['refreshToken'] as String?;
     final user = (data['user'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
-    await ApiClient.saveSession(t, user['id']?.toString() ?? '', user['role']?.toString() ?? '', rt: rt);
+    await ApiClient.saveSession(
+      t,
+      user['id']?.toString() ?? '',
+      user['role']?.toString() ?? '',
+      rt: rt,
+      email: user['email']?.toString() ?? email,
+    );
     return user;
   }
 
@@ -214,7 +236,16 @@ class ApiService {
 
   Future<Map<String, dynamic>?> me() async {
     final data = await ApiClient.get('/api/v1/auth/me');
-    if (data is Map) return data.cast<String, dynamic>();
+    if (data is Map) {
+      final user = data.cast<String, dynamic>();
+      final email = user['email']?.toString();
+      final role = user['role']?.toString();
+      final uid = user['id']?.toString();
+      if (uid != null && uid.isNotEmpty) ApiClient.currentUserId = uid;
+      if (role != null && role.isNotEmpty) ApiClient.currentUserRole = role;
+      if (email != null && email.isNotEmpty) ApiClient.currentUserEmail = email;
+      return user;
+    }
     return null;
   }
 

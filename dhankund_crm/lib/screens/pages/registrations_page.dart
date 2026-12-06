@@ -341,16 +341,18 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
             ),
           ),
           actions: [
-            OutlinedButton.icon(
-              onPressed: () => _handleDeleteUser(reg),
-              icon: const Icon(Icons.delete_forever, size: 18),
-              label: const Text('Delete User'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppTheme.rubyRed, 
-                side: const BorderSide(color: AppTheme.rubyRed, width: 1.5),
+            if (ApiClient.isPrimaryAdmin) ...[
+              OutlinedButton.icon(
+                onPressed: () => _handleDeleteUser(reg),
+                icon: const Icon(Icons.delete_forever, size: 18),
+                label: const Text('Delete User'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.rubyRed, 
+                  side: const BorderSide(color: AppTheme.rubyRed, width: 1.5),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
+              const SizedBox(width: 8),
+            ],
             if (reg['status']?.toString().toLowerCase() == 'pending') ...[
               OutlinedButton(
                 onPressed: () {

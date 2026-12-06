@@ -81,10 +81,12 @@ jobs:
           WHATSAPP_API_VERSION: ${{ secrets.WHATSAPP_API_VERSION }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          CRM_STAFF_DEFAULT_PASSWORD: ${{ secrets.CRM_STAFF_DEFAULT_PASSWORD }}
         run: |
           printf %s "$SESSION_SECRET" | npx wrangler secret put SESSION_SECRET --env production
           printf %s "$ADMIN_EMAIL" | npx wrangler secret put ADMIN_EMAIL --env production
           printf %s "$ADMIN_PASSWORD" | npx wrangler secret put ADMIN_PASSWORD --env production
+          if [ -n "$CRM_STAFF_DEFAULT_PASSWORD" ]; then printf %s "$CRM_STAFF_DEFAULT_PASSWORD" | npx wrangler secret put CRM_STAFF_DEFAULT_PASSWORD --env production; fi
           if [ -n "$FIREBASE_PROJECT_ID" ]; then printf %s "$FIREBASE_PROJECT_ID" | npx wrangler secret put FIREBASE_PROJECT_ID --env production; fi
           if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then printf %s "$FIREBASE_SERVICE_ACCOUNT" | npx wrangler secret put FIREBASE_SERVICE_ACCOUNT --env production; fi
           if [ -n "$WHATSAPP_ACCESS_TOKEN" ]; then printf %s "$WHATSAPP_ACCESS_TOKEN" | npx wrangler secret put WHATSAPP_ACCESS_TOKEN --env production; fi

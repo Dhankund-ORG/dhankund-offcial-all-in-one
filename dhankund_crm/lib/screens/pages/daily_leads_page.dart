@@ -1059,11 +1059,12 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                     icon: const Icon(Icons.edit_outlined, size: 19, color: AppTheme.royalGold),
                     onPressed: () => _showLeadFormDialog(existing: lead),
                   ),
-                  IconButton(
-                    tooltip: 'Delete Lead',
-                    icon: const Icon(Icons.delete_outline, size: 19, color: AppTheme.rubyRed),
-                    onPressed: () => _confirmDelete(lead),
-                  ),
+                  if (ApiClient.isPrimaryAdmin)
+                    IconButton(
+                      tooltip: 'Delete Lead',
+                      icon: const Icon(Icons.delete_outline, size: 19, color: AppTheme.rubyRed),
+                      onPressed: () => _confirmDelete(lead),
+                    ),
                 ],
               ),
             ],

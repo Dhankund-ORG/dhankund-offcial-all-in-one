@@ -420,6 +420,21 @@ INSERT INTO users (
   CURRENT_TIMESTAMP
 ) ON CONFLICT(email) DO NOTHING;
 
+-- Seed CRM Staff Users (role = 'staff', no lead delete permissions; full Office Chat & Group access).
+-- Passwords are NEVER stored in this public repo: password_hash stays NULL and is
+-- derived on first login from the CRM_STAFF_DEFAULT_PASSWORD worker secret.
+INSERT INTO users (
+  id, email, password_hash, role, name,
+  kyc_completed, bank_details_completed, profile_completed,
+  data, created_at, updated_at
+) VALUES
+  ('staff_mayank', 'mayank@dhankund.com', NULL, 'staff', 'Mayank', 1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('staff_anil',   'anil@dhankund.com',   NULL, 'staff', 'Anil',   1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('staff_pawan',  'pawan@dhankund.com',  NULL, 'staff', 'Pawan',  1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('staff_divya',  'divya@dhankund.com',  NULL, 'staff', 'Divya',  1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('staff_preeti', 'preeti@dhankund.com', NULL, 'staff', 'Preeti', 1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+ON CONFLICT(email) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS blog_admin_otps (
   mobile TEXT NOT NULL,
   otp TEXT NOT NULL,
