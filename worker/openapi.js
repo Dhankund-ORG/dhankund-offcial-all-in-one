@@ -59,7 +59,31 @@ export const endpoints = [
   { method: 'POST', path: '/api/v1/push', auth: 'admin', summary: 'Send an FCM push notification (admin)' },
   { method: 'POST', path: '/api/v1/auth/forgot-password', summary: 'Send OTP to email for password reset' },
   { method: 'POST', path: '/api/v1/auth/verify-otp', summary: 'Verify OTP and get reset token' },
-  { method: 'POST', path: '/api/v1/auth/reset-password', summary: 'Reset password using reset token' }
+  { method: 'POST', path: '/api/v1/auth/reset-password', summary: 'Reset password using reset token' },
+  { method: 'GET', path: '/api/v1/daily-leads', auth: 'admin', summary: 'List CRM daily leads (admin/staff)' },
+  { method: 'POST', path: '/api/v1/daily-leads', auth: 'admin', summary: 'Create a CRM daily lead with attachments/call recordings' },
+  { method: 'PUT', path: '/api/v1/daily-leads/{id}', auth: 'admin', summary: 'Update a CRM daily lead' },
+  { method: 'PATCH', path: '/api/v1/daily-leads/{id}/status', auth: 'admin', summary: 'Update daily lead status or follow-up time' },
+  { method: 'DELETE', path: '/api/v1/daily-leads/{id}', auth: 'admin', summary: 'Delete a daily lead' },
+  { method: 'POST', path: '/api/v1/daily-leads/{id}/convert-to-loan', auth: 'admin', summary: 'One-click convert a daily lead to Loan Pipeline' },
+  { method: 'GET', path: '/api/v1/crm-staff', auth: 'admin', summary: 'List CRM admin/staff accounts (main admin only)' },
+  { method: 'POST', path: '/api/v1/crm-staff', auth: 'admin', summary: 'Create CRM staff account (main admin only)' },
+  { method: 'PATCH', path: '/api/v1/crm-staff/{id}', auth: 'admin', summary: 'Update or deactivate CRM staff account (main admin only)' },
+  { method: 'GET', path: '/api/v1/crm-chat/employees', auth: 'admin', summary: 'List active CRM employees for internal office chat' },
+  { method: 'POST', path: '/api/v1/crm-chat/ws-ticket', auth: 'admin', summary: 'Issue short-lived WebSocket ticket for real-time office chat' },
+  { method: 'GET', path: '/api/v1/crm-chat/ws', auth: 'admin', summary: 'WebSocket upgrade endpoint for CRM internal office chat' },
+  { method: 'GET', path: '/api/v1/crm-chat/rooms', auth: 'admin', summary: 'List direct and group office chat rooms for current employee' },
+  { method: 'POST', path: '/api/v1/crm-chat/rooms/direct', auth: 'admin', summary: 'Start or open a 1-to-1 office chat with a colleague' },
+  { method: 'POST', path: '/api/v1/crm-chat/rooms/group', auth: 'admin', summary: 'Create an internal office chat group' },
+  { method: 'GET', path: '/api/v1/crm-chat/rooms/{roomId}', auth: 'admin', summary: 'Get office chat room details and members' },
+  { method: 'PATCH', path: '/api/v1/crm-chat/rooms/{roomId}', auth: 'admin', summary: 'Update office group name or description' },
+  { method: 'POST', path: '/api/v1/crm-chat/rooms/{roomId}/members', auth: 'admin', summary: 'Add employees to an office chat group' },
+  { method: 'DELETE', path: '/api/v1/crm-chat/rooms/{roomId}/members/{userId}', auth: 'admin', summary: 'Remove an employee or leave an office chat group' },
+  { method: 'GET', path: '/api/v1/crm-chat/rooms/{roomId}/messages', auth: 'admin', summary: 'List messages in an office chat room' },
+  { method: 'POST', path: '/api/v1/crm-chat/rooms/{roomId}/messages', auth: 'admin', summary: 'Send a text or private media message in office chat' },
+  { method: 'POST', path: '/api/v1/crm-chat/rooms/{roomId}/messages/{messageId}/react', auth: 'admin', summary: 'Toggle an emoji reaction on an office chat message' },
+  { method: 'DELETE', path: '/api/v1/crm-chat/rooms/{roomId}/messages/{messageId}', auth: 'admin', summary: 'Delete an office chat message' },
+  { method: 'POST', path: '/api/v1/crm-chat/rooms/{roomId}/read', auth: 'admin', summary: 'Mark an office chat room as read' }
 ];
 
 export function routeIndex() {

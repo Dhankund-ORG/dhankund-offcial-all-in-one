@@ -771,6 +771,44 @@ class ApiService {
     return {'success': true};
   }
 
+  // ==================== DAILY LEADS ====================
+
+  Future<List<Map<String, dynamic>>> fetchDailyLeads() async {
+    final data = await ApiClient.get('/api/v1/daily-leads');
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> createDailyLead(Map<String, dynamic> payload) async {
+    final res = await ApiClient.post('/api/v1/daily-leads', payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> updateDailyLead(String id, Map<String, dynamic> payload) async {
+    final res = await ApiClient.put('/api/v1/daily-leads/' + id, payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> updateDailyLeadStatus(String id, String status, {String? nextFollowupAt}) async {
+    final res = await ApiClient.patch('/api/v1/daily-leads/' + id + '/status', {
+      'status': status,
+      if (nextFollowupAt != null) 'next_followup_at': nextFollowupAt,
+    });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<void> deleteDailyLead(String id) async {
+    await ApiClient.delete('/api/v1/daily-leads/' + id);
+  }
+
+  Future<Map<String, dynamic>> convertDailyLeadToLoan(String id, [Map<String, dynamic>? overrides]) async {
+    final res = await ApiClient.post('/api/v1/daily-leads/' + id + '/convert-to-loan', overrides ?? const {});
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
   Future<List<String>> parsePincodesFromFile(List<int> bytes) async {
     final pins = <String>{};
     try {

@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS users (
   company_address TEXT,
   custom_id TEXT,
   mpin_hash TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
   data TEXT,
   created_at TEXT,
   updated_at TEXT
@@ -622,3 +623,83 @@ CREATE INDEX IF NOT EXISTS idx_wa_contacts_updated ON wa_contacts (updated_at);
 CREATE INDEX IF NOT EXISTS idx_wa_templates_name ON wa_templates (name, language);
 CREATE INDEX IF NOT EXISTS idx_wa_recipients_broadcast ON wa_broadcast_recipients (broadcast_id, status);
 CREATE INDEX IF NOT EXISTS idx_wa_broadcasts_status ON wa_broadcasts (status, created_at);
+
+-- ============================================================
+-- CRM Daily Leads (quick intake, attachments, call recordings, one-click loan conversion)
+-- Additive only: no existing table is altered destructively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS daily_leads (
+  id TEXT PRIMARY KEY,
+  lead_id TEXT,
+  name TEXT NOT NULL,
+  mobile_no TEXT NOT NULL,
+  loan_amount TEXT,
+  loan_type TEXT,
+  referred_by TEXT,
+  description TEXT,
+  next_followup_at TEXT,
+  status TEXT NOT NULL DEFAULT 'New',
+  attachments_json TEXT,
+  converted_loan_id TEXT,
+  converted_at TEXT,
+  created_by TEXT,
+  created_by_name TEXT,
+  assigned_to TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_leads_status ON daily_leads (status);
+CREATE INDEX IF NOT EXISTS idx_daily_leads_followup ON daily_leads (next_followup_at);
+CREATE INDEX IF NOT EXISTS idx_daily_leads_created ON daily_leads (created_at);
+CREATE INDEX IF NOT EXISTS idx_daily_leads_mobile ON daily_leads (mobile_no);
+
+-- ============================================================
+-- CRM Internal Office Chat (WhatsApp-style, strictly CRM admin/staff only)
+-- Completely isolated from external WhatsApp Cloud API (wa_*) tables.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS crm_chat_rooms (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL DEFAULT 'direct',
+  name TEXT,
+  description TEXT,
+  avatar_url TEXT,
+  direct_key TEXT UNIQUE,
+  created_by TEXT,
+  last_message_text TEXT,
+  last_message_at TEXT,
+  last_message_by TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS crm_chat_members (
+  room_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',
+  joined_at TEXT,
+  last_read_at TEXT,
+  muted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (room_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS crm_chat_messages (
+  id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  sender_name TEXT,
+  type TEXT NOT NULL DEFAULT 'text',
+  body TEXT,
+  attachment_url TEXT,
+  attachment_name TEXT,
+  attachment_mime TEXT,
+  attachment_size INTEGER,
+  reply_to_id TEXT,
+  reactions_json TEXT,
+  deleted_at TEXT,
+  created_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_crm_chat_rooms_updated ON crm_chat_rooms (last_message_at);
+CREATE INDEX IF NOT EXISTS idx_crm_chat_members_user ON crm_chat_members (user_id, room_id);
+CREATE INDEX IF NOT EXISTS idx_crm_chat_messages_room ON crm_chat_messages (room_id, created_at);

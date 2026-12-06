@@ -7,6 +7,7 @@ import {
   normalizeFileKey,
   isSafeFileKey,
   isPublicDownloadKey,
+  isAdminOnlyDownloadKey,
   isAllowedContentType,
   isAllowedUploadKey,
   inferContentType,
@@ -173,4 +174,24 @@ test('share-file-banker stores the prepared document URL', () => {
   assert.ok(block.includes('shareableDocumentUrl(c.env, me, b.document_url)'), 'route must prepare document_url');
   assert.ok(block.includes('document_url: documentUrl'), 'route must store the prepared document_url');
   assert.ok(!block.includes('document_url: b.document_url'), 'route must not store a raw private key');
+});
+
+test('audio call recordings and office spreadsheets are allowed while daily_leads and crm_chat stay admin-only', () => {
+  assert.equal(isAllowedContentType('audio/mpeg'), true);
+  assert.equal(isAllowedContentType('audio/wav'), true);
+  assert.equal(isAllowedContentType('audio/mp4'), true);
+  assert.equal(isAllowedContentType('text/csv'), true);
+  assert.equal(inferContentType('daily_leads/recordings/call.mp3', 'application/octet-stream'), 'audio/mpeg');
+  assert.equal(inferContentType('crm_chat/room1/note.m4a', 'application/octet-stream'), 'audio/mp4');
+  assert.equal(inferContentType('daily_leads/docs/sheet.xlsx', ''), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+  assert.equal(isPublicDownloadKey('daily_leads/recordings/call.mp3'), false);
+  assert.equal(isPublicDownloadKey('crm_chat/dm_1/secret.pdf'), false);
+  assert.equal(isAdminOnlyDownloadKey('daily_leads/recordings/call.mp3'), true);
+  assert.equal(isAdminOnlyDownloadKey('crm_chat/dm_1/secret.pdf'), true);
+  assert.equal(isAdminOnlyDownloadKey('kyc_documents/aadhaar.pdf'), false);
+  assert.equal(isAllowedUploadKey('daily_leads/recordings/call.mp3', false), false);
+  assert.equal(isAllowedUploadKey('crm_chat/dm_1/secret.pdf', false), false);
+  assert.equal(isAllowedUploadKey('daily_leads/recordings/call.mp3', true), true);
+  assert.equal(isAllowedUploadKey('crm_chat/dm_1/secret.pdf', true), true);
 });
