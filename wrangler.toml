@@ -23,9 +23,18 @@ database_id = "REPLACE_WITH_D1_DATABASE_ID"
 name = "WHATSAPP_SENDER"
 class_name = "WhatsappBroadcastSender"
 
+# Internal CRM Office Chat (real-time WebSocket Hibernation room hub)
+[[env.production.durable_objects.bindings]]
+name = "CRM_CHAT_ROOM"
+class_name = "CrmChatRoom"
+
 [[env.production.migrations]]
 tag = "v1-whatsapp-sender"
 new_sqlite_classes = ["WhatsappBroadcastSender"]
+
+[[env.production.migrations]]
+tag = "v2-crm-chat-room"
+new_sqlite_classes = ["CrmChatRoom"]
 
 [env.production.triggers]
 crons = ["*/5 * * * *"]

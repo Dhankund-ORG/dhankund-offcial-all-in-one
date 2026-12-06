@@ -23,6 +23,12 @@ export const PUBLIC_DOWNLOAD_PREFIXES = [
 // Legacy policy PDFs were uploaded at the bucket root as one_pager_<ts>_<name>.
 export const PUBLIC_DOWNLOAD_FILE_PREFIXES = ['one_pager_'];
 
+// Internal CRM prefixes that must NEVER be accessible to non-admin/non-staff users.
+export const ADMIN_ONLY_DOWNLOAD_PREFIXES = [
+  'daily_leads/',
+  'crm_chat/',
+];
+
 const BLOCKED_CONTENT_TYPES = new Set([
   'text/html',
   'application/xhtml+xml',
@@ -34,11 +40,14 @@ const BLOCKED_CONTENT_TYPES = new Set([
 
 const ALLOWED_CONTENT_TYPE_PREFIXES = [
   'image/',
+  'audio/',
   'application/pdf',
   'application/msword',
+  'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument',
   'application/octet-stream',
   'text/plain',
+  'text/csv',
 ];
 
 const EXTENSION_CONTENT_TYPES = {
@@ -50,7 +59,18 @@ const EXTENSION_CONTENT_TYPES = {
   pdf: 'application/pdf',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv',
   txt: 'text/plain',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  opus: 'audio/opus',
+  amr: 'audio/amr',
+  webm: 'audio/webm',
 };
 
 // Flutter uploads send application/octet-stream for every file. Without this the
@@ -83,6 +103,12 @@ export function isPublicDownloadKey(key) {
   if (!k) return false;
   if (PUBLIC_DOWNLOAD_PREFIXES.some(function (prefix) { return k.startsWith(prefix); })) return true;
   return PUBLIC_DOWNLOAD_FILE_PREFIXES.some(function (prefix) { return k.startsWith(prefix); });
+}
+
+export function isAdminOnlyDownloadKey(key) {
+  const k = normalizeFileKey(key);
+  if (!k) return false;
+  return ADMIN_ONLY_DOWNLOAD_PREFIXES.some(function (prefix) { return k.startsWith(prefix); });
 }
 
 export function isAllowedContentType(contentType) {

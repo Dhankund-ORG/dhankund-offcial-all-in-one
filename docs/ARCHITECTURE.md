@@ -81,9 +81,9 @@ Total: about 132 route registrations.
 
 `POST /api/v1/me/kyc` only stores the PAN, Aadhaar and uploaded document. Nothing is checked against UIDAI or a credit bureau, so the route does **not** set `kyc_completed`; the DSA app shows the submission as "In review". An admin verifies the document in the CRM, which calls `PATCH /api/v1/users/:uid/kyc`. If an already-verified user changes any of the three values, `kyc_completed` is cleared and the admin has to verify the new identity again. Payouts stay locked until both KYC and bank details are in place. Bank details (`POST /api/v1/me/bank`) are self-declared data entry, not a verification step.
 
-## 5. D1 schema (28 tables)
+## 5. D1 schema (32 tables)
 
-`users`, `registrations`, `loan_applications`, `referrals`, `admin_posts`, `news_feed`, `blog_categories`, `blog_posts`, `statuses`, `bank_policies`, `banker_shared_files`, `broadcast_history`, `fcm_tokens`, `banners`, `password_reset_otps`, `otp_rate_limits`, `blocked_ips`, `ip_security_logs`, `blog_admin_otps`, `insurance_applications`, `wa_contacts`, `wa_messages`, `wa_templates`, `wa_broadcasts`, `wa_broadcast_recipients`, `wa_webhook_events`, `wa_settings`, `wa_alerts`.
+`users`, `registrations`, `loan_applications`, `referrals`, `admin_posts`, `news_feed`, `blog_categories`, `blog_posts`, `statuses`, `bank_policies`, `banker_shared_files`, `broadcast_history`, `fcm_tokens`, `banners`, `password_reset_otps`, `otp_rate_limits`, `blocked_ips`, `ip_security_logs`, `blog_admin_otps`, `insurance_applications`, `wa_contacts`, `wa_messages`, `wa_templates`, `wa_broadcasts`, `wa_broadcast_recipients`, `wa_webhook_events`, `wa_settings`, `wa_alerts`, `daily_leads`, `crm_chat_rooms`, `crm_chat_members`, `crm_chat_messages`.
 
 - Schema source of truth: `schema.sql`.
 - Runtime migrations: the `ensure*Schema()` functions in `worker.js` create/alter tables at startup so a deploy never breaks on a missing column.

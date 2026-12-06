@@ -16,6 +16,8 @@ import 'pages/blog_posts_page.dart';
 import 'pages/banners_page.dart';
 import 'pages/whatsapp_page.dart';
 import 'pages/insurance_applications_page.dart';
+import 'pages/daily_leads_page.dart';
+import 'pages/office_chat_page.dart';
 
 class DashboardLayout extends StatefulWidget {
   final Map<String, dynamic>? user;
@@ -29,6 +31,7 @@ class DashboardLayout extends StatefulWidget {
 
 class _DashboardLayoutState extends State<DashboardLayout> {
   int _activeTabIndex = 0;
+  int _loansRefreshVersion = 0;
 
   final List<String> _tabsTitles = [
     'Overview Metrics',
@@ -46,6 +49,8 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     'App Banners',
     'WhatsApp',
     'Insurance Leads',
+    'Daily Leads',
+    'Office Chat',
   ];
 
   final List<IconData> _tabsIcons = [
@@ -64,9 +69,11 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.view_carousel_outlined,
     Icons.chat_bubble_outline,
     Icons.health_and_safety_outlined,
+    Icons.contact_phone_outlined,
+    Icons.mark_chat_unread_outlined,
   ];
 
-  // Pages are built lazily: building all 15 up front fired every page's
+  // Pages are built lazily: building all up front fired every page's
   // initState (and the WhatsApp poller) on login, even for tabs never opened.
   final Map<int, Widget> _pages = {};
 
@@ -84,6 +91,14 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     });
   }
 
+  void _openLoanPipelineRefreshed() {
+    setState(() {
+      _loansRefreshVersion++;
+      _pages[3] = LoansPage(key: ValueKey('loans_$_loansRefreshVersion'));
+      _activeTabIndex = 3;
+    });
+  }
+
   Widget _buildPage(int index) {
     switch (index) {
       case 0:
@@ -93,9 +108,9 @@ class _DashboardLayoutState extends State<DashboardLayout> {
       case 2:
         return const KycBankPage();
       case 3:
-        return const LoansPage();
+        return LoansPage(key: ValueKey('loans_$_loansRefreshVersion'));
       case 4:
-        return ReferralsPage(onNavigateToLoanPipeline: () => _selectTab(3));
+        return ReferralsPage(onNavigateToLoanPipeline: _openLoanPipelineRefreshed);
       case 5:
         return const CommunityPage();
       case 6:
@@ -116,6 +131,10 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         return const WhatsappPage();
       case 14:
         return const InsuranceApplicationsPage();
+      case 15:
+        return DailyLeadsPage(onConvertedToLoanPipeline: _openLoanPipelineRefreshed);
+      case 16:
+        return OfficeChatPage(currentUser: widget.user);
       default:
         return const SizedBox.shrink();
     }

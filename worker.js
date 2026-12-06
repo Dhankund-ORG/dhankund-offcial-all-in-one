@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { all, first, run, insertRow, updateRow, safeJson, nowIso, randomId } from './worker/db.js';
 import { hashPassword, verifyPassword, signSession, verifySession, verifyFirebasePassword, signFileKey, verifyFileKey } from './worker/auth.js';
-import { MAX_UPLOAD_BYTES, normalizeFileKey, isSafeFileKey, isPublicDownloadKey, isAllowedContentType, isAllowedUploadKey, inferContentType } from './worker/files.js';
+import { MAX_UPLOAD_BYTES, normalizeFileKey, isSafeFileKey, isPublicDownloadKey, isAdminOnlyDownloadKey, isAllowedContentType, isAllowedUploadKey, inferContentType } from './worker/files.js';
 import { sendFcm } from './worker/fcm.js';
 import { sendEmail, isEmailConfigured } from './worker/email.js';
 import { routeIndex, openApiSpec, docsHtml } from './worker/openapi.js';
@@ -10,6 +10,8 @@ import { allowedOrigins, isOriginAllowed } from './worker/cors.js';
 import { registerWhatsappRoutes } from './worker/whatsapp_routes.js';
 import { WhatsappBroadcastSender, resumePendingBroadcasts } from './worker/whatsapp_broadcast.js';
 import { referralPayoutSumSql } from './worker/referrals.js';
+import { registerDailyLeadsRoutes } from './worker/daily_leads.js';
+import { registerCrmChatRoutes, CrmChatRoom } from './worker/crm_chat.js';
 
 const app = new Hono();
 
@@ -435,6 +437,7 @@ async function ensureUserSchema(env) {
       if (!colNames.has('company_address')) await run(env, 'ALTER TABLE users ADD COLUMN company_address TEXT');
       if (!colNames.has('custom_id')) await run(env, 'ALTER TABLE users ADD COLUMN custom_id TEXT');
       if (!colNames.has('mpin_hash')) await run(env, 'ALTER TABLE users ADD COLUMN mpin_hash TEXT');
+      if (!colNames.has('is_active')) await run(env, 'ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
     }
     userSchemaEnsured = true;
   } catch (err) {
@@ -685,12 +688,15 @@ app.post('/api/v1/auth/login', async function (c) {
     }
   }
   if (!ok) { await recordAuthFailure(c, email, 'login'); return c.json({ error: 'Invalid email or password' }, 401); }
+  if (user.is_active === 0 || user.is_active === false || user.is_active === '0') {
+    return c.json({ error: 'Account is deactivated. Please contact your administrator.' }, 403);
+  }
   const token = await signSession({ sub: user.id, email: user.email, role: user.role, name: user.name, exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
   const refreshToken = await signSession({ sub: user.id, purpose: 'refresh', exp: Math.floor(Date.now() / 1000) + (90 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
   return c.json({ token: token, refreshToken: refreshToken, user: { id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile || '' } });
 });
 
-app.get('/api/v1/auth/me', auth, async function (c) { const me = c.get('user'); const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]); if (!user) return c.json({ error: 'Not found' }, 404); return c.json({ id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile }); });
+app.get('/api/v1/auth/me', auth, async function (c) { const me = c.get('user'); const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]); if (!user) return c.json({ error: 'Not found' }, 404); if (user.is_active === 0 || user.is_active === false || user.is_active === '0') return c.json({ error: 'Account is deactivated' }, 403); return c.json({ id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile }); });
 app.post('/api/v1/auth/logout', auth, function (c) { return c.json({ success: true }); });
 app.post('/api/v1/auth/refresh', async function (c) {
   const b = await readJson(c);
@@ -702,6 +708,9 @@ app.post('/api/v1/auth/refresh', async function (c) {
   }
   const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [payload.sub]);
   if (!user) return c.json({ error: 'User not found' }, 401);
+  if (user.is_active === 0 || user.is_active === false || user.is_active === '0') {
+    return c.json({ error: 'Account is deactivated' }, 403);
+  }
   const token = await signSession({ sub: user.id, email: user.email, role: user.role, name: user.name, exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
   const refreshToken = await signSession({ sub: user.id, purpose: 'refresh', exp: Math.floor(Date.now() / 1000) + (90 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
   return c.json({ token: token, refreshToken: refreshToken, user: { id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile || '' } });
@@ -1775,6 +1784,9 @@ app.post('/api/v1/files/sign', auth, async function (c) {
   if (isPublicDownloadKey(key)) {
     return c.json({ url: '/api/v1/download/' + encodeURIComponent(key), public: true });
   }
+  if (isAdminOnlyDownloadKey(key) && !isAdminRole(me.role)) {
+    return c.json({ error: 'Forbidden' }, 403);
+  }
   const head = await c.env.R2_BUCKET.head(key);
   if (!head) return c.json({ error: 'Not found' }, 404);
   const owner = head.customMetadata && head.customMetadata.owner;
@@ -1784,10 +1796,11 @@ app.post('/api/v1/files/sign', auth, async function (c) {
   if (owner && String(owner) !== String(me.sub) && !isAdminRole(me.role)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
-  const signed = await signFileKey(key, c.env.SESSION_SECRET || '', 600);
+  const ttl = key.startsWith('crm_chat/') ? 300 : 600;
+  const signed = await signFileKey(key, c.env.SESSION_SECRET || '', ttl);
   return c.json({
     url: '/api/v1/download/' + encodeURIComponent(key) + '?exp=' + signed.exp + '&sig=' + signed.sig,
-    expiresIn: 600,
+    expiresIn: ttl,
   });
 });
 
@@ -1799,6 +1812,7 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
   } catch (_) {}
   if (!isSafeFileKey(filename)) return c.json({ error: 'invalid file key' }, 400);
   const publicKey = isPublicDownloadKey(filename);
+  const adminOnlyKey = isAdminOnlyDownloadKey(filename);
   let me = null;
   let signedOk = false;
   if (!publicKey) {
@@ -1806,6 +1820,8 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
     if (!me) {
       signedOk = await verifyFileKey(filename, c.env.SESSION_SECRET || '', c.req.query('exp'), c.req.query('sig'));
       if (!signedOk) return c.json({ error: 'Unauthorized' }, 401);
+    } else if (adminOnlyKey && !isAdminRole(me.role)) {
+      return c.json({ error: 'Forbidden' }, 403);
     }
   }
   let object = await c.env.R2_BUCKET.get(filename);
@@ -1827,7 +1843,7 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
   const headers = { 'X-Content-Type-Options': 'nosniff' };
   const contentType = inferContentType(filename, object.httpMetadata && object.httpMetadata.contentType);
   headers['Content-Type'] = contentType;
-  if (!/^(image\/|application\/pdf)/i.test(contentType)) {
+  if (!/^(image\/|audio\/|application\/pdf)/i.test(contentType)) {
     headers['Content-Disposition'] = 'attachment';
   }
   return new Response(object.body, { headers: headers });
@@ -2512,7 +2528,25 @@ app.post('/api/v1/push', requireAdmin, async function (c) { const b = await read
 // Routes live in worker/whatsapp_routes.js so this file stays readable.
 registerWhatsappRoutes(app, { auth, requireAdmin, readJson, formatLeadId, notifyAdmins });
 
-export { WhatsappBroadcastSender };
+// ---------- CRM Daily Leads ----------
+registerDailyLeadsRoutes(app, {
+  requireAdmin,
+  readJson,
+  ensureLoanSchema,
+  ensureReferralSchema,
+  generateUniqueLeadId,
+  loanColumns,
+  rowToLoan,
+});
+
+// ---------- CRM Internal Office Chat & Staff Management ----------
+registerCrmChatRoutes(app, {
+  requireAdmin,
+  readJson,
+  ensureUserSchema,
+});
+
+export { WhatsappBroadcastSender, CrmChatRoom };
 
 // Cron Trigger (every 5 minutes in wrangler.toml) restarts any campaign that
 // stopped half way, for example because the isolate was recycled mid-batch.

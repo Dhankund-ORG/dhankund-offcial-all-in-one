@@ -1,0 +1,1123 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../../api_service.dart';
+import '../../cloudflare_r2_service.dart';
+import '../../daily_leads_helpers.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/document_actions.dart';
+import '../../widgets/glass_card.dart';
+import '../../widgets/secure_delete_dialog.dart';
+
+class DailyLeadsPage extends StatefulWidget {
+  final VoidCallback? onConvertedToLoanPipeline;
+
+  const DailyLeadsPage({super.key, this.onConvertedToLoanPipeline});
+
+  @override
+  State<DailyLeadsPage> createState() => _DailyLeadsPageState();
+}
+
+class _DailyLeadsPageState extends State<DailyLeadsPage> {
+  final ApiService _apiService = ApiService();
+  final CloudflareR2Service _r2Service = CloudflareR2Service();
+  final TextEditingController _searchController = TextEditingController();
+
+  List<Map<String, dynamic>> _leads = [];
+  bool _isLoading = true;
+  final Set<String> _convertingIds = {};
+
+  String _searchQuery = '';
+  String _selectedStatus = 'All';
+  String _selectedLoanType = 'All';
+  String _selectedFollowup = 'All';
+  String _selectedAmountRange = 'All';
+  DateTimeRange? _selectedDateRange;
+  bool _onlyWithAttachments = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLeads();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadLeads() async {
+    setState(() => _isLoading = true);
+    try {
+      final rows = await _apiService.fetchDailyLeads();
+      if (!mounted) return;
+      setState(() {
+        _leads = rows;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      _toast('Could not load daily leads: $e', error: true);
+    }
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? AppTheme.rubyRed : AppTheme.emeraldGreen,
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> get _filteredLeads => filterDailyLeads(
+        _leads,
+        searchQuery: _searchQuery,
+        status: _selectedStatus,
+        loanType: _selectedLoanType,
+        followupFilter: _selectedFollowup,
+        amountRange: _selectedAmountRange,
+        dateRange: _selectedDateRange,
+        onlyWithAttachments: _onlyWithAttachments,
+      );
+
+  int get _dueTodayOrOverdueCount {
+    int count = 0;
+    for (final l in _leads) {
+      if ((l['status'] ?? '').toString().toLowerCase() == 'converted') continue;
+      final b = classifyFollowupBucket(l['next_followup_at']);
+      if (b == 'overdue' || b == 'today') count++;
+    }
+    return count;
+  }
+
+  int get _convertedCount =>
+      _leads.where((l) => (l['status'] ?? '').toString().toLowerCase() == 'converted').length;
+
+  int get _recordingsCount {
+    int count = 0;
+    for (final l in _leads) {
+      final atts = l['attachments'];
+      if (atts is List) {
+        count += atts.where((a) => a is Map && a['kind'] == 'call_recording').length;
+      }
+    }
+    return count;
+  }
+
+  Future<void> _openAttachment(Map<String, dynamic> att) async {
+    final rawUrl = (att['url'] ?? '').toString().trim();
+    if (rawUrl.isEmpty) return;
+    try {
+      String? signed;
+      if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
+        signed = rawUrl;
+      } else {
+        signed = await _r2Service.getBankerDocumentUrl(rawUrl);
+      }
+      if (!mounted) return;
+      if (signed == null || signed.isEmpty) {
+        _toast('Could not generate secure link for attachment.', error: true);
+        return;
+      }
+      await openDocumentLink(context, signed);
+    } catch (e) {
+      _toast('Could not open attachment: $e', error: true);
+    }
+  }
+
+  Future<void> _convertOneClick(Map<String, dynamic> lead) async {
+    final id = (lead['id'] ?? '').toString();
+    if (id.isEmpty || _convertingIds.contains(id)) return;
+    setState(() => _convertingIds.add(id));
+    try {
+      final res = await _apiService.convertDailyLeadToLoan(id);
+      if (!mounted) return;
+      final already = res['already_converted'] == true;
+      final leadId = (res['lead_id'] ?? lead['lead_id'] ?? '').toString();
+      await _loadLeads();
+      if (!mounted) return;
+      _toast(
+        already
+            ? 'Lead ($leadId) is already in Loan Pipelines.'
+            : 'Lead ($leadId) converted to Loan Pipeline!',
+      );
+      widget.onConvertedToLoanPipeline?.call();
+    } catch (e) {
+      _toast('Conversion failed: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _convertingIds.remove(id));
+    }
+  }
+
+  Future<void> _quickStatusChange(Map<String, dynamic> lead, String newStatus) async {
+    final id = (lead['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    if (newStatus == 'Converted') {
+      await _convertOneClick(lead);
+      return;
+    }
+    try {
+      await _apiService.updateDailyLeadStatus(id, newStatus);
+      await _loadLeads();
+      _toast('Lead status updated to $newStatus.');
+    } catch (e) {
+      _toast('Status update failed: $e', error: true);
+    }
+  }
+
+  Future<void> _confirmDelete(Map<String, dynamic> lead) async {
+    final id = (lead['id'] ?? '').toString();
+    final name = (lead['name'] ?? 'Lead').toString();
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => SecureDeleteDialog(
+        title: 'Delete Daily Lead',
+        content: 'Are you sure you want to permanently delete "$name"? This cannot be undone.',
+        onDeleteConfirmed: () async {
+          await _apiService.deleteDailyLead(id);
+          await _loadLeads();
+        },
+      ),
+    );
+  }
+
+  String _sanitizeName(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    return cleaned.isEmpty ? 'attachment' : cleaned;
+  }
+
+  Future<void> _showLeadFormDialog({Map<String, dynamic>? existing}) async {
+    final isEdit = existing != null;
+    final formKey = GlobalKey<FormState>();
+    final nameCtrl = TextEditingController(text: (existing?['name'] ?? '').toString());
+    final mobileCtrl = TextEditingController(text: (existing?['mobile_no'] ?? '').toString());
+    final amountCtrl = TextEditingController(text: (existing?['loan_amount'] ?? '').toString());
+    final referredByCtrl = TextEditingController(text: (existing?['referred_by'] ?? '').toString());
+    final descCtrl = TextEditingController(text: (existing?['description'] ?? '').toString());
+
+    String selectedLoanType = dailyLeadLoanTypes.contains(existing?['loan_type'])
+        ? existing!['loan_type'].toString()
+        : dailyLeadLoanTypes.first;
+    String selectedStatus = dailyLeadStatuses.contains(existing?['status'])
+        ? existing!['status'].toString()
+        : 'New';
+
+    DateTime? nextFollowup = existing?['next_followup_at'] != null
+        ? DateTime.tryParse(existing!['next_followup_at'].toString())?.toLocal()
+        : null;
+
+    final List<Map<String, dynamic>> attachments = [];
+    if (existing?['attachments'] is List) {
+      for (final item in (existing!['attachments'] as List)) {
+        if (item is Map) attachments.add(Map<String, dynamic>.from(item));
+      }
+    }
+
+    bool uploading = false;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          Future<void> pickFollowupDateTime() async {
+            final now = DateTime.now();
+            final initial = nextFollowup ?? now.add(const Duration(hours: 2));
+            final date = await showDatePicker(
+              context: ctx,
+              initialDate: initial,
+              firstDate: now.subtract(const Duration(days: 30)),
+              lastDate: now.add(const Duration(days: 365 * 2)),
+            );
+            if (date == null || !ctx.mounted) return;
+            final time = await showTimePicker(
+              context: ctx,
+              initialTime: TimeOfDay.fromDateTime(initial),
+            );
+            if (time == null) return;
+            setDialogState(() {
+              nextFollowup = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+            });
+          }
+
+          Future<void> uploadAttachment(String kind) async {
+            final file = await FilePicker.pickFile(
+              type: kind == 'call_recording' ? FileType.custom : FileType.any,
+              allowedExtensions: kind == 'call_recording'
+                  ? const ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'opus', 'amr', 'webm']
+                  : null,
+            );
+            if (file == null) return;
+            setDialogState(() => uploading = true);
+            try {
+              final bytes = await file.readAsBytes();
+              final ts = DateTime.now().millisecondsSinceEpoch;
+              final folder = kind == 'call_recording' ? 'daily_leads/recordings' : 'daily_leads/docs';
+              final key = '$folder/${ts}_${_sanitizeName(file.name)}';
+              final url = await _r2Service.uploadDocument(key, bytes);
+              if (url == null || url.isEmpty) {
+                throw Exception('Upload failed. Check file type and 25 MB size limit.');
+              }
+              setDialogState(() {
+                attachments.add({
+                  'id': 'att_$ts',
+                  'kind': kind,
+                  'name': file.name,
+                  'url': url,
+                  'size': bytes.length,
+                  'uploaded_at': DateTime.now().toUtc().toIso8601String(),
+                });
+              });
+            } catch (e) {
+              _toast('Attachment upload failed: $e', error: true);
+            } finally {
+              if (ctx.mounted) setDialogState(() => uploading = false);
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: AppTheme.obsidianMedium,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Icon(isEdit ? Icons.edit_note : Icons.person_add_alt_1, color: AppTheme.royalGold),
+                    const SizedBox(width: 10),
+                    Text(
+                      isEdit ? 'Edit Daily Lead' : 'Add Daily New Lead',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    ),
+                  ],
+                ),
+                IconButton(
+                  onPressed: saving ? null : () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 640,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: nameCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Name *',
+                                prefixIcon: Icon(Icons.person_outline, size: 18),
+                              ),
+                              validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: mobileCtrl,
+                              keyboardType: TextInputType.phone,
+                              decoration: const InputDecoration(
+                                labelText: 'Mobile No. *',
+                                prefixIcon: Icon(Icons.phone_outlined, size: 18),
+                              ),
+                              validator: (v) {
+                                final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                                if (digits.length < 10) return 'Enter at least 10 digits';
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: amountCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Loan Amount (₹)',
+                                prefixIcon: Icon(Icons.currency_rupee, size: 18),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: selectedLoanType,
+                              dropdownColor: AppTheme.obsidianMedium,
+                              decoration: const InputDecoration(
+                                labelText: 'Loan Type',
+                                prefixIcon: Icon(Icons.category_outlined, size: 18),
+                              ),
+                              items: dailyLeadLoanTypes
+                                  .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                                  .toList(),
+                              onChanged: (v) => setDialogState(() => selectedLoanType = v ?? dailyLeadLoanTypes.first),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: referredByCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Referred By',
+                                hintText: 'DSA / Staff / Walk-in / Campaign',
+                                prefixIcon: Icon(Icons.group_outlined, size: 18),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: selectedStatus,
+                              dropdownColor: AppTheme.obsidianMedium,
+                              decoration: const InputDecoration(
+                                labelText: 'Lead Status',
+                                prefixIcon: Icon(Icons.flag_outlined, size: 18),
+                              ),
+                              items: dailyLeadStatuses
+                                  .where((s) => s != 'Converted' || isEdit)
+                                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                  .toList(),
+                              onChanged: (v) => setDialogState(() => selectedStatus = v ?? 'New'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      // Next Follow-up Time Picker
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.obsidianLight,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.schedule, size: 18, color: AppTheme.royalGold),
+                                const SizedBox(width: 8),
+                                const Text(
+                                  'Next Follow-up Time',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                                const Spacer(),
+                                if (nextFollowup != null)
+                                  TextButton(
+                                    onPressed: () => setDialogState(() => nextFollowup = null),
+                                    child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                                  ),
+                                OutlinedButton.icon(
+                                  onPressed: pickFollowupDateTime,
+                                  icon: const Icon(Icons.calendar_today, size: 14),
+                                  label: Text(
+                                    nextFollowup == null
+                                        ? 'Select Date & Time'
+                                        : formatDateTimeShort(nextFollowup!.toIso8601String()),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                ActionChip(
+                                  label: const Text('+2 Hours', style: TextStyle(fontSize: 11)),
+                                  onPressed: () => setDialogState(
+                                    () => nextFollowup = DateTime.now().add(const Duration(hours: 2)),
+                                  ),
+                                ),
+                                ActionChip(
+                                  label: const Text('Tomorrow 11:00 AM', style: TextStyle(fontSize: 11)),
+                                  onPressed: () {
+                                    final t = DateTime.now().add(const Duration(days: 1));
+                                    setDialogState(() => nextFollowup = DateTime(t.year, t.month, t.day, 11, 0));
+                                  },
+                                ),
+                                ActionChip(
+                                  label: const Text('+3 Days', style: TextStyle(fontSize: 11)),
+                                  onPressed: () {
+                                    final t = DateTime.now().add(const Duration(days: 3));
+                                    setDialogState(() => nextFollowup = DateTime(t.year, t.month, t.day, 11, 0));
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: descCtrl,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'Description / Call Summary',
+                          hintText: 'Customer requirements, CIBIL remarks, income notes...',
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      // Attachments: Documents & Call Recordings
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppTheme.obsidianLight,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.attach_file, size: 18, color: AppTheme.royalGold),
+                                const SizedBox(width: 6),
+                                const Expanded(
+                                  child: Text(
+                                    'Documents & Call Recordings (Private R2 Storage)',
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                  ),
+                                ),
+                                if (uploading)
+                                  const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: uploading ? null : () => uploadAttachment('document'),
+                                  icon: const Icon(Icons.upload_file, size: 16),
+                                  label: const Text('Add Document'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: uploading ? null : () => uploadAttachment('call_recording'),
+                                  icon: const Icon(Icons.mic_none, size: 16),
+                                  label: const Text('Add Call Recording'),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppTheme.emeraldGreen,
+                                    side: const BorderSide(color: AppTheme.emeraldGreen),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (attachments.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              ...attachments.asMap().entries.map((entry) {
+                                final idx = entry.key;
+                                final att = entry.value;
+                                final isAudio = att['kind'] == 'call_recording';
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        isAudio ? Icons.graphic_eq : Icons.description_outlined,
+                                        size: 18,
+                                        color: isAudio ? AppTheme.emeraldGreen : AppTheme.royalGold,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '${isAudio ? "[Recording]" : "[Doc]"} ${att['name'] ?? 'Attachment'}',
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: isAudio ? 'Play / Open Recording' : 'Open Document',
+                                        icon: const Icon(Icons.open_in_new, size: 16, color: AppTheme.royalGold),
+                                        onPressed: () => _openAttachment(att),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Remove',
+                                        icon: const Icon(Icons.delete_outline, size: 16, color: AppTheme.rubyRed),
+                                        onPressed: () => setDialogState(() => attachments.removeAt(idx)),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                onPressed: (saving || uploading)
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        setDialogState(() => saving = true);
+                        try {
+                          final payload = {
+                            'name': nameCtrl.text.trim(),
+                            'mobile_no': mobileCtrl.text.trim(),
+                            'loan_amount': amountCtrl.text.trim(),
+                            'loan_type': selectedLoanType,
+                            'referred_by': referredByCtrl.text.trim(),
+                            'description': descCtrl.text.trim(),
+                            'next_followup_at': nextFollowup?.toUtc().toIso8601String() ?? '',
+                            'status': selectedStatus,
+                            'attachments': attachments,
+                          };
+                          if (isEdit) {
+                            await _apiService.updateDailyLead(existing['id'].toString(), payload);
+                          } else {
+                            await _apiService.createDailyLead(payload);
+                          }
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          await _loadLeads();
+                          _toast(isEdit ? 'Daily lead updated!' : 'New daily lead added!');
+                        } catch (e) {
+                          _toast('Could not save lead: $e', error: true);
+                          if (ctx.mounted) setDialogState(() => saving = false);
+                        }
+                      },
+                icon: saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save, size: 18),
+                label: Text(isEdit ? 'Save Changes' : 'Save Daily Lead'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtrl.dispose();
+    mobileCtrl.dispose();
+    amountCtrl.dispose();
+    referredByCtrl.dispose();
+    descCtrl.dispose();
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _searchController.clear();
+      _searchQuery = '';
+      _selectedStatus = 'All';
+      _selectedLoanType = 'All';
+      _selectedFollowup = 'All';
+      _selectedAmountRange = 'All';
+      _selectedDateRange = null;
+      _onlyWithAttachments = false;
+    });
+  }
+
+  Color _statusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'converted':
+        return AppTheme.emeraldGreen;
+      case 'interested':
+        return AppTheme.brightGold;
+      case 'follow-up':
+        return Colors.orange;
+      case 'not interested':
+        return AppTheme.rubyRed;
+      default:
+        return AppTheme.royalGold;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = _filteredLeads;
+
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header + Add button
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Daily Leads Intake & Follow-up Desk',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'Capture daily enquiries, attach documents & call recordings, filter follow-ups, and convert to Loan Pipeline in one click.',
+                    style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _loadLeads,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('Refresh'),
+                  ),
+                  const SizedBox(width: 10),
+                  ElevatedButton.icon(
+                    onPressed: () => _showLeadFormDialog(),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add Daily Lead'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // Summary stat cards
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _miniStat('Total Daily Leads', '${_leads.length}', Icons.people_outline, AppTheme.royalGold),
+              _miniStat('Due Today / Overdue', '$_dueTodayOrOverdueCount', Icons.notifications_active_outlined, Colors.orange),
+              _miniStat('Converted to Pipeline', '$_convertedCount', Icons.check_circle_outline, AppTheme.emeraldGreen),
+              _miniStat('Call Recordings', '$_recordingsCount', Icons.mic_none, AppTheme.brightGold),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Filter card
+          GlassCard(
+            padding: 16.0,
+            color: Colors.white,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 260,
+                      child: TextField(
+                        controller: _searchController,
+                        decoration: const InputDecoration(
+                          hintText: 'Search name, mobile, referrer...',
+                          prefixIcon: Icon(Icons.search, size: 18),
+                          isDense: true,
+                        ),
+                        onChanged: (v) => setState(() => _searchQuery = v),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 170,
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        value: _selectedLoanType,
+                        decoration: const InputDecoration(labelText: 'Loan Type', isDense: true),
+                        items: ['All', ...dailyLeadLoanTypes]
+                            .map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis)))
+                            .toList(),
+                        onChanged: (v) => setState(() => _selectedLoanType = v ?? 'All'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 155,
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        value: _selectedFollowup,
+                        decoration: const InputDecoration(labelText: 'Follow-up', isDense: true),
+                        items: const ['All', 'Overdue', 'Today', 'Upcoming', 'No Follow-up']
+                            .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                            .toList(),
+                        onChanged: (v) => setState(() => _selectedFollowup = v ?? 'All'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 145,
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        value: _selectedAmountRange,
+                        decoration: const InputDecoration(labelText: 'Loan Amount', isDense: true),
+                        items: const ['All', '< 5L', '5L - 15L', '15L - 50L', '> 50L']
+                            .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                            .toList(),
+                        onChanged: (v) => setState(() => _selectedAmountRange = v ?? 'All'),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDateRangePicker(
+                          context: context,
+                          firstDate: DateTime(2024),
+                          lastDate: DateTime.now().add(const Duration(days: 365)),
+                          initialDateRange: _selectedDateRange,
+                        );
+                        if (picked != null) setState(() => _selectedDateRange = picked);
+                      },
+                      icon: const Icon(Icons.date_range, size: 16),
+                      label: Text(
+                        _selectedDateRange == null
+                            ? 'Date Range'
+                            : '${_selectedDateRange!.start.day}/${_selectedDateRange!.start.month} - ${_selectedDateRange!.end.day}/${_selectedDateRange!.end.month}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    FilterChip(
+                      label: const Text('With Attachments', style: TextStyle(fontSize: 12)),
+                      selected: _onlyWithAttachments,
+                      onSelected: (v) => setState(() => _onlyWithAttachments = v),
+                    ),
+                    TextButton.icon(
+                      onPressed: _resetFilters,
+                      icon: const Icon(Icons.clear_all, size: 16),
+                      label: const Text('Reset'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: ['All', ...dailyLeadStatuses].map((status) {
+                    final selected = _selectedStatus == status;
+                    return ChoiceChip(
+                      label: Text(status, style: const TextStyle(fontSize: 12)),
+                      selected: selected,
+                      onSelected: (_) => setState(() => _selectedStatus = status),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Leads list
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : filtered.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.contact_phone_outlined, size: 54, color: AppTheme.textSecondary.withOpacity(0.4)),
+                            const SizedBox(height: 12),
+                            const Text('No daily leads match the current filters.', style: TextStyle(color: AppTheme.textSecondary)),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: () => _showLeadFormDialog(),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Add First Daily Lead'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 12),
+                        itemBuilder: (context, index) => _buildLeadCard(filtered[index]),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniStat(String title, String value, IconData icon, Color color) {
+    return Container(
+      width: 210,
+      padding: const EdgeInsets.all(14),
+      decoration: AppTheme.glassDecoration(borderRadius: 12),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                Text(title, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary), overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLeadCard(Map<String, dynamic> lead) {
+    final id = (lead['id'] ?? '').toString();
+    final leadId = (lead['lead_id'] ?? '').toString();
+    final status = (lead['status'] ?? 'New').toString();
+    final isConverted = status.toLowerCase() == 'converted' || (lead['converted_loan_id'] ?? '').toString().isNotEmpty;
+    final converting = _convertingIds.contains(id);
+    final bucket = classifyFollowupBucket(lead['next_followup_at']);
+    final atts = (lead['attachments'] is List)
+        ? (lead['attachments'] as List).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
+        : <Map<String, dynamic>>[];
+
+    Color followupColor = AppTheme.textSecondary;
+    if (bucket == 'overdue' && !isConverted) followupColor = AppTheme.rubyRed;
+    if (bucket == 'today' && !isConverted) followupColor = Colors.orange.shade800;
+    if (bucket == 'upcoming' && !isConverted) followupColor = AppTheme.emeraldGreen;
+
+    return GlassCard(
+      padding: 16.0,
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                backgroundColor: _statusColor(status).withOpacity(0.12),
+                child: Text(
+                  ((lead['name'] ?? 'L').toString().isNotEmpty ? (lead['name'] ?? 'L').toString()[0].toUpperCase() : 'L'),
+                  style: TextStyle(color: _statusColor(status), fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          (lead['name'] ?? 'Unnamed Lead').toString(),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                        ),
+                        if (leadId.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.obsidianLight,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text('#$leadId', style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _statusColor(status).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            status,
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _statusColor(status)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
+                      children: [
+                        _infoPill(Icons.phone, (lead['mobile_no'] ?? '-').toString()),
+                        _infoPill(Icons.currency_rupee, (lead['loan_amount'] ?? '').toString().isEmpty ? 'Not specified' : '₹${lead['loan_amount']}'),
+                        _infoPill(Icons.category_outlined, (lead['loan_type'] ?? 'Personal Loan').toString()),
+                        _infoPill(Icons.person_pin_outlined, 'Ref: ${(lead['referred_by'] ?? '').toString().isEmpty ? 'Direct' : lead['referred_by']}'),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.schedule, size: 14, color: followupColor),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Follow-up: ${formatDateTimeShort(lead['next_followup_at'])}',
+                              style: TextStyle(fontSize: 12, color: followupColor, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              // Actions
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (!isConverted)
+                    ElevatedButton.icon(
+                      onPressed: converting ? null : () => _convertOneClick(lead),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.emeraldGreen,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      ),
+                      icon: converting
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            )
+                          : const Icon(Icons.transform, size: 16),
+                      label: const Text('Convert to Loan Pipeline', style: TextStyle(fontSize: 12)),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: widget.onConvertedToLoanPipeline,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.emeraldGreen,
+                        side: const BorderSide(color: AppTheme.emeraldGreen),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                      icon: const Icon(Icons.open_in_new, size: 15),
+                      label: const Text('View in Loan Pipeline', style: TextStyle(fontSize: 12)),
+                    ),
+                  if (!isConverted)
+                    PopupMenuButton<String>(
+                      tooltip: 'Change Status',
+                      onSelected: (val) => _quickStatusChange(lead, val),
+                      itemBuilder: (_) => dailyLeadStatuses
+                          .map((s) => PopupMenuItem(value: s, child: Text(s)))
+                          .toList(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('Status', style: TextStyle(fontSize: 12)),
+                            Icon(Icons.arrow_drop_down, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Edit Lead & Attachments',
+                    icon: const Icon(Icons.edit_outlined, size: 19, color: AppTheme.royalGold),
+                    onPressed: () => _showLeadFormDialog(existing: lead),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete Lead',
+                    icon: const Icon(Icons.delete_outline, size: 19, color: AppTheme.rubyRed),
+                    onPressed: () => _confirmDelete(lead),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if ((lead['description'] ?? '').toString().trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.obsidianLight,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                lead['description'].toString(),
+                style: const TextStyle(fontSize: 13, color: AppTheme.textPrimary),
+              ),
+            ),
+          ],
+          if (atts.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: atts.map((att) {
+                final isAudio = att['kind'] == 'call_recording';
+                return ActionChip(
+                  avatar: Icon(
+                    isAudio ? Icons.graphic_eq : Icons.description_outlined,
+                    size: 16,
+                    color: isAudio ? AppTheme.emeraldGreen : AppTheme.royalGold,
+                  ),
+                  label: Text(
+                    (att['name'] ?? (isAudio ? 'Call Recording' : 'Document')).toString(),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onPressed: () => _openAttachment(att),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _infoPill(IconData icon, String text) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: AppTheme.textSecondary),
+        const SizedBox(width: 4),
+        Text(text, style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary)),
+      ],
+    );
+  }
+}
