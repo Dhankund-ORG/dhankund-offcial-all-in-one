@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_flutter_app/presentation/shared/my_profile_screen.dart';
 import 'package:my_flutter_app/presentation/shared/my_loan_dashboard_screen.dart';
 import 'package:my_flutter_app/presentation/b2b_network/banker_new_customers_screen.dart';
+import 'package:my_flutter_app/presentation/customer_app/personal_loan_form_screen.dart';
+import 'package:my_flutter_app/presentation/partner_app/referral_dashboard_screen.dart';
 import 'package:my_flutter_app/services/api_service.dart';
 
 void main() {
@@ -247,6 +249,21 @@ void main() {
       expect(updatedStatus, 'In Review');
       expect(updatedRemarks, 'Logged in bank portal');
       expect(onUpdatedCalled, isTrue);
+    });
+
+    testWidgets('Loan application header shows Dhankund Global Private Limited branding', (WidgetTester tester) async {
+      await tester.pumpWidget(const MaterialApp(home: PersonalLoanFormScreen()));
+      await tester.pump();
+      expect(find.text('Dhankund Global Private Limited'), findsOneWidget);
+      expect(find.text('Dhankund Loan Services'), findsNothing);
+    });
+
+    testWidgets('ReferralDashboardScreen does not render duplicate inner My Referrals AppBar', (WidgetTester tester) async {
+      await tester.pumpWidget(const MaterialApp(home: ReferralDashboardScreen()));
+      await tester.pump();
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.text('My Referrals'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 }

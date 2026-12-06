@@ -190,7 +190,7 @@ class _BiometricAuthWrapperState extends State<BiometricAuthWrapper> with Single
                 const SizedBox(height: 16),
                 const Text('DHANKUND', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 2)),
                 const SizedBox(height: 8),
-                Text('Loan Services', style: TextStyle(color: Colors.deepPurple[100], fontSize: 14, letterSpacing: 1)),
+                Text('Global Private Limited', style: TextStyle(color: Colors.deepPurple[100], fontSize: 14, letterSpacing: 1)),
                 const Spacer(),
                 if (_showPasswordFallback) ...[_buildPasswordFallbackUI()]
                 else ...[

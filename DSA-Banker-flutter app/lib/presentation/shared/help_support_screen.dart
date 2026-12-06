@@ -86,7 +86,7 @@ class HelpSupportScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Welcome to Dhankund Loan Services, Indore',
+                    'Welcome to Dhankund Global Private Limited, Indore',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w500,
