@@ -41,7 +41,7 @@ class WelcomeScreen extends StatelessWidget {
               const SizedBox(height: 16),
               // DHANKUND Text
               const Text(
-                'DHANKUND LOAN SERVICES',
+                'DHANKUND GLOBAL PRIVATE LIMITED',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 20,

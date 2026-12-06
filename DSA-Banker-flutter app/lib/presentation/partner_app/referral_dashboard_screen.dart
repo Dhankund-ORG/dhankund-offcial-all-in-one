@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:my_flutter_app/services/api_service.dart';
-import 'package:my_flutter_app/services/auth_service.dart';
-import 'package:my_flutter_app/presentation/auth/welcome_screen.dart';
 import 'package:my_flutter_app/presentation/partner_app/refer_friend_form_screen.dart';
 
 class ReferralDashboardScreen extends StatefulWidget {
@@ -50,16 +48,6 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
           _isLoading = false;
         });
       }
-    }
-  }
-
-  Future<void> _logout() async {
-    await AuthService().logout();
-    if (mounted) {
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (context) => const WelcomeScreen()),
-        (route) => false,
-      );
     }
   }
 
@@ -119,13 +107,6 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF3F5F9),
-      appBar: AppBar(
-        title: const Text('My Referrals', style: TextStyle(color: Color(0xFF4A3AFF), fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        actions: [IconButton(icon: const Icon(Icons.logout, color: Colors.black87), onPressed: _logout)],
-      ),
       body: RefreshIndicator(
         color: const Color(0xFF4A3AFF),
         onRefresh: _loadReferrals,

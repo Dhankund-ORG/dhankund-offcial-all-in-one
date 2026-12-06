@@ -22,7 +22,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Dhankund Loan Services',
+      title: 'Dhankund Global Private Limited',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,

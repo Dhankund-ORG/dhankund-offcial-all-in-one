@@ -31,3 +31,21 @@ test('My Loan dashboard exposes Fetch Fresh Files from Dhankund popup exclusivel
   assert.ok(dashboardSrc.includes('if (_isBanker)'), 'Fresh files card must be gated to banker accounts');
   assert.ok(dashboardSrc.includes('showFetchFreshFilesPopup'), 'Tapping card must open the Fetch Fresh Files popup');
 });
+
+test('Mobile app uses Dhankund Global Private Limited branding and single My Referrals header', () => {
+  const filesToCheck = [
+    'DSA-Banker-flutter app/lib/main.dart',
+    'DSA-Banker-flutter app/lib/presentation/auth/welcome_screen.dart',
+    'DSA-Banker-flutter app/lib/presentation/customer_app/personal_loan_form_screen.dart',
+    'DSA-Banker-flutter app/lib/presentation/customer_app/business_loan_form_screen.dart',
+    'DSA-Banker-flutter app/lib/presentation/customer_app/general_loan_form_screen.dart',
+    'DSA-Banker-flutter app/lib/presentation/shared/help_support_screen.dart',
+  ];
+  for (const relPath of filesToCheck) {
+    const src = readFileSync(join(root, relPath), 'utf8');
+    assert.equal(/dhankund\s+loan\s+services/i.test(src), false, `${relPath} must not reference Dhankund Loan Services`);
+    assert.equal(/dhankund\s+global\s+private\s+limited/i.test(src), true, `${relPath} must reference Dhankund Global Private Limited`);
+  }
+  const referralSrc = readFileSync(join(root, 'DSA-Banker-flutter app/lib/presentation/partner_app/referral_dashboard_screen.dart'), 'utf8');
+  assert.equal(referralSrc.includes("Text('My Referrals'"), false, 'ReferralDashboardScreen must not render duplicate inner My Referrals AppBar');
+});

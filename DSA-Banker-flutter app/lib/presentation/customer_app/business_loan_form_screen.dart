@@ -121,9 +121,9 @@ class _BusinessLoanFormScreenState extends State<BusinessLoanFormScreen> {
       margin: const EdgeInsets.only(bottom: 24),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24), boxShadow: const [BoxShadow(color: Color(0x08000000), blurRadius: 16, offset: Offset(0, 4))]),
       child: Column(children: [
-        Container(width: 76, height: 76, padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0x1F4A3AFF), width: 1.5)), child: ClipOval(child: Image.asset('assets/logo.png', fit: BoxFit.contain, errorBuilder: (c, e, s) => const Icon(Icons.account_balance, size: 36, color: Color(0xFF4A3AFF))))),
+        Container(width: 88, height: 88, padding: const EdgeInsets.all(2), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0x1F4A3AFF), width: 1.5)), child: ClipOval(child: Image.asset('assets/logo.png', fit: BoxFit.cover, errorBuilder: (c, e, s) => const Icon(Icons.account_balance, size: 36, color: Color(0xFF4A3AFF))))),
         const SizedBox(height: 12),
-        const Text('Dhankund Loan Services', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
+        const Text('Dhankund Global Private Limited', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: Colors.black87)),
         const SizedBox(height: 8),
         Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), decoration: BoxDecoration(color: const Color(0x144A3AFF), borderRadius: BorderRadius.circular(20)), child: const Text('Business Loan Application', style: TextStyle(fontSize: 12, color: Color(0xFF4A3AFF), fontWeight: FontWeight.bold))),
       ]),
