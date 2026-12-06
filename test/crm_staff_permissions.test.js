@@ -29,8 +29,8 @@ test('all 5 CRM staff accounts are seeded in schema.sql with role staff and NULL
 
 test('destructive lead and user deletion routes require primary admin dhankundloans@gmail.com', () => {
   assert.ok(workerSrc.includes("const PRIMARY_ADMIN_EMAIL = 'dhankundloans@gmail.com'"));
-  assert.ok(workerSrc.includes("app.delete('/api/v1/registrations/:id', requirePrimaryAdmin"));
-  assert.ok(workerSrc.includes("app.delete('/api/v1/users/:uid', requirePrimaryAdmin"));
+  assert.ok(workerSrc.includes("app.delete('/api/v1/registrations/:id', requireAdmin, requirePrimaryAdmin"));
+  assert.ok(workerSrc.includes("app.delete('/api/v1/users/:uid', requireAdmin, requirePrimaryAdmin"));
   assert.ok(workerSrc.includes('requirePrimaryAdmin,\n  readJson,') || workerSrc.includes('requirePrimaryAdmin,\r\n  readJson,'));
 });
 
