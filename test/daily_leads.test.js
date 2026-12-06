@@ -130,9 +130,10 @@ test('all daily leads routes are registered in worker.js and guarded by requireA
     "app.post('/api/v1/daily-leads', requireAdmin",
     "app.put('/api/v1/daily-leads/:id', requireAdmin",
     "app.patch('/api/v1/daily-leads/:id/status', requireAdmin",
-    "app.delete('/api/v1/daily-leads/:id', requireAdmin",
+    "app.delete('/api/v1/daily-leads/:id', deleteGuard",
     "app.post('/api/v1/daily-leads/:id/convert-to-loan', requireAdmin",
   ]) {
-    assert.ok(dailyLeadsSrc.includes(route), 'missing admin-guarded route: ' + route);
+    assert.ok(dailyLeadsSrc.includes(route), 'missing guarded route: ' + route);
   }
+  assert.ok(workerSrc.includes('requirePrimaryAdmin'), 'worker.js must pass primary admin delete guard');
 });

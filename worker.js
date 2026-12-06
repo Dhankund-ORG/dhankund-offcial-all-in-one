@@ -58,7 +58,15 @@ function roleKey(role) {
   return 'partner';
 }
 
+const PRIMARY_ADMIN_EMAIL = 'dhankundloans@gmail.com';
 function isAdminRole(role) { const r = (role || '').toLowerCase(); return r === 'admin' || r === 'staff'; }
+function isPrimaryAdminUser(env, payload) {
+  if (!payload) return false;
+  const role = String(payload.role || '').trim().toLowerCase();
+  const email = String(payload.email || '').trim().toLowerCase();
+  const configuredAdmin = String((env && env.ADMIN_EMAIL) || '').trim().toLowerCase();
+  return role === 'admin' && (email === PRIMARY_ADMIN_EMAIL || (!!configuredAdmin && email === configuredAdmin));
+}
 
 async function _verify(c) {
   const header = c.req.header('Authorization') || '';
@@ -71,6 +79,7 @@ async function _verify(c) {
 
 const auth = async function (c, next) { const p = await _verify(c); if (!p) return c.json({ error: 'Unauthorized' }, 401); c.set('user', p); await next(); };
 const requireAdmin = async function (c, next) { const p = await _verify(c); if (!p) return c.json({ error: 'Unauthorized' }, 401); if (!isAdminRole(p.role)) return c.json({ error: 'Admin access required' }, 403); c.set('user', p); await next(); };
+const requirePrimaryAdmin = async function (c, next) { const p = await _verify(c); if (!p) return c.json({ error: 'Unauthorized' }, 401); if (!isPrimaryAdminUser(c.env, p)) return c.json({ error: 'Only the main Administrator (dhankundloans@gmail.com) can delete records' }, 403); c.set('user', p); await next(); };
 
 function rowToRegistration(row) {
   const data = safeJson(row.data, {});
@@ -649,8 +658,17 @@ app.post('/api/v1/auth/login', async function (c) {
   }
   if (!user.password_hash) {
     const adminEmail = (c.env.ADMIN_EMAIL || '').toString().trim().toLowerCase();
-    if ((c.env.ADMIN_PASSWORD || '').toString() === password && email === adminEmail) { const hash = await hashPassword(password); await updateRow(c.env, 'users', 'id', user.id, { password_hash: hash }); user.password_hash = hash; }
-    else {
+    const staffDefaultPwd = (c.env.CRM_STAFF_DEFAULT_PASSWORD || '').toString().trim();
+    const userRoleLower = (user.role || '').toString().trim().toLowerCase();
+    if ((c.env.ADMIN_PASSWORD || '').toString() === password && (email === adminEmail || email === PRIMARY_ADMIN_EMAIL)) {
+      const hash = await hashPassword(password);
+      await updateRow(c.env, 'users', 'id', user.id, { password_hash: hash, updated_at: nowIso() });
+      user.password_hash = hash;
+    } else if (userRoleLower === 'staff' && staffDefaultPwd && staffDefaultPwd === password) {
+      const hash = await hashPassword(password);
+      await updateRow(c.env, 'users', 'id', user.id, { password_hash: hash, updated_at: nowIso() });
+      user.password_hash = hash;
+    } else {
       // Try Firebase Auth password verification (for migrated users)
       const userData = safeJson(user.data, {});
       if (userData.firebasePasswordHash) {
@@ -1890,11 +1908,11 @@ app.get('/api/v1/overview', requireAdmin, async function (c) {
 });
 app.get('/api/v1/registrations', requireAdmin, async function (c) { const role = (c.req.query('role') || '').toLowerCase(); const rows = await all(c.env, 'SELECT * FROM registrations WHERE lower(role) = lower(?) ORDER BY created_at DESC', [role]); return c.json(rows.map(rowToRegistration)); });
 app.patch('/api/v1/registrations/:id', requireAdmin, async function (c) { const id = c.req.param('id'); const body = await readJson(c); const status = (body.status || 'pending').toString(); const uid = (body.uid || '').toString(); const role = (body.role || '').toString(); await updateRow(c.env, 'registrations', 'id', id, { status: status }); if (status.toLowerCase() === 'approved' && uid) { await upsertUserFromRegistration(c.env, uid, role, (body.userDetails && typeof body.userDetails === 'object') ? body.userDetails : {}); } return c.json({ success: true }); });
-app.delete('/api/v1/registrations/:id', requireAdmin, async function (c) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [c.req.param('id')]); return c.json({ success: true }); });
+app.delete('/api/v1/registrations/:id', requireAdmin, requirePrimaryAdmin, async function (c) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [c.req.param('id')]); return c.json({ success: true }); });
 app.get('/api/v1/kyc-bank-users', requireAdmin, async function (c) { const rows = await all(c.env, 'SELECT * FROM users ORDER BY created_at DESC'); return c.json(rows.map(rowToUser)); });
 app.patch('/api/v1/users/:uid/kyc', requireAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await updateRow(c.env, 'users', 'id', uid, { kyc_completed: body.completed ? 1 : 0 }); return c.json({ success: true }); });
 app.patch('/api/v1/users/:uid/bank', requireAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await updateRow(c.env, 'users', 'id', uid, { bank_details_completed: body.completed ? 1 : 0 }); return c.json({ success: true }); });
-app.delete('/api/v1/users/:uid', requireAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await run(c.env, 'DELETE FROM users WHERE id = ?', [uid]); if (body.docId) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [String(body.docId)]); } return c.json({ success: true }); });
+app.delete('/api/v1/users/:uid', requireAdmin, requirePrimaryAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await run(c.env, 'DELETE FROM users WHERE id = ?', [uid]); if (body.docId) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [String(body.docId)]); } return c.json({ success: true }); });
 app.get('/api/v1/loans', requireAdmin, async function (c) {
   await ensureLoanSchema(c.env);
   await ensureReferralSchema(c.env);
@@ -2531,6 +2549,7 @@ registerWhatsappRoutes(app, { auth, requireAdmin, readJson, formatLeadId, notify
 // ---------- CRM Daily Leads ----------
 registerDailyLeadsRoutes(app, {
   requireAdmin,
+  requirePrimaryAdmin,
   readJson,
   ensureLoanSchema,
   ensureReferralSchema,

@@ -219,6 +219,7 @@ export function buildConvertedLoanPayload(lead, context) {
 export function registerDailyLeadsRoutes(app, deps) {
   const {
     requireAdmin,
+    requirePrimaryAdmin,
     readJson,
     ensureLoanSchema,
     ensureReferralSchema,
@@ -226,6 +227,7 @@ export function registerDailyLeadsRoutes(app, deps) {
     loanColumns,
     rowToLoan,
   } = deps;
+  const deleteGuard = requirePrimaryAdmin || requireAdmin;
 
   app.get('/api/v1/daily-leads', requireAdmin, async function (c) {
     await ensureDailyLeadsSchema(c.env);
@@ -340,7 +342,7 @@ export function registerDailyLeadsRoutes(app, deps) {
     return c.json({ success: true, lead: rowToDailyLead(updated) });
   });
 
-  app.delete('/api/v1/daily-leads/:id', requireAdmin, async function (c) {
+  app.delete('/api/v1/daily-leads/:id', deleteGuard, async function (c) {
     await ensureDailyLeadsSchema(c.env);
     const id = c.req.param('id');
     const existing = await first(c.env, 'SELECT id FROM daily_leads WHERE id = ?', [id]);
