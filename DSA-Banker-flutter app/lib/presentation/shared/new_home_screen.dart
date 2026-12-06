@@ -13,7 +13,6 @@ import 'package:my_flutter_app/services/cloudflare_r2_service.dart';
 import 'package:my_flutter_app/presentation/shared/my_profile_screen.dart';
 import 'package:my_flutter_app/presentation/partner_app/refer_friend_form_screen.dart';
 import 'package:my_flutter_app/presentation/partner_app/referral_dashboard_screen.dart';
-import 'package:my_flutter_app/presentation/shared/user_profile_card.dart';
 import 'package:my_flutter_app/presentation/b2b_network/status_stories_widget.dart';
 import 'package:my_flutter_app/presentation/shared/my_loan_dashboard_screen.dart';
 import 'package:my_flutter_app/presentation/shared/my_earnings_screen.dart';
@@ -27,12 +26,11 @@ class NewHomeScreen extends StatefulWidget {
 class _NewHomeScreenState extends State<NewHomeScreen> {
   int _selectedIndex = 0;
   String _userRole = 'Discover';
-  String _targetCollection = 'admin_posts';
   bool _isRoleLoading = true;
   Map<String, dynamic> _currentUserProfile = {};
   List<Map<String, dynamic>> _statuses = [];
   List<Map<String, dynamic>> _newsFeed = [];
-  List<Map<String, dynamic>> _directory = [];
+  List<Map<String, dynamic>> _announcements = [];
   bool _isAdmin = false;
   bool _isSocialLoading = true;
   final _api = ApiService();
@@ -45,13 +43,19 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
       final p = await _api.fetchMyProfile();
       final role = (p['role'] ?? '').toString();
       final roleL = role.toLowerCase();
-      setState(() { _currentUserProfile = p; _userRole = role.isEmpty ? 'Customer' : role; });
-      if (roleL == 'banker') { setState(() { _targetCollection = 'dsa_registrations'; _isRoleLoading = false; }); }
-      else if (roleL == 'dsa') { setState(() { _targetCollection = 'banker_registrations'; _isRoleLoading = false; }); }
-      else { setState(() { _targetCollection = 'admin_posts'; _isRoleLoading = false; }); }
-      setState(() => _isAdmin = roleL == 'admin' || roleL == 'staff');
+      if (!mounted) return;
+      setState(() {
+        _currentUserProfile = p;
+        _userRole = role.isEmpty ? 'Customer' : role;
+        _isAdmin = roleL == 'admin' || roleL == 'staff';
+        _isRoleLoading = false;
+      });
+      _refreshAnnouncements();
     } catch (e) {
-      if (mounted) setState(() => _isRoleLoading = false);
+      if (mounted) {
+        setState(() => _isRoleLoading = false);
+        _refreshAnnouncements();
+      }
     }
   }
 
@@ -67,16 +71,10 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
       if (mounted) setState(() => _isSocialLoading = false);
     }
   }
-  Future<void> _refreshDirectory() async {
+  Future<void> _refreshAnnouncements() async {
     try {
-      if (_targetCollection == 'admin_posts') {
-        final posts = await _api.fetchAdminPosts();
-        if (mounted) setState(() => _directory = posts);
-      } else {
-        final role = _targetCollection == 'dsa_registrations' ? 'dsa' : 'banker';
-        final list = await _api.fetchDirectory(role);
-        if (mounted) setState(() => _directory = list);
-      }
+      final posts = await _api.fetchAdminPosts();
+      if (mounted) setState(() => _announcements = posts);
     } catch (_) {}
   }
 
@@ -97,12 +95,12 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
       body: IndexedStack(
         index: _selectedIndex,
         children: [
-          const MyLoanDashboardScreen(),
+          MyLoanDashboardScreen(userRole: _userRole == 'Discover' ? null : _userRole),
           const ReferralDashboardScreen(),
           DefaultTabController(length: 2, child: Column(children: [
             _buildStatusBar(),
-            Container(color: Colors.white, child: TabBar(indicatorColor: const Color(0xFF093A7A), labelColor: const Color(0xFF093A7A), unselectedLabelColor: Colors.grey, labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14), tabs: [const Tab(text: 'Social Wall'), Tab(text: _userRole.toLowerCase() == 'banker' ? 'DSAs' : _userRole.toLowerCase() == 'dsa' ? 'Bankers' : 'Announcements')])),
-            Expanded(child: TabBarView(children: [_buildSocialWallFeedTab(), _buildDirectoryTab()])),
+            Container(color: Colors.white, child: const TabBar(indicatorColor: Color(0xFF093A7A), labelColor: Color(0xFF093A7A), unselectedLabelColor: Colors.grey, labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 14), tabs: [Tab(text: 'Social Wall'), Tab(text: 'Announcements')])),
+            Expanded(child: TabBarView(children: [_buildSocialWallFeedTab(), _buildAnnouncementsTab()])),
           ])),
           const MyEarningsScreen(),
           MyProfileScreen(onProfileUpdated: _detectUserRole),
@@ -112,7 +110,7 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
         ? FloatingActionButton.extended(onPressed: () => _showAddAdminPostDialog(context), backgroundColor: const Color(0xFF093A7A), icon: const Icon(Icons.campaign, color: Colors.white), label: const Text('Add Announcement', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))
         : FloatingActionButton.extended(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const ReferFriendFormScreen())), backgroundColor: const Color(0xFF093A7A), icon: const Icon(Icons.add, color: Colors.white), label: const Text('Refer a Lead', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))),
       bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex, onTap: (i) { setState(() => _selectedIndex = i); if (i == 2) { _refreshSocial(); _refreshDirectory(); } },
+        currentIndex: _selectedIndex, onTap: (i) { setState(() => _selectedIndex = i); if (i == 2) { _refreshSocial(); _refreshAnnouncements(); } },
         selectedItemColor: const Color(0xFF093A7A), unselectedItemColor: const Color(0xFF94A3B8), type: BottomNavigationBarType.fixed,
         items: const [BottomNavigationBarItem(icon: Icon(Icons.account_balance_outlined), label: 'My Loan'), BottomNavigationBarItem(icon: Icon(Icons.group_add_outlined), label: 'My Referral'), BottomNavigationBarItem(icon: Icon(Icons.feed_outlined), label: 'News Feed'), BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet_outlined), label: 'My Earnings'), BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'My Profile')],
       ),
@@ -150,15 +148,40 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
     ]));
   }
 
-  Widget _buildDirectoryTab() {
-    if (_isRoleLoading) return const Center(child: CircularProgressIndicator());
-    return RefreshIndicator(color: const Color(0xFF093A7A), onRefresh: _refreshDirectory, child: _directory.isEmpty
-      ? ListView(children: [const SizedBox(height: 200), Center(child: Column(children: [Icon(_targetCollection == 'admin_posts' ? Icons.campaign_outlined : Icons.search_off, size: 64, color: Colors.grey[300]), const SizedBox(height: 16), Text(_targetCollection == 'admin_posts' ? 'No announcements from Admin yet' : 'No ${_userRole.toLowerCase() == 'banker' ? 'DSAs' : 'Bankers'} found yet', style: TextStyle(color: Colors.grey[500], fontSize: 16))]))])
-      : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), itemCount: _directory.length, itemBuilder: (context, index) {
-          final data = _directory[index];
-          if (_targetCollection == 'admin_posts') return _buildAdminPostCard(context, data, (data['id'] ?? '').toString());
-          return UserProfileCard(data: data, role: _userRole.toLowerCase() == 'banker' ? 'DSA' : 'Banker');
-        }));
+  Widget _buildAnnouncementsTab() {
+    if (_isRoleLoading && _announcements.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return RefreshIndicator(
+      color: const Color(0xFF093A7A),
+      onRefresh: _refreshAnnouncements,
+      child: _announcements.isEmpty
+          ? ListView(
+              children: [
+                const SizedBox(height: 200),
+                Center(
+                  child: Column(
+                    children: [
+                      Icon(Icons.campaign_outlined, size: 64, color: Colors.grey[300]),
+                      const SizedBox(height: 16),
+                      Text(
+                        'No announcements from Admin yet',
+                        style: TextStyle(color: Colors.grey[500], fontSize: 16),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              itemCount: _announcements.length,
+              itemBuilder: (context, index) {
+                final data = _announcements[index];
+                return _buildAdminPostCard(context, data, (data['id'] ?? '').toString());
+              },
+            ),
+    );
   }
 
   Widget _buildAdminPostCard(BuildContext context, Map<String, dynamic> data, String docId) {
@@ -195,7 +218,7 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
                 await _api.deleteAdminPost(docId);
                 if (!mounted) return;
                 messenger.showSnackBar(const SnackBar(content: Text('Announcement deleted.')));
-                _refreshDirectory();
+                _refreshAnnouncements();
               } catch (e) {
                 if (!mounted) return;
                 messenger.showSnackBar(SnackBar(content: Text('Could not delete announcement. ${friendlyErrorMessage(e)}')));
@@ -269,7 +292,7 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
   }
 
   void _showAddAdminPostDialog(BuildContext context) {
-    showDialog(context: context, builder: (context) => AddAdminPostDialog(onPosted: _refreshDirectory));
+    showDialog(context: context, builder: (context) => AddAdminPostDialog(onPosted: _refreshAnnouncements));
   }
 
   Widget _buildSocialPostCard(BuildContext context, Map<String, dynamic> data, String docId, String myUid) {
