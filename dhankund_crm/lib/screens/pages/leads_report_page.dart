@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../api_service.dart';
+import '../../widgets/secure_delete_dialog.dart';
 
 class LeadsReportPage extends StatefulWidget {
   const LeadsReportPage({super.key});
@@ -55,6 +56,33 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _deleteLeadReportItem(Map<String, dynamic> lead) async {
+    final id = (lead['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final name = (lead['full_name'] ?? 'Lead').toString();
+    final messenger = ScaffoldMessenger.of(context);
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => SecureDeleteDialog(
+        title: 'Delete Lead from Report',
+        content: 'Are you sure you want to permanently delete "$name"? This removes the lead from Loan Pipelines and Leads Report.',
+        onDeleteConfirmed: () async {
+          await _apiService.deleteLoanApplication(id);
+        },
+      ),
+    );
+    if (deleted == true && mounted) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Lead deleted securely.'),
+          backgroundColor: AppTheme.emeraldGreen,
+        ),
+      );
+      _loadData();
     }
   }
 
@@ -518,6 +546,14 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
                                             ],
                                           ),
                                         ),
+                                      if (ApiClient.isPrimaryAdmin) ...[
+                                        const SizedBox(width: 8),
+                                        IconButton(
+                                          icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 20),
+                                          tooltip: 'Delete Lead',
+                                          onPressed: () => _deleteLeadReportItem(lead),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                   

@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import '../../theme/app_theme.dart';
 import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
+import '../../widgets/secure_delete_dialog.dart';
 
 class AppUploadedPoliciesPage extends StatefulWidget {
   const AppUploadedPoliciesPage({super.key});
@@ -40,6 +41,33 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
           SnackBar(content: Text('Error loading app policies: $e'), backgroundColor: Colors.red),
         );
       }
+    }
+  }
+
+  Future<void> _deleteUploadedPolicy(Map<String, dynamic> policy) async {
+    final id = (policy['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final bankName = (policy['bank_name'] ?? 'Uploaded Policy').toString();
+    final messenger = ScaffoldMessenger.of(context);
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => SecureDeleteDialog(
+        title: 'Delete App Uploaded Policy',
+        content: 'Are you sure you want to permanently delete the uploaded policy for "$bankName"? This action cannot be undone.',
+        onDeleteConfirmed: () async {
+          await _api.deleteBankPolicy(id);
+        },
+      ),
+    );
+    if (deleted == true && mounted) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('App uploaded policy deleted securely.'),
+          backgroundColor: AppTheme.emeraldGreen,
+        ),
+      );
+      _loadPendingPolicies();
     }
   }
 
@@ -1510,6 +1538,18 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.end,
                                     children: [
+                                      if (ApiClient.isPrimaryAdmin) ...[
+                                        OutlinedButton.icon(
+                                          onPressed: () => _deleteUploadedPolicy(p),
+                                          icon: const Icon(Icons.delete_outline, size: 16),
+                                          label: const Text('Delete'),
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: AppTheme.rubyRed,
+                                            side: const BorderSide(color: AppTheme.rubyRed),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                      ],
                                       OutlinedButton.icon(
                                         onPressed: () => _rejectPolicy(p),
                                         icon: const Icon(Icons.close, size: 16),

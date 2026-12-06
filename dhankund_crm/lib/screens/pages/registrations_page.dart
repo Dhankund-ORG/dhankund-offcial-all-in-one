@@ -144,7 +144,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
     }
   }
 
-  Future<void> _handleDeleteUser(Map<String, dynamic> reg) async {
+  Future<void> _handleDeleteUser(Map<String, dynamic> reg, {bool closeDetailsDialog = true}) async {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     
     final bool? success = await showDialog<bool>(
@@ -174,7 +174,9 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
           backgroundColor: AppTheme.emeraldGreen,
         ),
       );
-      Navigator.of(context).pop(); // Close the detail dialog
+      if (closeDetailsDialog && mounted) {
+        Navigator.of(context).pop(); // Close the detail dialog
+      }
       _loadRegistrations(); // Refresh list
     }
   }
@@ -554,7 +556,15 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   _buildStatusChip(reg['status']),
-                                  const SizedBox(width: 12),
+                                  if (ApiClient.isPrimaryAdmin) ...[
+                                    const SizedBox(width: 8),
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline, size: 19, color: AppTheme.rubyRed),
+                                      tooltip: 'Delete Registration',
+                                      onPressed: () => _handleDeleteUser(reg, closeDetailsDialog: false),
+                                    ),
+                                  ],
+                                  const SizedBox(width: 8),
                                   const Icon(Icons.arrow_forward_ios, size: 16, color: AppTheme.textSecondary),
                                 ],
                               ),

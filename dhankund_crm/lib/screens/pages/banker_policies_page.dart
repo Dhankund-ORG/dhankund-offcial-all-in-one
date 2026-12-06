@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import '../../theme/app_theme.dart';
 import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
+import '../../widgets/secure_delete_dialog.dart';
 
 class BankerPoliciesPage extends StatefulWidget {
   const BankerPoliciesPage({super.key});
@@ -56,6 +57,33 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
         _policies = data;
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _deletePolicy(Map<String, dynamic> policy) async {
+    final id = (policy['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final bankName = (policy['bank_name'] ?? 'Bank Policy').toString();
+    final messenger = ScaffoldMessenger.of(context);
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => SecureDeleteDialog(
+        title: 'Delete Banker Policy',
+        content: 'Are you sure you want to permanently delete the policy for "$bankName"? This action cannot be undone.',
+        onDeleteConfirmed: () async {
+          await _apiService.deleteBankPolicy(id);
+        },
+      ),
+    );
+    if (deleted == true && mounted) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Banker policy deleted securely.'),
+          backgroundColor: AppTheme.emeraldGreen,
+        ),
+      );
+      _loadPolicies();
     }
   }
 
@@ -1703,10 +1731,21 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                   ),
                 ],
               ),
-              IconButton(
-                icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.textSecondary),
-                onPressed: () => _showPolicyDialog(existingPolicy: policy),
-                tooltip: 'Edit Policy',
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.textSecondary),
+                    onPressed: () => _showPolicyDialog(existingPolicy: policy),
+                    tooltip: 'Edit Policy',
+                  ),
+                  if (ApiClient.isPrimaryAdmin)
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.rubyRed),
+                      onPressed: () => _deletePolicy(policy),
+                      tooltip: 'Delete Policy',
+                    ),
+                ],
               ),
             ],
           ),

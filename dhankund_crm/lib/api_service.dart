@@ -834,6 +834,18 @@ class ApiService {
     await ApiClient.delete('/api/v1/daily-leads/' + id);
   }
 
+  Future<void> deleteLoanApplication(String id) async {
+    await ApiClient.delete('/api/v1/loans/' + id);
+  }
+
+  Future<void> deleteReferral(String id) async {
+    await ApiClient.delete('/api/v1/referrals/' + id);
+  }
+
+  Future<void> deleteBankPolicy(String id) async {
+    await ApiClient.delete('/api/v1/bank-policies/' + id);
+  }
+
   Future<Map<String, dynamic>> convertDailyLeadToLoan(String id, [Map<String, dynamic>? overrides]) async {
     final res = await ApiClient.post('/api/v1/daily-leads/' + id + '/convert-to-loan', overrides ?? const {});
     if (res is Map) return res.cast<String, dynamic>();

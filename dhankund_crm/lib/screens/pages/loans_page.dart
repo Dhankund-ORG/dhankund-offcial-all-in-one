@@ -5,6 +5,7 @@ import '../../theme/app_theme.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../cloudflare_r2_service.dart';
+import '../../widgets/secure_delete_dialog.dart';
 
 class LoansPage extends StatefulWidget {
   const LoansPage({super.key});
@@ -151,6 +152,33 @@ class _LoansPageState extends State<LoansPage> {
     } catch (e) {
       debugPrint("Error updating loan application: $e");
       setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _deleteLoan(Map<String, dynamic> app) async {
+    final id = (app['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final name = (app['full_name'] ?? 'Loan Lead').toString();
+    final messenger = ScaffoldMessenger.of(context);
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => SecureDeleteDialog(
+        title: 'Delete Loan Pipeline Lead',
+        content: 'Are you sure you want to permanently delete the loan lead for "$name"? This action cannot be undone.',
+        onDeleteConfirmed: () async {
+          await _apiService.deleteLoanApplication(id);
+        },
+      ),
+    );
+    if (deleted == true && mounted) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Loan pipeline lead deleted securely.'),
+          backgroundColor: AppTheme.emeraldGreen,
+        ),
+      );
+      _loadApplications();
     }
   }
 
@@ -2229,6 +2257,14 @@ class _LoansPageState extends State<LoansPage> {
                                             onPressed: () => _showAddLeadDialog(existingLead: app),
                                             tooltip: 'Edit Lead Details',
                                           ),
+                                          if (ApiClient.isPrimaryAdmin) ...[
+                                            const SizedBox(width: 4),
+                                            IconButton(
+                                              icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 20),
+                                              onPressed: () => _deleteLoan(app),
+                                              tooltip: 'Delete Lead',
+                                            ),
+                                          ],
                                           const SizedBox(width: 8),
                                           DropdownButton<String>(
                                             value: _normalizeStatus(status),

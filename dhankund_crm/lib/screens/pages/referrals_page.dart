@@ -3,6 +3,7 @@ import '../../api_service.dart';
 import '../../referral_payout.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/secure_delete_dialog.dart';
 
 class ReferralsPage extends StatefulWidget {
   final VoidCallback? onNavigateToLoanPipeline;
@@ -103,6 +104,33 @@ class _ReferralsPageState extends State<ReferralsPage> {
           backgroundColor: AppTheme.rubyRed,
         ),
       );
+    }
+  }
+
+  Future<void> _deleteReferral(Map<String, dynamic> ref) async {
+    final id = (ref['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final name = (ref['friend_name'] ?? 'Referral').toString();
+    final messenger = ScaffoldMessenger.of(context);
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => SecureDeleteDialog(
+        title: 'Delete Referral / Payout Lead',
+        content: 'Are you sure you want to permanently delete the referral record for "$name"? This action cannot be undone.',
+        onDeleteConfirmed: () async {
+          await _apiService.deleteReferral(id);
+        },
+      ),
+    );
+    if (deleted == true && mounted) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Referral lead deleted securely.'),
+          backgroundColor: AppTheme.emeraldGreen,
+        ),
+      );
+      _loadReferralData();
     }
   }
 
@@ -1094,6 +1122,14 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                       }
                                     },
                                   ),
+                                  if (ApiClient.isPrimaryAdmin) ...[
+                                    const SizedBox(width: 8),
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 20),
+                                      tooltip: 'Delete Referral',
+                                      onPressed: () => _deleteReferral(ref),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

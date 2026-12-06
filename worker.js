@@ -1936,6 +1936,16 @@ app.put('/api/v1/loans/:id', requireAdmin, async function (c) {
   return c.json({ success: true });
 });
 app.patch('/api/v1/loans/:id/status', requireAdmin, async function (c) { const id = c.req.param('id'); const b = await readJson(c); await updateRow(c.env, 'loan_applications', 'id', id, { status: (b.status || 'Pending').toString(), updated_at: nowIso() }); return c.json({ success: true }); });
+app.delete('/api/v1/loans/:id', requireAdmin, requirePrimaryAdmin, async function (c) {
+  const id = c.req.param('id');
+  const existing = await first(c.env, 'SELECT id FROM loan_applications WHERE id = ?', [id]);
+  if (!existing) return c.json({ error: 'Loan application not found' }, 404);
+  await run(c.env, 'DELETE FROM loan_applications WHERE id = ?', [id]);
+  try {
+    await run(c.env, 'UPDATE daily_leads SET converted_loan_id = NULL, converted_at = NULL WHERE converted_loan_id = ?', [id]);
+  } catch (_) {}
+  return c.json({ success: true });
+});
 app.get('/api/v1/referrals', requireAdmin, async function (c) {
   await ensureReferralSchema(c.env);
   const [rows, usersRows] = await Promise.all([
@@ -1955,8 +1965,22 @@ app.get('/api/v1/referrals', requireAdmin, async function (c) {
   return c.json(boolify(mapped, ['consent_given']));
 });
 app.patch('/api/v1/referrals/:id/status', requireAdmin, async function (c) { const id = c.req.param('id'); const b = await readJson(c); await updateRow(c.env, 'referrals', 'id', id, { status: (b.status || 'Invited').toString() }); return c.json({ success: true }); });
+app.delete('/api/v1/referrals/:id', requireAdmin, requirePrimaryAdmin, async function (c) {
+  const id = c.req.param('id');
+  const existing = await first(c.env, 'SELECT id FROM referrals WHERE id = ?', [id]);
+  if (!existing) return c.json({ error: 'Referral not found' }, 404);
+  await run(c.env, 'DELETE FROM referrals WHERE id = ?', [id]);
+  return c.json({ success: true });
+});
 app.post('/api/v1/bank-policies', requireAdmin, async function (c) { await ensureBankPolicySchema(c.env); const b = await readJson(c); const id = randomId(); await insertRow(c.env, 'bank_policies', Object.assign({ id: id }, policyColumns(b))); return c.json({ success: true, id: id }); });
 app.put('/api/v1/bank-policies/:id', requireAdmin, async function (c) { await ensureBankPolicySchema(c.env); const id = c.req.param('id'); const b = await readJson(c); await updateRow(c.env, 'bank_policies', 'id', id, policyColumns(b)); return c.json({ success: true }); });
+app.delete('/api/v1/bank-policies/:id', requireAdmin, requirePrimaryAdmin, async function (c) {
+  const id = c.req.param('id');
+  const existing = await first(c.env, 'SELECT id FROM bank_policies WHERE id = ?', [id]);
+  if (!existing) return c.json({ error: 'Bank policy not found' }, 404);
+  await run(c.env, 'DELETE FROM bank_policies WHERE id = ?', [id]);
+  return c.json({ success: true });
+});
 
 // ---------- Excel / CSV Pin Code Parser Helper ----------
 async function extractPincodesFromBuffer(uint8) {
