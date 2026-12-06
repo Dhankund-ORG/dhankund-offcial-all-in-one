@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_flutter_app/presentation/shared/my_profile_screen.dart';
+import 'package:my_flutter_app/presentation/shared/my_loan_dashboard_screen.dart';
+import 'package:my_flutter_app/presentation/b2b_network/banker_new_customers_screen.dart';
 import 'package:my_flutter_app/services/api_service.dart';
 
 void main() {
@@ -170,6 +172,81 @@ void main() {
 
       expect(comment['text'], isNotEmpty);
       expect(comment['role'], 'Banker');
+    });
+
+    test('isBankerRole identifies banker roles and excludes non-bankers', () {
+      expect(isBankerRole(profile: {'role': 'Banker'}), isTrue);
+      expect(isBankerRole(profile: {'role': 'banker'}), isTrue);
+      expect(isBankerRole(profile: {'partnerType': 'Bank Employee'}), isTrue);
+      expect(isBankerRole(cachedRole: 'Banker'), isTrue);
+      expect(isBankerRole(profile: {'role': 'DSA'}), isFalse);
+      expect(isBankerRole(profile: {'role': 'Customer'}), isFalse);
+      expect(isBankerRole(profile: {'role': 'Partner'}), isFalse);
+      expect(isBankerRole(profile: {'role': 'Admin'}), isFalse);
+    });
+
+    testWidgets('BankerFreshFilesPopup renders forwarded files and allows processing status update', (WidgetTester tester) async {
+      String? updatedId;
+      String? updatedStatus;
+      String? updatedRemarks;
+      bool onUpdatedCalled = false;
+
+      final sampleFiles = [
+        {
+          'id': 'bsf_001',
+          'lead_id': '0712261430000001',
+          'customer_name': 'Ramesh Verma',
+          'customer_mobile': '9876543210',
+          'loan_type': 'Business Loan',
+          'loan_amount': 2500000,
+          'cibil_score': 780,
+          'employment_type': 'Self Employed',
+          'city': 'Indore',
+          'document_url': 'https://api.dhankund.com/api/v1/download/sample.pdf',
+          'policy_notes': 'Matches HDFC Business Loan policy',
+          'status': 'New',
+        },
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BankerFreshFilesPopup(
+              fetchFilesOverride: () async => sampleFiles,
+              updateStatusOverride: (id, status, {remarks}) async {
+                updatedId = id;
+                updatedStatus = status;
+                updatedRemarks = remarks;
+              },
+              onUpdated: () => onUpdatedCalled = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Fetch Fresh Files from Dhankund'), findsOneWidget);
+      expect(find.text('Ramesh Verma'), findsOneWidget);
+      expect(find.text('Lead: 0712261430000001'), findsOneWidget);
+      expect(find.text('Business Loan'), findsOneWidget);
+      expect(find.text('View Documents'), findsOneWidget);
+      expect(find.text('Process / Update'), findsOneWidget);
+
+      await tester.tap(find.text('Process / Update'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Process File & Update Status'), findsOneWidget);
+      await tester.tap(find.text('In Review').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Logged in bank portal');
+      await tester.tap(find.text('Save & Update'));
+      await tester.pumpAndSettle();
+
+      expect(updatedId, 'bsf_001');
+      expect(updatedStatus, 'In Review');
+      expect(updatedRemarks, 'Logged in bank portal');
+      expect(onUpdatedCalled, isTrue);
     });
   });
 }

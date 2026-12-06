@@ -2,6 +2,127 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:my_flutter_app/services/api_service.dart';
 
+typedef BankerFilesFetcher = Future<List<Map<String, dynamic>>> Function();
+typedef BankerFileStatusUpdater = Future<void> Function(String id, String status, {String? remarks});
+
+Future<void> showFetchFreshFilesPopup(
+  BuildContext context, {
+  VoidCallback? onUpdated,
+  BankerFilesFetcher? fetchFilesOverride,
+  BankerFileStatusUpdater? updateStatusOverride,
+}) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    builder: (ctx) => BankerFreshFilesPopup(
+      onUpdated: onUpdated,
+      fetchFilesOverride: fetchFilesOverride,
+      updateStatusOverride: updateStatusOverride,
+    ),
+  );
+}
+
+class BankerFreshFilesPopup extends StatefulWidget {
+  final VoidCallback? onUpdated;
+  final BankerFilesFetcher? fetchFilesOverride;
+  final BankerFileStatusUpdater? updateStatusOverride;
+
+  const BankerFreshFilesPopup({
+    super.key,
+    this.onUpdated,
+    this.fetchFilesOverride,
+    this.updateStatusOverride,
+  });
+
+  @override
+  State<BankerFreshFilesPopup> createState() => _BankerFreshFilesPopupState();
+}
+
+class _BankerFreshFilesPopupState extends State<BankerFreshFilesPopup> {
+  final GlobalKey<BankerSharedFilesViewState> _listKey = GlobalKey<BankerSharedFilesViewState>();
+
+  @override
+  Widget build(BuildContext context) {
+    final screenSize = MediaQuery.of(context).size;
+    final dialogHeight = (screenSize.height * 0.84).clamp(420.0, 760.0);
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      clipBehavior: Clip.antiAlias,
+      backgroundColor: const Color(0xFFF4F6F9),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 680, maxHeight: dialogHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.max,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(18, 16, 10, 14),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF093A7A), Color(0xFF13549E)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.folder_shared_rounded, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Fetch Fresh Files from Dhankund',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'CRM forwarded loan files ready for your processing',
+                          style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.refresh, color: Colors.white),
+                    tooltip: 'Refresh Files',
+                    onPressed: () => _listKey.currentState?.loadFiles(),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: BankerSharedFilesView(
+                key: _listKey,
+                onUpdated: widget.onUpdated,
+                fetchFilesOverride: widget.fetchFilesOverride,
+                updateStatusOverride: widget.updateStatusOverride,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class BankerNewCustomersScreen extends StatefulWidget {
   const BankerNewCustomersScreen({super.key});
 
@@ -10,6 +131,51 @@ class BankerNewCustomersScreen extends StatefulWidget {
 }
 
 class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
+  final GlobalKey<BankerSharedFilesViewState> _listKey = GlobalKey<BankerSharedFilesViewState>();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F6F9),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: false,
+        iconTheme: const IconThemeData(color: Color(0xFF093A7A)),
+        title: const Text(
+          'NEW CUSTOMER FOR YOU',
+          style: TextStyle(color: Color(0xFF093A7A), fontWeight: FontWeight.bold, fontSize: 17),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh Leads',
+            onPressed: () => _listKey.currentState?.loadFiles(),
+          ),
+        ],
+      ),
+      body: BankerSharedFilesView(key: _listKey),
+    );
+  }
+}
+
+class BankerSharedFilesView extends StatefulWidget {
+  final VoidCallback? onUpdated;
+  final BankerFilesFetcher? fetchFilesOverride;
+  final BankerFileStatusUpdater? updateStatusOverride;
+
+  const BankerSharedFilesView({
+    super.key,
+    this.onUpdated,
+    this.fetchFilesOverride,
+    this.updateStatusOverride,
+  });
+
+  @override
+  State<BankerSharedFilesView> createState() => BankerSharedFilesViewState();
+}
+
+class BankerSharedFilesViewState extends State<BankerSharedFilesView> {
   final ApiService _api = ApiService();
   bool _isLoading = true;
   String? _error;
@@ -19,21 +185,26 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
   @override
   void initState() {
     super.initState();
-    _loadFiles();
+    loadFiles();
   }
 
-  Future<void> _loadFiles() async {
+  Future<void> loadFiles() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _error = null;
     });
     try {
-      final list = await _api.fetchBankerSharedFiles();
+      final list = widget.fetchFilesOverride != null
+          ? await widget.fetchFilesOverride!()
+          : await _api.fetchBankerSharedFiles();
+      if (!mounted) return;
       setState(() {
         _allFiles = list;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _isLoading = false;
@@ -148,7 +319,7 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Update File Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                  const Text('Process File & Update Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                   IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
                 ],
               ),
@@ -201,16 +372,28 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
                       : () async {
                           setSheetState(() => isSaving = true);
                           try {
-                            await _api.updateBankerSharedFileStatus(id, currentStatus, remarks: remarksCtrl.text.trim());
-                            if (mounted) {
+                            final remarks = remarksCtrl.text.trim();
+                            if (widget.updateStatusOverride != null) {
+                              await widget.updateStatusOverride!(id, currentStatus, remarks: remarks);
+                            } else {
+                              await _api.updateBankerSharedFileStatus(id, currentStatus, remarks: remarks);
+                            }
+                            if (ctx.mounted) {
                               Navigator.pop(ctx);
-                              _loadFiles();
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('File status updated successfully!')));
+                            }
+                            if (mounted) {
+                              loadFiles();
+                              widget.onUpdated?.call();
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                const SnackBar(content: Text('File status updated successfully!')),
+                              );
                             }
                           } catch (e) {
                             setSheetState(() => isSaving = false);
                             if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to update status: $e')));
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                SnackBar(content: Text('Failed to update status: $e')),
+                              );
                             }
                           }
                         },
@@ -229,112 +412,89 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF4F6F9),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: false,
-        iconTheme: const IconThemeData(color: Color(0xFF093A7A)),
-        title: const Text(
-          'NEW CUSTOMER FOR YOU',
-          style: TextStyle(color: Color(0xFF093A7A), fontWeight: FontWeight.bold, fontSize: 17),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh Leads',
-            onPressed: _loadFiles,
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Filter Chips Row
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: ['All', 'New', 'In Review', 'Sanctioned', 'Disbursed', 'Rejected'].map((filter) {
-                  final isSelected = _selectedFilter == filter;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(filter),
-                      selected: isSelected,
-                      selectedColor: const Color(0xFF093A7A).withOpacity(0.12),
-                      labelStyle: TextStyle(
-                        color: isSelected ? const Color(0xFF093A7A) : Colors.grey[700],
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                        fontSize: 12,
-                      ),
-                      onSelected: (val) {
-                        setState(() => _selectedFilter = filter);
-                      },
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['All', 'New', 'In Review', 'Sanctioned', 'Disbursed', 'Rejected'].map((filter) {
+                final isSelected = _selectedFilter == filter;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    label: Text(filter),
+                    selected: isSelected,
+                    selectedColor: const Color(0xFF093A7A).withOpacity(0.12),
+                    labelStyle: TextStyle(
+                      color: isSelected ? const Color(0xFF093A7A) : Colors.grey[700],
+                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                      fontSize: 12,
                     ),
-                  );
-                }).toList(),
-              ),
+                    onSelected: (val) {
+                      setState(() => _selectedFilter = filter);
+                    },
+                  ),
+                );
+              }).toList(),
             ),
           ),
-          const Divider(height: 1, color: Color(0xFFEFEFEF)),
-
-          // Body Content
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: Color(0xFF093A7A)))
-                : _error != null
-                    ? Center(
+        ),
+        const Divider(height: 1, color: Color(0xFFEFEFEF)),
+        Expanded(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator(color: Color(0xFF093A7A)))
+              : _error != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
                             const SizedBox(height: 12),
-                            Text('Error: $_error', style: const TextStyle(color: Colors.red)),
+                            Text('Error: $_error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
                             const SizedBox(height: 16),
-                            ElevatedButton(onPressed: _loadFiles, child: const Text('Retry')),
+                            ElevatedButton(onPressed: loadFiles, child: const Text('Retry')),
                           ],
                         ),
-                      )
-                    : _filteredFiles.isEmpty
-                        ? RefreshIndicator(
-                            onRefresh: _loadFiles,
-                            child: ListView(
-                              padding: const EdgeInsets.all(32),
-                              children: [
-                                const SizedBox(height: 60),
-                                Icon(Icons.person_pin_circle_outlined, size: 72, color: Colors.grey[300]),
-                                const SizedBox(height: 16),
-                                const Text(
-                                  'No Suitable Customer Files Yet',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Color(0xFF2C3E50)),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'When customer loan applications matching your bank policy are registered on Dhankund CRM, they will be forwarded directly to your account here.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: Colors.grey[600], fontSize: 13, height: 1.4),
-                                ),
-                              ],
-                            ),
-                          )
-                        : RefreshIndicator(
-                            onRefresh: _loadFiles,
-                            child: ListView.builder(
-                              padding: const EdgeInsets.all(16),
-                              itemCount: _filteredFiles.length,
-                              itemBuilder: (context, index) {
-                                final file = _filteredFiles[index];
-                                return _buildCustomerCard(file);
-                              },
-                            ),
+                      ),
+                    )
+                  : _filteredFiles.isEmpty
+                      ? RefreshIndicator(
+                          onRefresh: loadFiles,
+                          child: ListView(
+                            padding: const EdgeInsets.all(32),
+                            children: [
+                              const SizedBox(height: 40),
+                              Icon(Icons.folder_open_outlined, size: 68, color: Colors.grey[300]),
+                              const SizedBox(height: 16),
+                              const Text(
+                                'No Fresh Files from Dhankund Yet',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF2C3E50)),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Whenever Dhankund CRM forwards customer loan files to your account, they will appear right here for quick review and processing.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.grey[600], fontSize: 13, height: 1.4),
+                              ),
+                            ],
                           ),
-          ),
-        ],
-      ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: loadFiles,
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(14),
+                            itemCount: _filteredFiles.length,
+                            itemBuilder: (context, index) => _buildCustomerCard(_filteredFiles[index]),
+                          ),
+                        ),
+        ),
+      ],
     );
   }
 
@@ -354,7 +514,7 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
     final remarks = (file['banker_remarks'] ?? '').toString();
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -368,30 +528,33 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
         border: Border.all(color: const Color(0xFFE8EEF5)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(15),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top Row: Lead ID & Status Badge
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF093A7A).withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Lead: $leadId',
-                    style: const TextStyle(
-                      color: Color(0xFF093A7A),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      letterSpacing: 0.5,
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF093A7A).withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Lead: $leadId',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF093A7A),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        letterSpacing: 0.4,
+                      ),
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -407,8 +570,6 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
               ],
             ),
             const SizedBox(height: 12),
-
-            // Customer Name & Contact Actions
             Row(
               children: [
                 CircleAvatar(
@@ -445,8 +606,6 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
               ],
             ),
             const Divider(height: 20, color: Color(0xFFF1F5F9)),
-
-            // Loan Details Grid
             Row(
               children: [
                 Expanded(
@@ -486,12 +645,10 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
                   ),
               ],
             ),
-
             if (employment.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text('Employment: $employment', style: TextStyle(color: Colors.grey[700], fontSize: 12)),
             ],
-
             if (notes.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
@@ -505,7 +662,6 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
                 child: Text('Policy Match Note: $notes', style: const TextStyle(color: Color(0xFF92400E), fontSize: 11)),
               ),
             ],
-
             if (remarks.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
@@ -519,10 +675,7 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
                 child: Text('Your Remarks: $remarks', style: const TextStyle(color: Color(0xFF166534), fontSize: 11)),
               ),
             ],
-
             const SizedBox(height: 14),
-
-            // Action Buttons Row
             Row(
               children: [
                 if (docUrl.isNotEmpty) ...[
@@ -547,7 +700,7 @@ class _BankerNewCustomersScreenState extends State<BankerNewCustomersScreen> {
                     ),
                     onPressed: () => _showStatusDialog(file),
                     icon: const Icon(Icons.edit, size: 16, color: Colors.white),
-                    label: const Text('Update Status', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                    label: const Text('Process / Update', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
                   ),
                 ),
               ],

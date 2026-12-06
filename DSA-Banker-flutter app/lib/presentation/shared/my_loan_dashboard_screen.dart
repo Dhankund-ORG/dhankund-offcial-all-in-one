@@ -10,9 +10,22 @@ import 'package:my_flutter_app/presentation/customer_app/emi_calculator_screen.d
 import 'package:my_flutter_app/presentation/customer_app/insurance_application_screen.dart';
 import 'package:my_flutter_app/presentation/customer_app/my_loans_screen.dart';
 import 'package:my_flutter_app/presentation/shared/help_support_screen.dart';
+import 'package:my_flutter_app/presentation/b2b_network/banker_new_customers_screen.dart';
+
+bool isBankerRole({Map<String, dynamic>? profile, String? cachedRole}) {
+  final role = (profile?['role'] ??
+          profile?['partnerType'] ??
+          profile?['partner_type'] ??
+          cachedRole ??
+          '')
+      .toString()
+      .toLowerCase();
+  return role.contains('bank');
+}
 
 class MyLoanDashboardScreen extends StatefulWidget {
-  const MyLoanDashboardScreen({super.key});
+  final String? userRole;
+  const MyLoanDashboardScreen({super.key, this.userRole});
   @override
   State<MyLoanDashboardScreen> createState() => _MyLoanDashboardScreenState();
 }
@@ -47,9 +60,35 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
   List<Map<String, dynamic>> _recentLoans = [];
   bool _isLoansLoading = true;
   String? _loansError;
+  bool _isBanker = false;
+  int _freshFilesCount = 0;
+  int _totalSharedFilesCount = 0;
 
   @override
-  void initState() { super.initState(); _fetchUserName(); _fetchBanners(); _fetchRecentLoans(); }
+  void initState() {
+    super.initState();
+    _isBanker = isBankerRole(cachedRole: widget.userRole ?? ApiClient.currentUserRole);
+    _fetchUserName();
+    _fetchBanners();
+    _fetchRecentLoans();
+    if (_isBanker) {
+      _fetchBankerSharedFilesCount();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MyLoanDashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.userRole != widget.userRole) {
+      final banker = isBankerRole(cachedRole: widget.userRole ?? ApiClient.currentUserRole);
+      if (banker != _isBanker) {
+        setState(() => _isBanker = banker);
+        if (banker) {
+          _fetchBankerSharedFilesCount();
+        }
+      }
+    }
+  }
   @override
   void dispose() { _adTimer?.cancel(); _adController.dispose(); super.dispose(); }
 
@@ -92,12 +131,52 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
       final p = await _api.fetchMyProfile();
       String name = (p['name'] ?? ApiClient.currentUserName ?? 'User').toString();
       if (name.contains(' ')) name = name.split(' ')[0];
-      if (mounted) setState(() => _userName = name);
+      final banker = isBankerRole(profile: p, cachedRole: ApiClient.currentUserRole);
+      if (mounted) {
+        setState(() {
+          _userName = name;
+          _isBanker = banker;
+        });
+      }
+      if (banker) {
+        _fetchBankerSharedFilesCount();
+      }
     } catch (_) {
       String name = (ApiClient.currentUserName ?? 'User').toString();
       if (name.contains(' ')) name = name.split(' ')[0];
-      if (mounted) setState(() => _userName = name);
+      final banker = isBankerRole(cachedRole: ApiClient.currentUserRole);
+      if (mounted) {
+        setState(() {
+          _userName = name;
+          _isBanker = banker;
+        });
+      }
+      if (banker) {
+        _fetchBankerSharedFilesCount();
+      }
     }
+  }
+
+  Future<void> _fetchBankerSharedFilesCount() async {
+    try {
+      final files = await _api.fetchBankerSharedFiles();
+      final newCount = files
+          .where((f) => (f['status'] ?? 'New').toString().toLowerCase() == 'new')
+          .length;
+      if (mounted) {
+        setState(() {
+          _totalSharedFilesCount = files.length;
+          _freshFilesCount = newCount;
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _openFreshFilesPopup() {
+    showFetchFreshFilesPopup(
+      context,
+      onUpdated: _fetchBankerSharedFilesCount,
+    );
   }
 
   Future<void> _fetchRecentLoans() async {
@@ -171,8 +250,96 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
     );
   }
 
+  Widget _buildBankerFreshFilesCard() {
+    final badgeText = _freshFilesCount > 0
+        ? '$_freshFilesCount New'
+        : (_totalSharedFilesCount > 0 ? '$_totalSharedFilesCount Files' : 'Open');
+    final subtitleText = _freshFilesCount > 0
+        ? '$_freshFilesCount fresh CRM file${_freshFilesCount == 1 ? '' : 's'} waiting for review & processing'
+        : 'View & process customer loan files forwarded from Dhankund CRM';
+
+    return GestureDetector(
+      onTap: _openFreshFilesPopup,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF0F766E), Color(0xFF093A7A)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF093A7A).withOpacity(0.22),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.folder_shared_rounded, color: Colors.white, size: 24),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Fetch Fresh Files from Dhankund',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      fontSize: 14,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitleText,
+                    style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: _freshFilesCount > 0 ? const Color(0xFFF59E0B) : Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                badgeText,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 15),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildUtilityBanner() {
     return Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Column(children: [
+      if (_isBanker) ...[
+        _buildBankerFreshFilesCard(),
+        const SizedBox(height: 16),
+      ],
       Row(children: [
         Expanded(child: GestureDetector(onTap: _openEmiCalculator, child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF093A7A).withOpacity(0.1), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF093A7A).withOpacity(0.2))), child: const Row(children: [Icon(Icons.calculate, color: Color(0xFF093A7A)), SizedBox(width: 12), Expanded(child: Text('EMI Calculator', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF093A7A))))])))),
         const SizedBox(width: 16),
