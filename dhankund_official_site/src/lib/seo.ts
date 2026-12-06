@@ -2,31 +2,34 @@ import type { Metadata } from "next";
 
 export const SITE_URL = "https://www.dhankund.com";
 export const COMPANY_NAME = "Dhankund Global Private Limited";
-export const SHORT_NAME = "Dhankund";
+export const GROUP_COMPANY_NAME = "Dhankund Loan Service";
+export const SHORT_NAME = "Dhankund Global Private Limited";
 
 export const DEFAULT_TITLE =
-  "Dhankund Global | Loans, DSA Network & Business Consulting";
+  "Dhankund Global Private Limited | Corporate DSA Firm, All-India Loans & Project Finance (₹5 Cr – ₹500 Cr)";
 
 export const DEFAULT_DESCRIPTION =
-  "Dhankund Global offers personal, home and business loans, loan-against-property support and a pan-India DSA partner network from Indore.";
+  "Dhankund Global Private Limited (Dhankund Loan Service) is an all-India corporate DSA firm connecting DSAs, bankers, builders, and borrowers with Government Banks, Private Banks & NBFCs for retail loans, builder finance, and ₹5 Cr to ₹500 Cr business project loans.";
 
 export const OG_IMAGE = {
   url: "/og-image.png",
   width: 1200,
   height: 630,
-  alt: "Dhankund Global — loan solutions, DSA network and business consulting",
+  alt: "Dhankund Global Private Limited — Corporate DSA Network, Builder Loans & Project Finance across India",
 };
 
 export const SITE_KEYWORDS = [
-  "Dhankund",
-  "Dhankund Global",
-  "personal loan Indore",
-  "home loan India",
-  "business loan Indore",
-  "loan against property",
-  "DSA partner network",
-  "loan consultant Indore",
-  "financial consulting India",
+  "Dhankund Global Private Limited",
+  "Dhankund Loan Service",
+  "Corporate DSA firm India",
+  "All India DSA network",
+  "project loan 5 crore to 500 crore India",
+  "large business project loan India",
+  "builder loan India",
+  "government private bank NBFC DSA tie up",
+  "highest DSA loan payout India",
+  "home loan business loan LAP Indore India",
+  "loan consultant India",
 ];
 
 type PageMetaInput = {

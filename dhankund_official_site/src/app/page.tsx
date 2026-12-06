@@ -1,122 +1,189 @@
 import Link from "next/link";
-import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, pageMetadata } from "@/lib/seo";
+import Image from "next/image";
+import {
+  COMPANY_NAME,
+  DEFAULT_DESCRIPTION,
+  DEFAULT_TITLE,
+  GROUP_COMPANY_NAME,
+  pageMetadata,
+} from "@/lib/seo";
 
 export const metadata = pageMetadata({
   title: DEFAULT_TITLE,
   description: DEFAULT_DESCRIPTION,
   path: "/",
   keywords: [
-    "Dhankund Global",
-    "personal loan Indore",
-    "home loan India",
-    "business loan Indore",
-    "loan against property",
-    "DSA partner network India",
-    "loan consultant Indore",
+    "Dhankund Global Private Limited",
+    "Dhankund Loan Service",
+    "Corporate DSA firm India",
+    "All India DSA network",
+    "Government Private Bank NBFC loan tie up",
+    "Builder loan India",
+    "Project loan 5 crore to 500 crore",
+    "DSA high payout India",
+    "Business loan Home loan LAP India",
   ],
 });
 
-const services = [
+const corporatePillars = [
   {
-    title: "Personal Loans",
-    description:
-      "Quick finance for medical, travel, education or any planned expense, matched to your income and repayment comfort.",
-    href: "/contact",
-    icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
-    tint: "bg-blue-100 text-primary",
+    badge: "PAN-INDIA REACH",
+    title: "Corporate DSA Firm",
+    detail:
+      "Connecting DSAs & bankers across India for healthy loan services and structured, transparent loan payouts.",
   },
   {
-    title: "Home Loans",
-    description:
-      "Home purchase, construction, balance transfer and top-up support with competitive rates from partner banks and NBFCs.",
-    href: "/contact",
-    icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6",
-    tint: "bg-emerald-100 text-emerald-700",
+    badge: "MULTI-LENDER NETWORK",
+    title: "Govt, Private Banks & NBFCs",
+    detail:
+      "Corporate-level connectivity with Public Sector Banks, Private Banks, Housing Finance Companies & leading NBFCs.",
   },
   {
-    title: "Business Loans",
-    description:
-      "Working-capital and expansion funding for proprietors, MSMEs and growing businesses, with clear documentation guidance.",
-    href: "/contact",
-    icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z",
-    tint: "bg-indigo-100 text-indigo-700",
+    badge: "LARGE-TICKET DESK",
+    title: "₹5 Cr – ₹500 Cr Project Loans",
+    detail:
+      "Progressive pan-India execution for large business, industrial, commercial, and infrastructure project funding.",
   },
   {
-    title: "Loan Against Property",
-    description:
-      "Unlock the value of residential or commercial property without selling it, with flexible tenure options.",
-    href: "/contact",
-    icon: "M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4",
-    tint: "bg-purple-100 text-purple-700",
+    badge: "BUILDER GROWTH DESK",
+    title: "Fast & Secure Builder Loans",
+    detail:
+      "Dedicated loan execution empowering established and new builders to accelerate sales and multiply income.",
   },
 ];
 
-const reasons = [
+const services = [
   {
-    title: "Wide lender network",
+    title: "Large Business & Project Loans (₹5 Cr – ₹500 Cr)",
     description:
-      "Compare suitable offers from partner banks and NBFCs instead of visiting each one yourself.",
+      "Tailored corporate project finance, industrial expansion, commercial real estate funding, and high-value CC/OD limits structured across India in minimal turnaround time.",
+    href: "/contact",
+    icon: "M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4",
+    tint: "bg-amber-100 text-amber-800",
+    featured: true,
   },
   {
-    title: "Transparent process",
+    title: "Builder & Project Home Loans",
     description:
-      "Clear documentation, straightforward communication and guidance at every stage of the application.",
+      "Fast, secure home loan processing and project approvals for builders and new developers so buyers get smooth sanctions and builders grow their income rapidly.",
+    href: "/contact",
+    icon: "M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9v.01M9 12v.01M9 15v.01M9 18v.01",
+    tint: "bg-emerald-100 text-emerald-700",
+    featured: true,
   },
   {
-    title: "DSA-first platform",
+    title: "Business & MSME Loans",
     description:
-      "A dedicated app for Direct Selling Agents to manage leads, payouts and client relationships.",
+      "Working capital, machinery finance, overdraft limits, and expansion funding matched to your turnover across Government Banks, Private Banks, and NBFCs.",
+    href: "/contact",
+    icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z",
+    tint: "bg-indigo-100 text-indigo-700",
+    featured: false,
   },
   {
-    title: "End-to-end support",
+    title: "Home Loans & Balance Transfer",
     description:
-      "From the first eligibility check to final disbursal, one team stays with you.",
+      "Home purchase, self-construction, plot + construction, top-up, and balance transfer solutions with competitive rates and clear documentation support.",
+    href: "/contact",
+    icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6",
+    tint: "bg-blue-100 text-primary",
+    featured: false,
   },
+  {
+    title: "Loan Against Property (LAP)",
+    description:
+      "Unlock high-value capital against residential, commercial, or industrial properties with flexible tenures and corporate lender comparisons.",
+    href: "/contact",
+    icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
+    tint: "bg-purple-100 text-purple-700",
+    featured: false,
+  },
+  {
+    title: "Personal & Professional Loans",
+    description:
+      "Quick unsecured finance for salaried employees, doctors, CAs, and self-employed professionals with streamlined digital coordination.",
+    href: "/contact",
+    icon: "M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z",
+    tint: "bg-sky-100 text-sky-700",
+    featured: false,
+  },
+];
+
+const lenderCategories = [
+  {
+    title: "Government / PSU Banks",
+    description:
+      "Corporate-level coordination with India's premier public sector banks for low-interest home loans, MSME finance, and large project funding.",
+  },
+  {
+    title: "Leading Private Sector Banks",
+    description:
+      "Fast-track digital logins, higher eligibility structures, and priority corporate underwriting for retail, builder, and commercial cases.",
+  },
+  {
+    title: "Top NBFCs & Housing Finance",
+    description:
+      "Flexible credit policies, surrogate income programs, LAP, and high-ticket structured funding when standard banking norms need agility.",
+  },
+];
+
+const dsaHighlights = [
+  "Connect directly with Government Banks, Private Banks & NBFCs under one corporate DSA umbrella.",
+  "Structured, transparent, and timely loan payout system designed for serious income growth.",
+  "Fast & smart digital ecosystem connecting DSAs and Bankers across India through one platform.",
+  "Dedicated case support for retail loans, builder desks, and ₹5 Cr – ₹500 Cr corporate project files.",
+];
+
+const builderHighlights = [
+  "Fast & secure home loan processing for every buyer in your residential or commercial project.",
+  "Dedicated builder partnership model that unlocks a strong, recurring income stream for both established and new builders.",
+  "Multi-bank project approvals & buyer matching so deals close faster with zero unnecessary delays.",
+  "New builders receive hands-on banking desk support to scale bookings and multiply revenue right from their first project.",
 ];
 
 const steps = [
   {
-    title: "Share your requirement",
+    title: "Share Your Requirement or Partner Profile",
     description:
-      "Tell us the loan type, amount and city. Our team understands your profile and priorities.",
+      "Tell us your loan requirement (retail, builder, or ₹5 Cr – ₹500 Cr project finance) or register as a DSA / Builder partner.",
   },
   {
-    title: "Compare the right options",
+    title: "Corporate Multi-Bank Matching",
     description:
-      "We match your requirement with suitable lenders and explain the rates, tenure and documents.",
+      "Our specialists match your profile across Government Banks, Private Banks, and NBFCs for the strongest sanction terms and fastest TAT.",
   },
   {
-    title: "Disburse with confidence",
+    title: "Fast Sanction, Disbursal & Payout",
     description:
-      "Complete the documentation and track the application through to disbursal.",
+      "End-to-end documentation, banker coordination, smooth disbursement, and transparent payout tracking through our unified CRM & app.",
   },
 ];
 
 const faqs = [
   {
-    question: "What loan services does Dhankund provide?",
+    question: "What is Dhankund Global Private Limited?",
     answer:
-      "Dhankund helps with personal, home, business and loan-against-property applications, and connects customers with partner banks and NBFCs across India.",
+      "Dhankund Global Private Limited (along with its group division Dhankund Loan Service) is an all-India corporate DSA firm connecting DSAs, bankers, builders, and borrowers with Government Banks, Private Banks, and NBFCs for healthy loan services and structured loan payouts.",
   },
   {
-    question: "Which locations does Dhankund serve?",
+    question: "Does Dhankund handle large business and project loans?",
     answer:
-      "Our office is in Indore, Madhya Pradesh. Our partner network supports customers and DSA partners across India.",
+      "Yes. Dhankund Global Private Limited actively works across India on large business and project loans ranging from ₹5 Crore to ₹500 Crore, delivering tailored funding solutions in minimal time.",
   },
   {
-    question: "How can I join the Dhankund DSA network?",
+    question: "Why should a DSA join Dhankund Global Private Limited?",
     answer:
-      "Download the Dhankund Banker app from Google Play, register as a DSA partner, and our team will guide you through onboarding.",
+      "Anyone aiming to build strong income in the loan DSA network benefits from our corporate-level tie-ups with Government Banks, Private Banks, and NBFCs, fast banker connectivity, transparent payout tracking, and the dedicated Dhankund Banker mobile app.",
   },
   {
-    question: "How do I start a loan enquiry?",
+    question: "How does Dhankund help builders and new builders grow their income?",
     answer:
-      "Use the contact form or call our team. Share your loan type, amount and city, and we will explain the next steps.",
+      "Dhankund Global Private Limited handles buyer loans and builder finance quickly and securely, helping established and new builders close property sales faster while earning strong, reliable income from every financed unit.",
   },
   {
-    question: "Is my information safe?",
+    question: "Which locations across India does Dhankund serve?",
     answer:
-      "We use your details only to respond to your enquiry and process the requested service. See our Privacy Policy for details.",
+      "Headquartered in Indore, Madhya Pradesh, Dhankund Global Private Limited operates a fast-growing pan-India network connecting DSAs, bankers, builders, and loan applicants nationwide.",
   },
 ];
 
@@ -134,78 +201,167 @@ export default function Home() {
   return (
     <div className="flex flex-col">
       {/* Hero Section */}
-      <section className="w-full relative overflow-hidden bg-slate-50 py-20 lg:py-28">
-        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-blue-400/20 blur-[120px] rounded-full" aria-hidden="true"></div>
-        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-indigo-400/20 blur-[120px] rounded-full" aria-hidden="true"></div>
+      <section className="w-full relative overflow-hidden bg-gradient-to-b from-slate-900 via-slate-900 to-primary text-white py-20 lg:py-28">
+        <div
+          className="absolute top-[-15%] left-[-10%] w-[45%] h-[45%] bg-blue-500/20 blur-[130px] rounded-full"
+          aria-hidden="true"
+        ></div>
+        <div
+          className="absolute bottom-[-15%] right-[-10%] w-[45%] h-[45%] bg-amber-400/15 blur-[130px] rounded-full"
+          aria-hidden="true"
+        ></div>
 
         <div className="container mx-auto px-6 text-center relative z-10 animate-fade-up">
-          <p className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/80 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary mb-6">
-            <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true"></span>
-            Loans &bull; DSA Network &bull; Business Consulting
+          <div className="flex justify-center mb-6">
+            <Image
+              src="/images/dhankund-logo.png"
+              alt="Dhankund Global Private Limited official emblem"
+              width={96}
+              height={96}
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-full shadow-2xl ring-2 ring-amber-300/40 bg-white/5"
+              priority
+              unoptimized
+            />
+          </div>
+          <p className="inline-flex items-center gap-2 rounded-full border border-blue-300/30 bg-white/10 backdrop-blur-sm px-4 py-1.5 text-xs font-semibold uppercase tracking-widest text-blue-100 mb-5">
+            <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden="true"></span>
+            All-India Corporate DSA Firm &bull; {GROUP_COMPANY_NAME}
           </p>
-          <h1 className="text-4xl sm:text-5xl lg:text-7xl font-extrabold text-slate-900 tracking-tight mb-6">
-            Empower Your{" "}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-accent">
-              Financial Journey
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight mb-6 max-w-5xl mx-auto leading-tight">
+            {COMPANY_NAME}
+            <span className="block mt-2 text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-blue-200 to-emerald-300 text-2xl sm:text-4xl lg:text-5xl">
+              Connecting India&apos;s DSAs, Bankers, Builders &amp; Borrowers
             </span>
           </h1>
-          <p className="text-lg lg:text-xl text-slate-600 max-w-3xl mx-auto mb-10">
-            Dhankund Global Private Limited provides personal, home and business
-            loan support, loan-against-property guidance, and a powerful platform
-            for Direct Selling Agents (DSA) across India.
+          <p className="text-base sm:text-lg lg:text-xl text-slate-200 max-w-4xl mx-auto mb-10 leading-relaxed">
+            Connected at the corporate level with{" "}
+            <strong className="text-white">
+              Government Banks, Private Banks, and leading NBFCs
+            </strong>{" "}
+            across India. From everyday retail &amp; builder home loans to{" "}
+            <strong className="text-amber-300">
+              ₹5 Crore – ₹500 Crore Business Project Loans
+            </strong>
+            , we power fast sanctions, healthy loan services, and high-growth DSA &amp; Builder
+            payouts nationwide.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/contact" className="btn-primary w-full sm:w-auto">
-              Talk to an expert
+            <Link
+              href="/contact"
+              className="bg-amber-400 text-slate-950 hover:bg-amber-300 font-bold px-8 py-4 rounded-xl shadow-lg transition-all w-full sm:w-auto"
+            >
+              Apply for Loan / Project Finance
             </Link>
-            <a href="#services" className="btn-outline w-full sm:w-auto">
-              Explore services
+            <Link
+              href="/about"
+              className="bg-white/10 hover:bg-white/20 border border-white/30 text-white font-semibold px-8 py-4 rounded-xl transition-all w-full sm:w-auto"
+            >
+              About {COMPANY_NAME}
+            </Link>
+            <a
+              href="https://play.google.com/store/apps/details?id=com.dhankund.banker"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-8 py-4 rounded-xl transition-all w-full sm:w-auto"
+            >
+              Join DSA &amp; Banker App
             </a>
           </div>
-          <ul className="mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm font-medium text-slate-500">
-            <li>Indore-based team</li>
-            <li aria-hidden="true">&bull;</li>
-            <li>Pan-India partner network</li>
-            <li aria-hidden="true">&bull;</li>
-            <li>Transparent processing</li>
-          </ul>
+
+          {/* Corporate Scale Pillars */}
+          <div className="mt-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-left">
+            {corporatePillars.map((pillar) => (
+              <div
+                key={pillar.title}
+                className="rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-5 hover:bg-white/15 transition-colors"
+              >
+                <span className="inline-block text-[11px] font-bold tracking-wider text-amber-300 uppercase mb-2">
+                  {pillar.badge}
+                </span>
+                <h2 className="text-lg font-bold text-white mb-1.5">{pillar.title}</h2>
+                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                  {pillar.detail}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Corporate Banking Ecosystem Section */}
+      <section className="w-full py-18 bg-white border-b border-slate-100">
+        <div className="container mx-auto px-6 py-16">
+          <div className="text-center max-w-3xl mx-auto mb-12">
+            <p className="text-sm font-semibold uppercase tracking-wider text-accent mb-3">
+              Corporate-Level Banking Infrastructure
+            </p>
+            <h2 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-4">
+              Unifying the Entire Lending Sector — Fast &amp; Smart
+            </h2>
+            <p className="text-slate-600 leading-relaxed">
+              Dhankund Global Private Limited is expanding rapidly across India by digitally and
+              operationally connecting Government Banks, Private Banks, NBFCs, Bankers, Builders,
+              and DSAs on a single trusted corporate platform.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {lenderCategories.map((item) => (
+              <div
+                key={item.title}
+                className="rounded-2xl border border-slate-200 bg-slate-50 p-7 hover:shadow-lg transition-shadow"
+              >
+                <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-4 font-extrabold text-lg">
+                  &#9733;
+                </div>
+                <h3 className="text-xl font-bold text-slate-900 mb-2">{item.title}</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">{item.description}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* Services Section */}
-      <section id="services" className="w-full py-20 bg-white">
+      <section id="services" className="w-full py-20 bg-slate-50">
         <div className="container mx-auto px-6">
           <div className="text-center mb-14">
             <p className="text-sm font-semibold uppercase tracking-wider text-accent mb-3">
-              What we do
+              Comprehensive Financial Solutions
             </p>
             <h2 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-4">
-              Loan solutions built around your goals
+              From Retail Loans to ₹500 Crore Corporate Project Finance
             </h2>
-            <p className="text-slate-600 max-w-2xl mx-auto">
-              Whether you are buying a home, funding a business or managing a
-              planned expense, we help you compare the right options and move
-              forward with clarity.
+            <p className="text-slate-600 max-w-3xl mx-auto">
+              Whether you need a home loan, MSME working capital, builder finance, or a large-scale
+              business project loan from ₹5 Crore to ₹500 Crore, Dhankund Global Private Limited
+              delivers the right lender match in minimal turnaround time.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {services.map((service) => (
               <div
                 key={service.title}
-                className="group glass-panel p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col"
+                className={`group rounded-2xl p-7 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col border ${
+                  service.featured
+                    ? "bg-white border-primary/25 shadow-md"
+                    : "bg-white border-slate-200 shadow-sm"
+                }`}
               >
                 <div
                   className={`w-12 h-12 ${service.tint} rounded-xl flex items-center justify-center mb-5`}
                   aria-hidden="true"
                 >
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={service.icon} />
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d={service.icon}
+                    />
                   </svg>
                 </div>
-                <h3 className="text-lg font-bold text-slate-900 mb-2">
-                  {service.title}
-                </h3>
+                <h3 className="text-lg font-bold text-slate-900 mb-2">{service.title}</h3>
                 <p className="text-slate-600 text-sm leading-relaxed flex-1">
                   {service.description}
                 </p>
@@ -222,137 +378,127 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Why Dhankund */}
-      <section className="w-full py-20 bg-slate-50">
+      {/* Builder Loan Growth Section */}
+      <section className="w-full py-20 bg-white">
         <div className="container mx-auto px-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-wider text-accent mb-3">
-                Why Dhankund
+              <p className="text-sm font-semibold uppercase tracking-wider text-emerald-700 mb-3">
+                Fast &amp; Secure Builder Loan Desk
               </p>
-              <h2 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-4">
-                A clearer way to approach finance
+              <h2 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-5">
+                Empowering Builders &amp; New Builders to Multiply Their Income
               </h2>
               <p className="text-slate-600 leading-relaxed mb-6">
-                Loan applications can feel complicated. We simplify the process
-                by combining a wide lender network with practical, one-to-one
-                guidance from our Indore team.
+                Today, Dhankund Global Private Limited executes builder and buyer home loans in a
+                fast, secure, and corporate-managed workflow — enabling builders to earn strong
+                additional income alongside faster inventory liquidation. If you are a{" "}
+                <strong className="text-slate-900">new builder</strong>, starting your journey with
+                Dhankund gives you immediate multi-bank firepower to scale your earnings several
+                times over.
               </p>
-              <Link href="/about" className="btn-primary">
-                Learn about us
+              <ul className="space-y-3 mb-8">
+                {builderHighlights.map((item) => (
+                  <li key={item} className="flex items-start gap-3 text-slate-700 text-sm">
+                    <span
+                      className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold"
+                      aria-hidden="true"
+                    >
+                      &#10003;
+                    </span>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <Link href="/contact" className="btn-primary">
+                Partner as a Builder Today
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              {reasons.map((reason) => (
-                <div
-                  key={reason.title}
-                  className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm"
+            <div className="rounded-3xl bg-gradient-to-br from-slate-900 to-primary text-white p-8 md:p-10 shadow-xl">
+              <p className="text-xs font-bold uppercase tracking-widest text-amber-300 mb-3">
+                All-India DSA Growth Engine
+              </p>
+              <h3 className="text-2xl lg:text-3xl font-bold mb-4">
+                Build High, Sustainable Income in the Loan DSA Sector
+              </h3>
+              <p className="text-blue-100 text-sm sm:text-base leading-relaxed mb-6">
+                Anyone looking to build strong income in the loan DSA network today should partner
+                with Dhankund Global Private Limited. We combine corporate-level bank tie-ups,
+                direct banker connections, and transparent payout systems so your hard work turns
+                into consistent earnings.
+              </p>
+              <ul className="space-y-3 mb-8">
+                {dsaHighlights.map((item) => (
+                  <li key={item} className="flex items-start gap-3 text-blue-50 text-sm">
+                    <span
+                      className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-amber-400 text-slate-950 text-xs font-bold"
+                      aria-hidden="true"
+                    >
+                      &#10003;
+                    </span>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <a
+                  href="https://play.google.com/store/apps/details?id=com.dhankund.banker"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-white text-primary px-6 py-3 rounded-xl font-bold hover:bg-blue-50 transition-all text-center text-sm"
                 >
-                  <h3 className="text-base font-bold text-slate-900 mb-2">
-                    {reason.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 leading-relaxed">
-                    {reason.description}
-                  </p>
-                </div>
-              ))}
+                  Download Dhankund Banker App
+                </a>
+                <Link
+                  href="/contact"
+                  className="border border-white/40 text-white px-6 py-3 rounded-xl font-semibold hover:bg-white/10 transition-colors text-center text-sm"
+                >
+                  Register as Corporate DSA
+                </Link>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
       {/* How it works */}
-      <section className="w-full py-20 bg-white">
+      <section className="w-full py-20 bg-slate-50">
         <div className="container mx-auto px-6">
           <div className="text-center mb-14">
             <p className="text-sm font-semibold uppercase tracking-wider text-accent mb-3">
-              How it works
+              How Dhankund Works
             </p>
             <h2 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-4">
-              Three simple steps
+              Fast, Transparent &amp; Corporate-Grade Execution
             </h2>
           </div>
           <ol className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {steps.map((step, index) => (
               <li
                 key={step.title}
-                className="relative bg-slate-50 p-7 rounded-2xl border border-slate-100"
+                className="relative bg-white p-7 rounded-2xl border border-slate-200 shadow-sm"
               >
                 <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary text-white font-bold mb-4">
                   {index + 1}
                 </span>
-                <h3 className="text-lg font-bold text-slate-900 mb-2">
-                  {step.title}
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  {step.description}
-                </p>
+                <h3 className="text-lg font-bold text-slate-900 mb-2">{step.title}</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">{step.description}</p>
               </li>
             ))}
           </ol>
         </div>
       </section>
 
-      {/* DSA / App CTA */}
-      <section id="download" className="w-full py-20 bg-primary text-white">
-        <div className="container mx-auto px-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-            <div>
-              <p className="text-sm font-semibold uppercase tracking-wider text-blue-200 mb-3">
-                For DSA partners
-              </p>
-              <h2 className="text-3xl lg:text-4xl font-bold mb-6">
-                Grow your business with the Dhankund Banker app
-              </h2>
-              <p className="text-lg text-blue-100 mb-8 max-w-2xl">
-                Manage leads, track payouts and stay connected with your clients
-                from one place. The app is built for Direct Selling Agents and
-                financial partners.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-4">
-                <a
-                  href="https://play.google.com/store/apps/details?id=com.dhankund.banker"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bg-white text-primary px-7 py-3.5 rounded-xl font-bold hover:bg-blue-50 transition-all shadow-lg inline-flex items-center justify-center gap-3"
-                >
-                  <svg className="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M3.609 1.814L13.792 12l-10.183 10.186c-.166-.112-.314-.265-.432-.452L.15 13.351C-.05 13.003-.05 10.997.15 10.65L3.177 2.266c.118-.187.266-.34.432-.452zM15.419 13.627l4.088 2.378c1.332.775 1.332 2.035 0 2.81l-2.022 1.177-7.986-7.985 5.92-5.92zM15.419 10.373L9.5 4.453l7.986-7.985 2.022 1.177c1.332.775 1.332 2.035 0 2.81l-4.088 2.378zM14.61 12l2.366-2.366L21.5 12l-4.524 2.366L14.61 12z" />
-                  </svg>
-                  Get it on Google Play
-                </a>
-                <Link
-                  href="/contact"
-                  className="border border-white/40 text-white px-7 py-3.5 rounded-xl font-semibold hover:bg-white/10 transition-colors inline-flex items-center justify-center"
-                >
-                  Join the DSA network
-                </Link>
-              </div>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-3xl p-8">
-              <h3 className="text-xl font-bold mb-4">What you can do</h3>
-              <ul className="space-y-3 text-blue-100">
-                <li>Track every lead and application in one place.</li>
-                <li>Follow payout status without chasing spreadsheets.</li>
-                <li>Keep client documents and conversations organised.</li>
-                <li>Access support from the Dhankund team when you need it.</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* FAQ */}
-      <section className="w-full py-20 bg-slate-50">
+      <section className="w-full py-20 bg-white">
         <div className="container mx-auto px-6 max-w-3xl">
           <div className="text-center mb-12">
             <p className="text-sm font-semibold uppercase tracking-wider text-accent mb-3">
               FAQ
             </p>
             <h2 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-4">
-              Questions, answered
+              Frequently Asked Questions
             </h2>
           </div>
 
@@ -360,7 +506,7 @@ export default function Home() {
             {faqs.map((faq) => (
               <details
                 key={faq.question}
-                className="group bg-white rounded-xl border border-slate-200 px-6 py-4 open:shadow-md transition-shadow"
+                className="group bg-slate-50 rounded-xl border border-slate-200 px-6 py-4 open:bg-white open:shadow-md transition-all"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-slate-900 [&::-webkit-details-marker]:hidden">
                   {faq.question}
@@ -371,17 +517,15 @@ export default function Home() {
                     +
                   </span>
                 </summary>
-                <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                  {faq.answer}
-                </p>
+                <p className="mt-3 text-sm leading-relaxed text-slate-600">{faq.answer}</p>
               </details>
             ))}
           </div>
 
           <p className="mt-10 text-center text-slate-600">
-            Still have a question?{" "}
+            Ready to discuss a retail loan, builder tie-up, or ₹5 Cr – ₹500 Cr project loan?{" "}
             <Link href="/contact" className="font-semibold text-primary hover:text-accent">
-              Contact our team
+              Contact Dhankund Global Private Limited
             </Link>
             .
           </p>

@@ -5,7 +5,7 @@
 // with OTP login restricted exclusively to mobile number 6268147177.
 import nextWorker from "./.open-next/worker.js";
 
-const SITE_NAME = "Dhankund";
+const SITE_NAME = "DHANKUND GLOBAL PRIVATE LIMITED";
 const AUTHORIZED_BLOG_MOBILE = "6268147177";
 
 // ---------- Helpers ----------
@@ -356,7 +356,7 @@ main { flex:1; }
 <body>
 <header class="site-header">
   <div class="header-inner">
-    <a class="brand" href="/"><span class="logo">DG</span>${SITE_NAME}</a>
+    <a class="brand" href="/"><img src="/images/dhankund-logo-96.png" alt="Dhankund Global Private Limited logo" width="38" height="38" style="width:38px;height:38px;border-radius:50%;object-fit:contain;" />${SITE_NAME}</a>
     <nav class="nav">${nav}</nav>
     <div class="header-actions">
       <a class="btn-author" href="/blog/admin" title="ब्लॉग एडमिन लॉगिन (केवल 6268147177)">
@@ -371,9 +371,15 @@ main { flex:1; }
 <footer class="site-footer">
   <div class="footer-inner">
     <div>
-      <div class="footer-brand">DG Dhankund Global</div>
-      <p style="color:#94a3b8;font-size:14px;max-width:320px;line-height:1.6;">Empowering your financial journey. Comprehensive loan solutions and business consulting across India.</p>
-      <div class="footer-copy">&copy; ${new Date().getFullYear()} Dhankund Global Private Limited. All rights reserved.</div>
+      <div class="footer-brand" style="display:flex;align-items:center;gap:10px;">
+        <img src="/images/dhankund-logo-96.png" alt="Dhankund Global Private Limited logo" width="38" height="38" style="width:38px;height:38px;border-radius:50%;object-fit:contain;" />
+        <div>
+          <div style="font-size:16px;font-weight:800;color:#fff;">Dhankund Global Private Limited</div>
+          <div style="font-size:12px;font-weight:600;color:#93c5fd;">Dhankund Loan Service</div>
+        </div>
+      </div>
+      <p style="color:#94a3b8;font-size:14px;max-width:340px;line-height:1.6;">All-India corporate DSA firm connecting DSAs, bankers, builders, and borrowers with Government Banks, Private Banks &amp; NBFCs.</p>
+      <div class="footer-copy">&copy; ${new Date().getFullYear()} Dhankund Global Private Limited &bull; Dhankund Loan Service. All rights reserved.</div>
     </div>
     <div class="footer-links">
       <div style="font-weight:600;color:#fff;margin-bottom:12px;">Quick Links</div>
@@ -773,11 +779,12 @@ async function renderSitemap(request) {
     console.error("Sitemap posts fetch error:", e);
   }
 
+  const todayIso = new Date().toISOString().split("T")[0];
   const staticUrls = [
-    { loc: `${siteUrl}/`, priority: "1.0", changefreq: "daily" },
-    { loc: `${siteUrl}/blog`, priority: "0.9", changefreq: "hourly" },
-    { loc: `${siteUrl}/about`, priority: "0.8", changefreq: "monthly" },
-    { loc: `${siteUrl}/contact`, priority: "0.8", changefreq: "monthly" },
+    { loc: `${siteUrl}/`, lastmod: todayIso, priority: "1.0", changefreq: "daily" },
+    { loc: `${siteUrl}/about`, lastmod: todayIso, priority: "0.9", changefreq: "weekly" },
+    { loc: `${siteUrl}/blog`, lastmod: todayIso, priority: "0.9", changefreq: "hourly" },
+    { loc: `${siteUrl}/contact`, lastmod: todayIso, priority: "0.8", changefreq: "monthly" },
     { loc: `${siteUrl}/privacy`, priority: "0.5", changefreq: "yearly" },
     { loc: `${siteUrl}/terms`, priority: "0.5", changefreq: "yearly" },
   ];
