@@ -31,19 +31,26 @@ export default function Navbar() {
       <div className="container mx-auto px-6 py-4 flex justify-between items-center">
         <Link
           href="/"
-          className="text-2xl font-extrabold text-primary flex items-center gap-2.5"
-          aria-label="Dhankund home"
+          className="text-primary flex items-center gap-3 min-w-0"
+          aria-label="Dhankund Global Private Limited home"
         >
           <Image
             src="/images/dhankund-logo-96.png"
-            alt="Dhankund logo"
-            width={40}
-            height={40}
-            className="w-10 h-10 object-contain rounded-full shadow-sm"
+            alt="Dhankund Global Private Limited logo"
+            width={44}
+            height={44}
+            className="w-11 h-11 object-contain rounded-full shadow-sm flex-shrink-0"
             priority
             unoptimized
           />
-          <span className="tracking-tight">Dhankund</span>
+          <span className="flex flex-col leading-tight min-w-0">
+            <span className="text-sm sm:text-base lg:text-lg font-extrabold tracking-tight text-primary uppercase truncate">
+              DHANKUND GLOBAL PRIVATE LIMITED
+            </span>
+            <span className="text-[10px] sm:text-[11px] font-semibold tracking-wide text-slate-500 uppercase truncate">
+              Corporate DSA &amp; All-India Loan Network
+            </span>
+          </span>
         </Link>
 
         {/* Desktop Menu */}

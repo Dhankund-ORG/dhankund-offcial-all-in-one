@@ -9,23 +9,30 @@ export default function Footer() {
     <footer className="bg-slate-900 text-slate-300 py-12 mt-auto">
       <div className="container mx-auto px-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
         <div>
-          <Link href="/" className="text-2xl font-extrabold text-white flex items-center gap-2.5 mb-4">
+          <Link href="/" className="text-white flex items-center gap-3 mb-4">
             <Image
               src="/images/dhankund-logo-96.png"
-              alt="Dhankund logo"
-              width={36}
-              height={36}
-              className="w-9 h-9 object-contain rounded-full bg-white/10 p-0.5 shadow-sm"
+              alt="Dhankund Global Private Limited logo"
+              width={44}
+              height={44}
+              className="w-11 h-11 object-contain rounded-full bg-white/10 p-0.5 shadow-sm flex-shrink-0"
               loading="lazy"
               unoptimized
             />
-            <span className="tracking-tight">Dhankund Global</span>
+            <span className="flex flex-col leading-snug">
+              <span className="text-base font-extrabold tracking-tight text-white">
+                Dhankund Global Private Limited
+              </span>
+              <span className="text-xs font-semibold text-blue-300 tracking-wide">
+                Dhankund Loan Service
+              </span>
+            </span>
           </Link>
           <p className="text-slate-400 mb-6 text-sm leading-relaxed">
-            Empowering your financial journey. Dhankund provides comprehensive loan solutions and business consulting services across India.
+            India&apos;s progressive corporate DSA firm connecting DSAs, bankers, builders, and borrowers with government banks, private banks, and NBFCs nationwide.
           </p>
           <p className="text-slate-500 text-xs">
-            &copy; {new Date().getFullYear()} Dhankund Global Private Limited. All rights reserved.
+            &copy; {new Date().getFullYear()} Dhankund Global Private Limited &bull; Dhankund Loan Service. All rights reserved.
           </p>
         </div>
         

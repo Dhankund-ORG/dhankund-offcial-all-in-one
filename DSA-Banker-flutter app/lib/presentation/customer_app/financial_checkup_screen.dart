@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'loan_selection_screen.dart';
+
+const String kCrifScorePortalUrl = 'https://www.crifscore.com/';
 
 class FinancialCheckupScreen extends StatefulWidget {
   const FinancialCheckupScreen({super.key});
@@ -13,6 +16,7 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
   final _nameController = TextEditingController();
   final _incomeController = TextEditingController();
   final _obligationsController = TextEditingController();
+  final _crifScoreController = TextEditingController();
 
   int _currentStep = 0; // 0 = Input Form, 1 = Preparing Estimate, 2 = Summary Report
   int _loadingStepIndex = 0;
@@ -27,7 +31,28 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
     _nameController.dispose();
     _incomeController.dispose();
     _obligationsController.dispose();
+    _crifScoreController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openCrifPortal() async {
+    final uri = Uri.parse(kCrifScorePortalUrl);
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+      if (!launched) {
+        final ext = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (!ext && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not open crifscore.com. Please visit https://www.crifscore.com/ in your browser.')),
+          );
+        }
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open crifscore.com. Please visit https://www.crifscore.com/ in your browser.')),
+      );
+    }
   }
 
   void _startDiagnostics() {
@@ -62,6 +87,7 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
       _currentStep = 0;
       _incomeController.clear();
       _obligationsController.clear();
+      _crifScoreController.clear();
     });
   }
 
@@ -121,10 +147,88 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Estimate how much of your monthly income is free for a new loan EMI, based on the figures you enter.',
+              'Check your official CRIF credit score for free and estimate how much of your monthly income is available for a new loan EMI.',
               style: TextStyle(color: Colors.grey, fontSize: 14, height: 1.4),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 20),
+
+            // Official CRIF Free Credit Score Card
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF093A7A), Color(0xFF1E56A0)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF093A7A).withOpacity(0.18),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.verified_user_outlined, color: Colors.amberAccent, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Free CRIF Credit Score (₹0 Fee)',
+                              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Official RBI-licensed bureau • crifscore.com',
+                              style: TextStyle(color: Colors.white70, fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Fetch your real CRIF credit score directly on crifscore.com with OTP verification at zero cost, then enter it below for a complete check-up.',
+                    style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.45),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _openCrifPortal,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amberAccent.shade400,
+                        foregroundColor: const Color(0xFF0F172A),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: const Text(
+                        'Check Free CRIF Score on crifscore.com',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
             
             _buildLabel('Full Name *'),
             _buildTextField(
@@ -172,6 +276,23 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
                 final amt = double.tryParse(value.trim());
                 if (amt == null || amt < 0) {
                   return 'Please enter a valid amount (or 0)';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 20),
+
+            _buildLabel('CRIF / Credit Score (Optional, 300 - 900)'),
+            _buildTextField(
+              controller: _crifScoreController,
+              hint: 'Enter your score fetched from crifscore.com',
+              icon: Icons.speed_outlined,
+              keyboardType: TextInputType.number,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) return null;
+                final score = int.tryParse(value.trim());
+                if (score == null || score < 300 || score > 900) {
+                  return 'Enter a valid credit score between 300 and 900';
                 }
                 return null;
               },
@@ -322,6 +443,7 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
   Widget _buildSummaryReport() {
     final income = double.tryParse(_incomeController.text.trim()) ?? 0;
     final obligations = double.tryParse(_obligationsController.text.trim()) ?? 0;
+    final crifScore = int.tryParse(_crifScoreController.text.trim());
     final disposable = income - obligations;
     final dti = income > 0 ? (obligations / income) * 100 : 0.0;
 
@@ -476,6 +598,49 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
           ),
           const SizedBox(height: 24),
 
+          // CRIF CREDIT SCORE SUMMARY
+          _buildSectionTitle('CRIF Credit Score'),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10),
+              ],
+            ),
+            child: crifScore != null
+                ? _buildCrifScoreBandCard(crifScore)
+                : Row(
+                    children: [
+                      const Icon(Icons.speed_outlined, color: Color(0xFF093A7A), size: 28),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'No CRIF Score Entered Yet',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Fetch your official credit score free on crifscore.com.',
+                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _openCrifPortal,
+                        child: const Text('Check Free', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 24),
+
           // HOW THIS ESTIMATE WORKS
           _buildSectionTitle('How This Estimate Works'),
           const SizedBox(height: 10),
@@ -495,9 +660,9 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'This check-up uses only the income and obligations you entered. '
-                    'It does not fetch your CIBIL score, PAN records or investments. '
-                    'Your actual eligibility depends on your credit report, income proof and the lender\'s policy.',
+                    'This check-up uses the income, obligations, and optional CRIF score you entered. '
+                    'Your free CRIF credit score is fetched directly on the official RBI-licensed portal (crifscore.com). '
+                    'Final loan approval depends on lender underwriting, bureau report, and income verification.',
                     style: TextStyle(fontSize: 13, color: Colors.grey.shade700, height: 1.5),
                   ),
                 ),
@@ -534,6 +699,62 @@ class _FinancialCheckupScreenState extends State<FinancialCheckupScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildCrifScoreBandCard(int score) {
+    final String band;
+    final Color bandColor;
+    final String guidance;
+    if (score >= 750) {
+      band = 'Excellent';
+      bandColor = const Color(0xFF27AE60);
+      guidance = 'Strong credit profile. Eligible for prime rates across Government Banks, Private Banks & NBFCs.';
+    } else if (score >= 700) {
+      band = 'Good';
+      bandColor = const Color(0xFF1E56A0);
+      guidance = 'Healthy credit score. Good approval chances across major bank and NBFC policies.';
+    } else if (score >= 650) {
+      band = 'Fair';
+      bandColor = const Color(0xFFE67E22);
+      guidance = 'Moderate score. Selected NBFC and housing finance programs may fit best.';
+    } else {
+      band = 'Needs Improvement';
+      bandColor = const Color(0xFFD63031);
+      guidance = 'Low score. Clearing overdue EMIs and reducing card utilization is recommended before applying.';
+    }
+    final progress = ((score - 300) / 600).clamp(0.0, 1.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('$score / 900', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: bandColor)),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: bandColor.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(band, style: TextStyle(color: bandColor, fontWeight: FontWeight.bold, fontSize: 12)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 8,
+            backgroundColor: Colors.grey.shade200,
+            valueColor: AlwaysStoppedAnimation<Color>(bandColor),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(guidance, style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.4)),
+      ],
     );
   }
 
