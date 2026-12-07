@@ -4,7 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_flutter_app/presentation/shared/my_profile_screen.dart';
 import 'package:my_flutter_app/presentation/shared/my_loan_dashboard_screen.dart';
+import 'package:my_flutter_app/presentation/shared/root_wrapper.dart';
+import 'package:my_flutter_app/presentation/shared/new_home_screen.dart';
 import 'package:my_flutter_app/presentation/b2b_network/banker_new_customers_screen.dart';
+import 'package:my_flutter_app/presentation/b2b_network/dsa_form_screen.dart';
+import 'package:my_flutter_app/presentation/b2b_network/banker_form_screen.dart';
+import 'package:my_flutter_app/presentation/b2b_network/builder_broker_form_screen.dart';
 import 'package:my_flutter_app/presentation/customer_app/personal_loan_form_screen.dart';
 import 'package:my_flutter_app/presentation/partner_app/referral_dashboard_screen.dart';
 import 'package:my_flutter_app/services/api_service.dart';
@@ -264,6 +269,14 @@ void main() {
       expect(find.byType(AppBar), findsNothing);
       expect(find.text('My Referrals'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    test('resolvePostAuthDestination routes incomplete B2B signups to onboarding forms and completed profiles to home', () {
+      expect(resolvePostAuthDestination({'role': 'dsa', 'profileCompleted': false}, 'dsa'), isA<DsaFormScreen>());
+      expect(resolvePostAuthDestination({'role': 'banker', 'profileCompleted': false}, 'banker'), isA<BankerFormScreen>());
+      expect(resolvePostAuthDestination({'role': 'connector', 'profileCompleted': false}, 'connector'), isA<BuilderBrokerFormScreen>());
+      expect(resolvePostAuthDestination({'role': 'dsa', 'profileCompleted': true}, 'dsa'), isA<NewHomeScreen>());
+      expect(resolvePostAuthDestination({'role': 'customer', 'profileCompleted': false}, 'customer'), isA<NewHomeScreen>());
     });
   });
 }
