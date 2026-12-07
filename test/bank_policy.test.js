@@ -311,3 +311,30 @@ test('policyColumns safely handles missing fields and defaults to null', () => {
   assert.equal(output.is_current_account_required, null);
   assert.equal(output.bankings_considered, null);
 });
+
+test('multi-product loan_type policies persist cleanly and match any included product token', () => {
+  const output = policyColumns({
+    bank_name: 'HDFC Bank',
+    loan_type: 'Home Loan, Mortgage Loan, CC/OD Limit',
+    min_cibil: 720,
+    ltv_ratio: '1L-30L: 90% | 30L-75L: 80% | >=75L: 70%',
+  });
+
+  assert.equal(output.loan_type, 'Home Loan, Mortgage Loan, CC/OD Limit');
+  assert.equal(output.ltv_ratio, '1L-30L: 90% | 30L-75L: 80% | >=75L: 70%');
+
+  const matchesLoanType = (policyLoanType, requested) => {
+    const loanType = (requested || '').trim().toLowerCase();
+    const pTypes = (policyLoanType || '')
+      .toString()
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    return !loanType || pTypes.length === 0 || pTypes.some((t) => t === loanType || t.includes(loanType) || loanType.includes(t));
+  };
+
+  assert.equal(matchesLoanType(output.loan_type, 'Home Loan'), true);
+  assert.equal(matchesLoanType(output.loan_type, 'Mortgage Loan'), true);
+  assert.equal(matchesLoanType(output.loan_type, 'CC/OD Limit'), true);
+  assert.equal(matchesLoanType(output.loan_type, 'Personal Loan'), false);
+});
