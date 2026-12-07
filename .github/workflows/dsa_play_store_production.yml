@@ -1,0 +1,114 @@
+name: Release DSA App to Play Store (Production)
+# Publishes the DSA Android app straight to the Play Store **production** track
+# with a 100% rollout. Runs automatically on every push to master, and can also
+# be triggered by hand.
+#
+# Why the build number is overridden here:
+# Google Play rejects an upload whose versionCode was already used
+# ("Version code 15 has already been used"), which is exactly why the older
+# alpha workflow kept failing. Play only accepts a *monotonically increasing*
+# versionCode, so this workflow derives one from the GitHub run number instead
+# of trusting the value in pubspec.yaml. The offset (1000) keeps it above every
+# version code already on the Play console; the run number keeps it increasing
+# with each release.
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build the AAB but do not upload to Play Store'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  # Never let two Play edits run at once: the Play API serialises edits per app
+  # and a second run would fail with a conflict.
+  group: dsa-play-production
+  cancel-in-progress: false
+jobs:
+  release:
+    name: Build and publish to production
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 'DSA-Banker-flutter app'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+      - name: Setup Java
+        uses: actions/setup-java@v3
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - name: Install Dependencies
+        run: flutter pub get
+      - name: Resolve version numbers
+        id: version
+        run: |
+          # versionName from pubspec.yaml (e.g. 2.2.5), versionCode from the run
+          # number so it always increases.
+          VERSION_NAME=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//' | cut -d'+' -f1)
+          VERSION_CODE=$(( 1000 + ${{ github.run_number }} ))
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Publishing versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
+      - name: Validate Required Secrets
+        run: |
+          [ -n "${{ secrets.DSA_KEYSTORE_BASE64 }}" ] || { echo "ERROR: DSA_KEYSTORE_BASE64 is missing"; exit 1; }
+          [ -n "${{ secrets.DSA_KEYSTORE_PASSWORD }}" ] || { echo "ERROR: DSA_KEYSTORE_PASSWORD is missing"; exit 1; }
+          [ -n "${{ secrets.DSA_KEY_PASSWORD }}" ] || { echo "ERROR: DSA_KEY_PASSWORD is missing"; exit 1; }
+          [ -n "${{ secrets.DSA_KEY_ALIAS }}" ] || { echo "ERROR: DSA_KEY_ALIAS is missing"; exit 1; }
+          if [ "${{ inputs.dry_run }}" != "true" ]; then
+            [ -n "${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}" ] || { echo "ERROR: PLAY_STORE_SERVICE_ACCOUNT_JSON is missing"; exit 1; }
+          fi
+      - name: Create config.env file
+        run: |
+          echo "API_BASE_URL=https://api.dhankund.com" > config.env
+          DSA_ANDROID=$(echo '${{ secrets.DSA_FIREBASE_ANDROID }}' | tr -d '\n' | tr -d '\r')
+          echo "DSA_FIREBASE_ANDROID='${DSA_ANDROID}'" >> config.env
+          CRM_ANDROID=$(echo '${{ secrets.CRM_FIREBASE_ANDROID }}' | tr -d '\n' | tr -d '\r')
+          echo "CRM_FIREBASE_ANDROID='${CRM_ANDROID}'" >> config.env
+      - name: Setup Keystore
+        run: |
+          echo "${{ secrets.DSA_KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 --decode > android/app/upload-keystore.jks
+          echo "storePassword=${{ secrets.DSA_KEYSTORE_PASSWORD }}" > android/key.properties
+          echo "keyPassword=${{ secrets.DSA_KEY_PASSWORD }}" >> android/key.properties
+          echo "keyAlias=${{ secrets.DSA_KEY_ALIAS }}" >> android/key.properties
+          echo "storeFile=upload-keystore.jks" >> android/key.properties
+      - name: Pre-install Android NDK
+        run: bash "${{ github.workspace }}/.github/scripts/install-android-ndk.sh"
+      - name: Build App Bundle
+        run: |
+          bash "${{ github.workspace }}/.github/scripts/flutter-build.sh" \
+            flutter build appbundle --release \
+            --build-name="${{ steps.version.outputs.version_name }}" \
+            --build-number="${{ steps.version.outputs.version_code }}" \
+            --android-skip-build-dependency-validation
+      - name: Verify AAB
+        run: |
+          AAB="build/app/outputs/bundle/release/app-release.aab"
+          [ -f "$AAB" ] || { echo "ERROR: $AAB was not produced"; exit 1; }
+          ls -lh "$AAB"
+      - name: Upload AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab-production-v${{ steps.version.outputs.version_code }}
+          path: 'DSA-Banker-flutter app/build/app/outputs/bundle/release/app-release.aab'
+          retention-days: 90
+      - name: Publish to Play Store production (100% rollout)
+        if: ${{ inputs.dry_run != true }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          packageName: com.dhankund.banker
+          releaseFiles: 'DSA-Banker-flutter app/build/app/outputs/bundle/release/app-release.aab'
+          track: production
+          status: completed
