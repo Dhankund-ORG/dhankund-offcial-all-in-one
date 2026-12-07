@@ -61,14 +61,26 @@ jobs:
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "Publishing versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
       - name: Validate Required Secrets
+        # Secrets are read through env vars, never interpolated into the script:
+        # a JSON service account contains spaces and newlines, and inline
+        # interpolation turns `[ -n "..." ]` into "too many arguments".
+        env:
+          DSA_KEYSTORE_BASE64: ${{ secrets.DSA_KEYSTORE_BASE64 }}
+          DSA_KEYSTORE_PASSWORD: ${{ secrets.DSA_KEYSTORE_PASSWORD }}
+          DSA_KEY_PASSWORD: ${{ secrets.DSA_KEY_PASSWORD }}
+          DSA_KEY_ALIAS: ${{ secrets.DSA_KEY_ALIAS }}
+          PLAY_STORE_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          [ -n "${{ secrets.DSA_KEYSTORE_BASE64 }}" ] || { echo "ERROR: DSA_KEYSTORE_BASE64 is missing"; exit 1; }
-          [ -n "${{ secrets.DSA_KEYSTORE_PASSWORD }}" ] || { echo "ERROR: DSA_KEYSTORE_PASSWORD is missing"; exit 1; }
-          [ -n "${{ secrets.DSA_KEY_PASSWORD }}" ] || { echo "ERROR: DSA_KEY_PASSWORD is missing"; exit 1; }
-          [ -n "${{ secrets.DSA_KEY_ALIAS }}" ] || { echo "ERROR: DSA_KEY_ALIAS is missing"; exit 1; }
-          if [ "${{ inputs.dry_run }}" != "true" ]; then
-            [ -n "${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}" ] || { echo "ERROR: PLAY_STORE_SERVICE_ACCOUNT_JSON is missing"; exit 1; }
+          missing=0
+          for name in DSA_KEYSTORE_BASE64 DSA_KEYSTORE_PASSWORD DSA_KEY_PASSWORD DSA_KEY_ALIAS; do
+            if [ -z "${!name}" ]; then echo "::error::$name is missing"; missing=1; fi
+          done
+          if [ "$DRY_RUN" != "true" ] && [ -z "$PLAY_STORE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::PLAY_STORE_SERVICE_ACCOUNT_JSON is missing"; missing=1
           fi
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+          echo "All required secrets are present."
       - name: Create config.env file
         run: |
           echo "API_BASE_URL=https://api.dhankund.com" > config.env
