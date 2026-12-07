@@ -1,4 +1,7 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dhankund_crm/bank_policy_helpers.dart';
+import 'package:dhankund_crm/widgets/loan_category_multi_select.dart';
 
 void main() {
   test('Home Loan and Mortgage Loan policy parameter verification', () {
@@ -74,6 +77,74 @@ void main() {
     expect(businessLoanPolicy['is_udyam_required'], 'YES');
     expect(businessLoanPolicy['is_current_account_required'], 'YES');
     expect(businessLoanPolicy['bankings_considered'], '6+');
+  });
+
+  test('Multi-product loan category parsing, serialization, matching, and LTV eligibility', () {
+    final selected = ['Home Loan', 'Mortgage Loan', 'CC/OD Limit'];
+    final serialized = serializeLoanCategories(selected);
+    expect(serialized, 'Home Loan, Mortgage Loan, CC/OD Limit');
+
+    final parsed = parseLoanCategories('home loan, Mortgage Loan, CC/OD Limit, Home Loan');
+    expect(parsed, ['Home Loan', 'Mortgage Loan', 'CC/OD Limit']);
+
+    expect(policyMatchesLoanCategory(serialized, 'All'), isTrue);
+    expect(policyMatchesLoanCategory(serialized, 'Home Loan'), isTrue);
+    expect(policyMatchesLoanCategory(serialized, 'Mortgage Loan'), isTrue);
+    expect(policyMatchesLoanCategory(serialized, 'CC/OD Limit'), isTrue);
+    expect(policyMatchesLoanCategory(serialized, 'Personal Loan'), isFalse);
+
+    expect(hasHomeOrMortgageCategory(parsed), isTrue);
+    expect(hasBusinessLoanCategory(parsed), isTrue);
+    expect(hasPersonalLoanCategory(parsed), isFalse);
+    expect(isStrictlyUnsecuredCategories(parsed), isFalse);
+    expect(isStrictlyUnsecuredCategories(['Personal Loan', 'Business Loan']), isTrue);
+  });
+
+  testWidgets('LoanCategoryMultiSelectField allows selecting multiple loan products and validates non-empty', (WidgetTester tester) async {
+    final formKey = GlobalKey<FormState>();
+    List<String> current = ['Home Loan'];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              return Form(
+                key: formKey,
+                child: LoanCategoryMultiSelectField(
+                  selectedCategories: current,
+                  onChanged: (updated) => setState(() => current = updated),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('1 Selected'), findsOneWidget);
+
+    await tester.tap(find.text('Mortgage Loan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CC/OD Limit'));
+    await tester.pumpAndSettle();
+
+    expect(current, ['Home Loan', 'Mortgage Loan', 'CC/OD Limit']);
+    expect(find.text('3 Selected'), findsOneWidget);
+    expect(formKey.currentState!.validate(), isTrue);
+
+    // Deselect all to verify required validation
+    await tester.tap(find.text('Home Loan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mortgage Loan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CC/OD Limit'));
+    await tester.pumpAndSettle();
+
+    expect(current, isEmpty);
+    expect(formKey.currentState!.validate(), isFalse);
+    await tester.pumpAndSettle();
+    expect(find.text('Please select at least one loan category'), findsOneWidget);
   });
 }
 

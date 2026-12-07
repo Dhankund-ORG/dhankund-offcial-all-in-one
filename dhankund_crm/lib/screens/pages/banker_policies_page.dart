@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../theme/app_theme.dart';
 import '../../api_service.dart';
+import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
+import '../../widgets/loan_category_multi_select.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
 class BankerPoliciesPage extends StatefulWidget {
@@ -23,10 +25,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
 
   final List<String> _loanTypeFilters = [
     'All',
-    'Personal Loan',
-    'Business Loan',
-    'Home Loan',
-    'Mortgage Loan',
+    ...bankPolicyLoanCategories,
   ];
 
   final List<String> _productTypeFilters = [
@@ -89,11 +88,12 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
 
   List<Map<String, dynamic>> get _filteredPolicies {
     return _policies.where((p) {
-      final matchesType = _selectedLoanType == 'All' || p['loan_type'] == _selectedLoanType;
+      final matchesType = policyMatchesLoanCategory(p['loan_type'], _selectedLoanType);
       final matchesProduct = _selectedProductType == 'All' || p['product_type'] == _selectedProductType;
       final matchesVertical = _selectedVertical == 'All' || p['vertical'] == _selectedVertical;
       final matchesSearch = _searchQuery.isEmpty ||
           (p['bank_name']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
+          (p['loan_type']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
           (p['banker_name']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
           (p['office_address']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
           (p['l1_manager_name']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
@@ -182,7 +182,12 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     final tatController = TextEditingController(text: existingPolicy?['tat_days'] ?? '3 Days');
     final specialFeaturesController = TextEditingController(text: existingPolicy?['special_features'] ?? '');
 
-    String loanType = existingPolicy?['loan_type'] ?? 'Personal Loan';
+    List<String> selectedLoanTypes = existingPolicy != null
+        ? parseLoanCategories(existingPolicy['loan_type'])
+        : ['Personal Loan'];
+    if (selectedLoanTypes.isEmpty) {
+      selectedLoanTypes = ['Personal Loan'];
+    }
     String vertical = existingPolicy?['vertical'] ?? existingPolicy?['product_type'] ?? 'Prime';
     if (!['Prime', 'Affordable', 'Informal'].contains(vertical)) {
       vertical = 'Prime';
@@ -241,10 +246,10 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            final isHomeOrMortgage = (loanType == 'Home Loan' || loanType == 'Mortgage Loan');
-            final isPersonalLoan = (loanType == 'Personal Loan');
-            final isBusinessLoan = (loanType == 'Business Loan');
-            final isUnsecured = (isPersonalLoan || isBusinessLoan);
+            final isHomeOrMortgage = hasHomeOrMortgageCategory(selectedLoanTypes);
+            final isPersonalLoan = hasPersonalLoanCategory(selectedLoanTypes);
+            final isBusinessLoan = hasBusinessLoanCategory(selectedLoanTypes);
+            final isUnsecured = isStrictlyUnsecuredCategories(selectedLoanTypes);
 
             return AlertDialog(
               backgroundColor: AppTheme.obsidianMedium,
@@ -280,46 +285,23 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                           style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.royalGold, letterSpacing: 1.0),
                         ),
                         const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 3,
-                              child: TextFormField(
-                                controller: bankNameController,
-                                decoration: const InputDecoration(labelText: 'Bank / NBFC Name *', hintText: 'e.g. HDFC Bank, ICICI Bank'),
-                                validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              flex: 2,
-                              child: DropdownButtonFormField<String>(
-  isExpanded: true,
-                                value: loanType,
-                                dropdownColor: AppTheme.obsidianMedium,
-                                decoration: const InputDecoration(labelText: 'Loan Category *'),
-                                items: [
-                                  'Personal Loan',
-                                  'Business Loan',
-                                  'Home Loan',
-                                  'Mortgage Loan',
-                                  'Car Loan',
-                                  'Commercial Vehicle Loan',
-                                  'CC/OD Limit',
-                                ].map((l) => DropdownMenuItem(value: l, child: Text(l))).toList(),
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setDialogState(() {
-                                      loanType = val;
-                                      if ((val == 'Home Loan' || val == 'Mortgage Loan') && (ltvRatioController.text == 'Up to 90% LTV' || ltvRatioController.text.isEmpty)) {
-                                        ltvRatioController.text = '1L-30L: 90% | 30L-75L: 80% | >=75L: 70%';
-                                      }
-                                    });
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
+                        TextFormField(
+                          controller: bankNameController,
+                          decoration: const InputDecoration(labelText: 'Bank / NBFC Name *', hintText: 'e.g. HDFC Bank, ICICI Bank'),
+                          validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
+                        ),
+                        const SizedBox(height: 14),
+                        LoanCategoryMultiSelectField(
+                          selectedCategories: selectedLoanTypes,
+                          onChanged: (updated) {
+                            setDialogState(() {
+                              selectedLoanTypes = updated;
+                              if (hasHomeOrMortgageCategory(updated) &&
+                                  (ltvRatioController.text == 'Up to 90% LTV' || ltvRatioController.text.isEmpty)) {
+                                ltvRatioController.text = '1L-30L: 90% | 30L-75L: 80% | >=75L: 70%';
+                              }
+                            });
+                          },
                         ),
                         const SizedBox(height: 16),
                         Row(
@@ -1262,7 +1244,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                       l1ManagerMobile: l1MobileController.text.trim().isNotEmpty ? l1MobileController.text.trim() : null,
                       l2ManagerName: l2NameController.text.trim().isNotEmpty ? l2NameController.text.trim() : null,
                       l2ManagerMobile: l2MobileController.text.trim().isNotEmpty ? l2MobileController.text.trim() : null,
-                      loanType: loanType,
+                      loanType: serializeLoanCategories(selectedLoanTypes),
                       productType: productType,
                       vertical: vertical,
                       segment: segment,
@@ -1609,9 +1591,10 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     final ltv = policy['ltv_ratio'] ?? 'N/A';
     final minTicket = policy['min_ticket_size'] ?? '₹1 Lakh';
     final maxTicket = policy['max_ticket_size'] ?? (policy['max_loan_amount'] ?? '₹50 Lakh');
-    final isHomeOrLap = policy['loan_type'] == 'Home Loan' || policy['loan_type'] == 'Mortgage Loan';
-    final isPersonal = policy['loan_type'] == 'Personal Loan';
-    final isBusiness = policy['loan_type'] == 'Business Loan';
+    final policyLoanCategories = parseLoanCategories(policy['loan_type']);
+    final isHomeOrLap = hasHomeOrMortgageCategory(policyLoanCategories);
+    final isPersonal = hasPersonalLoanCategory(policyLoanCategories);
+    final isBusiness = hasBusinessLoanCategory(policyLoanCategories);
 
     final Color productBadgeColor = productType == 'Prime'
         ? AppTheme.royalGold
@@ -1632,104 +1615,111 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
           // Header: Bank Name, Product & Vertical & M-Profile Tags, Edit Button
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 20,
-                    backgroundColor: AppTheme.royalGold.withOpacity(0.15),
-                    child: Text(
-                      (policy['bank_name']?.toString() ?? 'B').substring(0, 1).toUpperCase(),
-                      style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold, fontSize: 16),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: AppTheme.royalGold.withOpacity(0.15),
+                      child: Text(
+                        (policy['bank_name']?.toString() ?? 'B').substring(0, 1).toUpperCase(),
+                        style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            policy['bank_name'] ?? 'Bank',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                policy['bank_name'] ?? 'Bank',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                              ),
+                              ...(policyLoanCategories.isEmpty ? ['Loan'] : policyLoanCategories).map(
+                                (cat) => Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.royalGold.withOpacity(0.12),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: AppTheme.royalGold.withOpacity(0.3)),
+                                  ),
+                                  child: Text(
+                                    cat,
+                                    style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold, fontSize: 10),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          // Loan Category Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppTheme.royalGold.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: AppTheme.royalGold.withOpacity(0.3)),
-                            ),
-                            child: Text(
-                              policy['loan_type'] ?? 'Loan',
-                              style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold, fontSize: 10),
-                            ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              // Product Type Badge
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: productBadgeColor.withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  productType.toUpperCase(),
+                                  style: TextStyle(color: productBadgeColor, fontWeight: FontWeight.bold, fontSize: 9),
+                                ),
+                              ),
+                              // Vertical Badge
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: Colors.teal.withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  'VERTICAL: $vertical',
+                                  style: const TextStyle(color: Colors.tealAccent, fontWeight: FontWeight.bold, fontSize: 9),
+                                ),
+                              ),
+                              if (segment != null && segment.toString().isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.indigo.withOpacity(0.15),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'SEGMENT: $segment',
+                                    style: const TextStyle(color: Colors.indigoAccent, fontWeight: FontWeight.bold, fontSize: 9),
+                                  ),
+                                ),
+                              // M-Profile Badge
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: mProfileColor.withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: mProfileColor.withOpacity(0.4)),
+                                ),
+                                child: Text(
+                                  'M-PROFILE: $mProfile',
+                                  style: TextStyle(color: mProfileColor, fontWeight: FontWeight.bold, fontSize: 9),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          // Product Type Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: productBadgeColor.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              productType.toUpperCase(),
-                              style: TextStyle(color: productBadgeColor, fontWeight: FontWeight.bold, fontSize: 9),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          // Vertical Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: Colors.teal.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'VERTICAL: $vertical',
-                              style: const TextStyle(color: Colors.tealAccent, fontWeight: FontWeight.bold, fontSize: 9),
-                            ),
-                          ),
-                          if (segment != null && segment.toString().isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: Colors.indigo.withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                'SEGMENT: $segment',
-                                style: const TextStyle(color: Colors.indigoAccent, fontWeight: FontWeight.bold, fontSize: 9),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(width: 6),
-                          // M-Profile Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: mProfileColor.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: mProfileColor.withOpacity(0.4)),
-                            ),
-                            child: Text(
-                              'M-PROFILE: $mProfile',
-                              style: TextStyle(color: mProfileColor, fontWeight: FontWeight.bold, fontSize: 9),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,

@@ -1351,12 +1351,18 @@ app.get('/api/v1/crm/bankers-matching-policy', auth, async function (c) {
 
     const matchedPolicies = (policies || []).filter(function (p) {
       const pBank = (p.bank_name || '').toLowerCase();
-      const pType = (p.loan_type || '').toLowerCase();
+      const pTypes = (p.loan_type || '')
+        .toString()
+        .split(',')
+        .map(function (t) { return t.trim().toLowerCase(); })
+        .filter(Boolean);
       const pMaxAmount = Number(p.max_loan_amount) || 999999999;
       const pMinCibil = Number(p.min_cibil) || 0;
 
       const bankMatch = !bankerBank || pBank.includes(bankerBank) || bankerBank.includes(pBank);
-      const typeMatch = !loanType || pType.includes(loanType) || loanType.includes(pType);
+      const typeMatch = !loanType || pTypes.length === 0 || pTypes.some(function (t) {
+        return t === loanType || t.includes(loanType) || loanType.includes(t);
+      });
       const amountMatch = !loanAmount || loanAmount <= pMaxAmount;
       const cibilMatch = !cibil || cibil >= pMinCibil;
 

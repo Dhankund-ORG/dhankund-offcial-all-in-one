@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../theme/app_theme.dart';
 import '../../api_service.dart';
+import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
+import '../../widgets/loan_category_multi_select.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
 class AppUploadedPoliciesPage extends StatefulWidget {
@@ -199,14 +201,10 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
       text: policy['repayment_tenure'] ?? 'Up to 30 Years (HL) / 20 Years (LAP)',
     );
 
-    // Keep an unknown category unset instead of silently turning it into a
-    // Home Loan. The reviewer must pick the real product before approving.
-    const knownLoanTypes = [
-      'Personal Loan', 'Business Loan', 'Home Loan', 'Mortgage Loan',
-      'Car Loan', 'Commercial Vehicle Loan', 'CC/OD Limit',
-    ];
-    final rawLoanType = policy['loan_type'];
-    String? loanType = knownLoanTypes.contains(rawLoanType) ? rawLoanType : null;
+    // Keep unknown/empty categories unset so the reviewer explicitly picks valid product(s) before approving.
+    List<String> selectedLoanTypes = parseLoanCategories(policy['loan_type'])
+        .where((c) => bankPolicyLoanCategories.any((k) => k.toLowerCase() == c.toLowerCase()))
+        .toList();
     String vertical = ['Prime', 'Affordable', 'Informal'].contains(policy['vertical'])
         ? policy['vertical']
         : (['Prime', 'Affordable', 'Informal'].contains(policy['product_type']) ? policy['product_type'] : 'Prime');
@@ -284,10 +282,10 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final isHomeOrMortgage = (loanType == 'Home Loan' || loanType == 'Mortgage Loan');
-          final isPersonalLoan = (loanType == 'Personal Loan');
-          final isBusinessLoan = (loanType == 'Business Loan');
-          final isUnsecured = (isPersonalLoan || isBusinessLoan);
+          final isHomeOrMortgage = hasHomeOrMortgageCategory(selectedLoanTypes);
+          final isPersonalLoan = hasPersonalLoanCategory(selectedLoanTypes);
+          final isBusinessLoan = hasBusinessLoanCategory(selectedLoanTypes);
+          final isUnsecured = isStrictlyUnsecuredCategories(selectedLoanTypes);
 
           return AlertDialog(
             backgroundColor: AppTheme.obsidianMedium,
@@ -326,39 +324,15 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.royalGold, letterSpacing: 1.0),
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: TextFormField(
-                              controller: bankNameController,
-                              decoration: const InputDecoration(labelText: 'Bank / NBFC Name *'),
-                              validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            flex: 2,
-                            child: DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              value: loanType,
-                              dropdownColor: AppTheme.obsidianMedium,
-                              decoration: const InputDecoration(labelText: 'Loan Category *'),
-                              validator: (v) =>
-                                  v == null ? 'Select the loan category' : null,
-                              items: const [
-                                DropdownMenuItem(value: 'Personal Loan', child: Text('Personal Loan')),
-                                DropdownMenuItem(value: 'Business Loan', child: Text('Business Loan')),
-                                DropdownMenuItem(value: 'Home Loan', child: Text('Home Loan')),
-                                DropdownMenuItem(value: 'Mortgage Loan', child: Text('Mortgage Loan')),
-                                DropdownMenuItem(value: 'Car Loan', child: Text('Car Loan')),
-                                DropdownMenuItem(value: 'Commercial Vehicle Loan', child: Text('Commercial Vehicle Loan')),
-                                DropdownMenuItem(value: 'CC/OD Limit', child: Text('CC/OD Limit')),
-                              ],
-                              onChanged: (v) => setDialogState(() => loanType = v ?? loanType),
-                            ),
-                          ),
-                        ],
+                      TextFormField(
+                        controller: bankNameController,
+                        decoration: const InputDecoration(labelText: 'Bank / NBFC Name *'),
+                        validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                      ),
+                      const SizedBox(height: 14),
+                      LoanCategoryMultiSelectField(
+                        selectedCategories: selectedLoanTypes,
+                        onChanged: (updated) => setDialogState(() => selectedLoanTypes = updated),
                       ),
                       const SizedBox(height: 14),
                       Row(
@@ -997,7 +971,7 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                   Navigator.pop(ctx);
                   final updates = Map<String, dynamic>.from(policy);
                   updates['bank_name'] = bankNameController.text.trim();
-                  updates['loan_type'] = loanType;
+                  updates['loan_type'] = serializeLoanCategories(selectedLoanTypes);
                   updates['vertical'] = vertical;
                   updates['product_type'] = vertical;
                   updates['segment'] = segment;
@@ -1276,9 +1250,10 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                           final geo = p['geo_radius'] ?? 'N/A';
                           final pincodes = p['approved_pincodes'] ?? '';
                           final onePagerUrl = p['one_pager_policy_url'];
-                          final isHomeOrLap = (loanType == 'Home Loan' || loanType == 'Mortgage Loan');
-                          final isPersonal = (loanType == 'Personal Loan');
-                          final isBusiness = (loanType == 'Business Loan');
+                          final loanCategories = parseLoanCategories(p['loan_type']);
+                          final isHomeOrLap = hasHomeOrMortgageCategory(loanCategories);
+                          final isPersonal = hasPersonalLoanCategory(loanCategories);
+                          final isBusiness = hasBusinessLoanCategory(loanCategories);
 
                           return Card(
                             margin: const EdgeInsets.only(bottom: 18),
@@ -1308,19 +1283,20 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            Row(
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 6,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
                                               children: [
                                                 Text(
                                                   bankName,
                                                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
                                                 ),
-                                                const SizedBox(width: 10),
-                                                _buildBadge(loanType, AppTheme.royalGold),
-                                                const SizedBox(width: 6),
+                                                const SizedBox(width: 4),
+                                                ...(loanCategories.isEmpty ? [loanType.toString()] : loanCategories)
+                                                    .map((cat) => _buildBadge(cat, AppTheme.royalGold)),
                                                 _buildBadge('VERTICAL: $vertical', Colors.tealAccent),
-                                                const SizedBox(width: 6),
                                                 _buildBadge('SEGMENT: $segment', Colors.indigoAccent),
-                                                const SizedBox(width: 6),
                                                 _buildBadge(
                                                   'M-PROFILE: $mProfile',
                                                   mProfile == 'YES' ? AppTheme.emeraldGreen : AppTheme.rubyRed,

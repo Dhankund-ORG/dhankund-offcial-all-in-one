@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../api_service.dart';
+import '../../bank_policy_helpers.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
 class LeadsReportPage extends StatefulWidget {
@@ -195,9 +196,8 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
         final List<String> cons = [];
 
         final polLoanType = pol['loan_type']?.toString() ?? '';
-        final isProductMatch = polLoanType.isEmpty ||
-            polLoanType == loanType ||
-            loanType.contains(polLoanType);
+        final isProductMatch = polLoanType.trim().isEmpty ||
+            policyMatchesLoanCategory(polLoanType, loanType);
         final int polMinCibil = (pol['min_cibil'] as num?)?.toInt() ?? 700;
 
         if (isProductMatch) {
