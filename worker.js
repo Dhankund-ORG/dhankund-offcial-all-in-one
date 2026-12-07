@@ -12,6 +12,13 @@ import { WhatsappBroadcastSender, resumePendingBroadcasts } from './worker/whats
 import { referralPayoutSumSql } from './worker/referrals.js';
 import { registerDailyLeadsRoutes } from './worker/daily_leads.js';
 import { registerCrmChatRoutes, CrmChatRoom } from './worker/crm_chat.js';
+import {
+  normalizeB2bRole,
+  isB2bRegistrationRole,
+  expandRegistrationQueryRoles,
+  syncMissingB2bRegistrations,
+  syncProfilePatchToRegistration,
+} from './worker/b2b_registrations.js';
 
 const app = new Hono();
 
@@ -51,11 +58,7 @@ app.onError(function (err, c) {
 async function readJson(c) { try { return await c.req.json(); } catch (e) { return {}; } }
 
 function roleKey(role) {
-  const r = (role || '').toLowerCase();
-  if (r === 'dsa') return 'dsa';
-  if (r === 'banker') return 'banker';
-  if (r === 'partner' || r === 'builder' || r === 'connector' || r === 'customer') return r;
-  return 'partner';
+  return normalizeB2bRole(role);
 }
 
 const PRIMARY_ADMIN_EMAIL = 'dhankundloans@gmail.com';
@@ -175,27 +178,39 @@ function parseJsonList(rows, field) { return rows.map(function (r) { const o = O
 
 async function upsertUserFromRegistration(env, uid, role, userDetails) {
   const now = nowIso(); const details = userDetails || {};
-  const data = Object.assign({}, details, { uid: uid, role: role, profileCompleted: true, updatedAt: now });
-  delete data.id; delete data.status; delete data.timestamp; delete data._source_collection;
   const email = (details.email || '').toString().trim() || null;
-  const name = (details.name || '').toString(); const mobile = (details.mobile || '').toString();
-  const cols = { role: role, name: name, mobile: mobile, profile_completed: 1,
-    gender: details.gender || null, company: details.company || null, address: details.address || null,
-    current_experience: details.currentExp || details.current_experience || null,
-    total_experience: details.totalExp || details.total_experience || null,
-    segment: details.segment || null, profession: details.profession || null, about: details.about || null,
-    partner_name: details.partnerName || details.partner_name || null, partner_mobile: details.partnerMobile || details.partner_mobile || null,
-    gumasta_url: details.gumastaUrl || details.gumasta_url || null, id_card_url: details.idCardUrl || details.id_card_url || null,
-    manager_name: details.managerName || details.manager_name || null, manager_mobile: details.managerMobile || details.manager_mobile || null,
-    area_manager_name: details.areaManagerName || details.area_manager_name || null, area_manager_mobile: details.areaManagerMobile || details.area_manager_mobile || null,
-    nominee_name: details.nomineeName || details.nominee_name || null, office_address: details.officeAddress || details.office_address || null };
-  let existing = await first(env, 'SELECT id FROM users WHERE id = ?', [uid]);
+  let existing = await first(env, 'SELECT * FROM users WHERE id = ?', [uid]);
   if (!existing && email) {
     // Approving a registration for an email that already has an account must reuse that
     // row: a second, passwordless row for the same email is what made login pick the
     // wrong one and reject a correct password.
-    existing = await first(env, 'SELECT id FROM users WHERE lower(email) = lower(?) ORDER BY created_at ASC LIMIT 1', [email]);
+    existing = await first(env, 'SELECT * FROM users WHERE lower(email) = lower(?) ORDER BY created_at ASC LIMIT 1', [email]);
   }
+  const existingData = existing ? safeJson(existing.data, {}) : {};
+  const data = Object.assign({}, existingData, details, { uid: existing ? existing.id : uid, role: role, profileCompleted: true, updatedAt: now });
+  delete data.id; delete data.status; delete data.timestamp; delete data._source_collection; delete data.signupOnly;
+  const name = (details.name || (existing && existing.name) || '').toString();
+  const mobile = (details.mobile || (existing && existing.mobile) || '').toString();
+  const pickVal = (val, fallback) => (val != null && String(val).trim() !== '') ? val : (fallback || null);
+  const cols = { role: role, name: name, mobile: mobile, profile_completed: 1,
+    gender: pickVal(details.gender, existing && existing.gender),
+    company: pickVal(details.company, existing && existing.company),
+    address: pickVal(details.address, existing && existing.address),
+    current_experience: pickVal(details.currentExp || details.current_experience, existing && existing.current_experience),
+    total_experience: pickVal(details.totalExp || details.total_experience, existing && existing.total_experience),
+    segment: pickVal(details.segment, existing && existing.segment),
+    profession: pickVal(details.profession, existing && existing.profession),
+    about: pickVal(details.about, existing && existing.about),
+    partner_name: pickVal(details.partnerName || details.partner_name, existing && existing.partner_name),
+    partner_mobile: pickVal(details.partnerMobile || details.partner_mobile, existing && existing.partner_mobile),
+    gumasta_url: pickVal(details.gumastaUrl || details.gumasta_url, existing && existing.gumasta_url),
+    id_card_url: pickVal(details.idCardUrl || details.id_card_url, existing && existing.id_card_url),
+    manager_name: pickVal(details.managerName || details.manager_name, existing && existing.manager_name),
+    manager_mobile: pickVal(details.managerMobile || details.manager_mobile, existing && existing.manager_mobile),
+    area_manager_name: pickVal(details.areaManagerName || details.area_manager_name, existing && existing.area_manager_name),
+    area_manager_mobile: pickVal(details.areaManagerMobile || details.area_manager_mobile, existing && existing.area_manager_mobile),
+    nominee_name: pickVal(details.nomineeName || details.nominee_name, existing && existing.nominee_name),
+    office_address: pickVal(details.officeAddress || details.office_address, existing && existing.office_address) };
   if (existing) { await updateRow(env, 'users', 'id', existing.id, Object.assign({ data: JSON.stringify(data), updated_at: now }, cols)); }
   else { await insertRow(env, 'users', Object.assign({ id: uid, email: email, password_hash: null, kyc_completed: 0, bank_details_completed: 0, data: JSON.stringify(data), created_at: now, updated_at: now }, cols)); }
 }
@@ -617,18 +632,31 @@ app.get('/api/openapi.json', function (c) { return c.json(openApiSpec()); });
 app.get('/docs', function (c) { return c.html(docsHtml()); });
 
 app.post('/api/v1/auth/signup', async function (c) {
+  await ensureUserSchema(c.env);
   const b = await readJson(c);
   const email = (b.email || '').toString().trim().toLowerCase(); const password = (b.password || '').toString();
-  const role = roleKey(b.role || 'customer'); const name = (b.name || '').toString(); const mobile = (b.mobile || '').toString();
+  const role = roleKey(b.role || 'customer'); const name = (b.name || '').toString().trim(); const mobile = (b.mobile || '').toString().trim();
   if (!email || !password) return c.json({ error: 'Email and password are required' }, 400);
   if (password.length < 6) return c.json({ error: 'Password must be at least 6 characters' }, 400);
   const existing = await first(c.env, 'SELECT id FROM users WHERE lower(email) = lower(?)', [email]);
   if (existing) return c.json({ error: 'An account with this email already exists' }, 409);
   const now = nowIso(); const uid = randomId(); const hash = await hashPassword(password);
-  await insertRow(c.env, 'users', { id: uid, email: email, password_hash: hash, role: role, name: name, mobile: mobile, kyc_completed: 0, bank_details_completed: 0, data: JSON.stringify({ uid: uid, role: role, name: name, mobile: mobile, profileCompleted: false, passwordSetByUser: true, createdAt: now }), created_at: now, updated_at: now });
+  await insertRow(c.env, 'users', { id: uid, email: email, password_hash: hash, role: role, name: name, mobile: mobile, kyc_completed: 0, bank_details_completed: 0, profile_completed: 0, data: JSON.stringify({ uid: uid, role: role, name: name, mobile: mobile, profileCompleted: false, passwordSetByUser: true, createdAt: now }), created_at: now, updated_at: now });
+  if (isB2bRegistrationRole(role)) {
+    const regId = randomId();
+    const regData = { uid: uid, email: email, role: role, name: name, mobile: mobile, timestamp: now, signupOnly: true };
+    await insertRow(c.env, 'registrations', {
+      id: regId, uid: uid, role: role, status: 'pending',
+      name: name || null, mobile: mobile || null, email: email,
+      data: JSON.stringify(regData), created_at: now,
+    });
+    if (c.executionCtx && c.executionCtx.waitUntil) {
+      c.executionCtx.waitUntil(notifyAdmins(c.env, 'New B2B Signup', `${name || email} signed up as ${role.toUpperCase()} on the mobile app.`));
+    }
+  }
   const token = await signSession({ sub: uid, email: email, role: role, name: name, exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
   const refreshToken = await signSession({ sub: uid, purpose: 'refresh', exp: Math.floor(Date.now() / 1000) + (90 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
-  return c.json({ token: token, refreshToken: refreshToken, user: { id: uid, email: email, role: role, name: name, mobile: mobile } });
+  return c.json({ token: token, refreshToken: refreshToken, user: { id: uid, email: email, role: role, name: name, mobile: mobile, profileCompleted: false } });
 });
 
 app.post('/api/v1/auth/login', async function (c) {
@@ -987,14 +1015,24 @@ app.get('/api/v1/me/profile', auth, async function (c) {
   const me = c.get('user'); const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]);
   if (!user) return c.json({ error: 'Not found' }, 404);
   const profile = rowToUser(user);
-  if (!profile.profileCompleted) { const reg = await first(c.env, 'SELECT id FROM registrations WHERE uid = ? LIMIT 1', [me.sub]); if (reg) profile.profileCompleted = true; }
+  if (!profile.profileCompleted) {
+    const reg = await first(c.env, 'SELECT id, data FROM registrations WHERE uid = ? ORDER BY created_at DESC LIMIT 1', [me.sub]);
+    if (reg && !safeJson(reg.data, {}).signupOnly) profile.profileCompleted = true;
+  }
   if (!user.custom_id && profile.customId) {
     await updateRow(c.env, 'users', 'id', me.sub, { custom_id: profile.customId });
   }
   return c.json(profile);
 });
 
-app.put('/api/v1/me/profile', auth, async function (c) { await ensureUserSchema(c.env); const me = c.get('user'); const b = await readJson(c); const merged = await mergeUserData(c.env, me.sub, b); return c.json({ success: true, data: merged }); });
+app.put('/api/v1/me/profile', auth, async function (c) {
+  await ensureUserSchema(c.env);
+  const me = c.get('user');
+  const b = await readJson(c);
+  const merged = await mergeUserData(c.env, me.sub, b);
+  await syncProfilePatchToRegistration(c.env, me.sub, b, { first, updateRow, safeJson, nowIso });
+  return c.json({ success: true, data: merged });
+});
 
 // The app lock PIN lives in D1, hashed with the same PBKDF2 as passwords, so it
 // survives a reinstall or a new phone and is never stored in plain text on the device.
@@ -1095,10 +1133,11 @@ app.get('/api/v1/me/referrals', auth, async function (c) {
 });
 
 app.post('/api/v1/registrations', auth, async function (c) {
-  const me = c.get('user'); const b = await readJson(c); const role = roleKey(b.role || 'customer'); const now = nowIso(); const id = randomId();
+  await ensureUserSchema(c.env);
+  const me = c.get('user'); const b = await readJson(c); const role = roleKey(b.role || 'customer'); const now = nowIso();
   const details = b.details || {};
-  const data = Object.assign({}, details, { uid: me.sub, email: me.email, role: role, timestamp: now }); delete data.id; delete data.status;
-  const regCols = { id: id, uid: me.sub, role: role, status: 'pending', data: JSON.stringify(data), created_at: now,
+  const data = Object.assign({}, details, { uid: me.sub, email: me.email, role: role, timestamp: now, signupOnly: false }); delete data.id; delete data.status;
+  const regCols = { uid: me.sub, role: role, status: 'pending', data: JSON.stringify(data),
     name: details.name || null, mobile: details.mobile || null, email: details.email || me.email || null,
     gender: details.gender || null, company: details.company || null, address: details.address || null,
     current_experience: details.currentExp || details.current_experience || null,
@@ -1111,7 +1150,16 @@ app.post('/api/v1/registrations', auth, async function (c) {
     area_manager_name: details.areaManagerName || details.area_manager_name || null, area_manager_mobile: details.areaManagerMobile || details.area_manager_mobile || null,
     nominee_name: details.nomineeName || details.nominee_name || null, office_address: details.officeAddress || details.office_address || null };
   warnDroppedFields('registration', b, regCols);
-  await insertRow(c.env, 'registrations', regCols);
+  const existingReg = await first(c.env, 'SELECT id, status FROM registrations WHERE uid = ? ORDER BY created_at DESC LIMIT 1', [me.sub]);
+  let id;
+  if (existingReg) {
+    id = existingReg.id;
+    const preservedStatus = (existingReg.status && String(existingReg.status).toLowerCase() === 'approved') ? 'approved' : 'pending';
+    await updateRow(c.env, 'registrations', 'id', id, Object.assign({}, regCols, { status: preservedStatus }));
+  } else {
+    id = randomId();
+    await insertRow(c.env, 'registrations', Object.assign({ id: id, created_at: now }, regCols));
+  }
   await upsertUserFromRegistration(c.env, me.sub, role, Object.assign({}, b.details || {}, { email: me.email }));
   if (c.executionCtx && c.executionCtx.waitUntil) c.executionCtx.waitUntil(notifyAdmins(c.env, 'New Registration', `${details.name || me.name || 'A user'} has submitted a new ${role} registration.`));
   return c.json({ success: true, id: id });
@@ -1893,6 +1941,7 @@ app.post('/api/v1/upload', auth, async function (c) {
 });
 
 app.get('/api/v1/overview', requireAdmin, async function (c) {
+  await syncMissingB2bRegistrations(c.env, { all, insertRow, safeJson, nowIso, randomId });
   // One round trip for every counter. Commission totals follow the referral
   // payout slab (a percentage of the estimated loan amount), not a flat amount
   // per referral, so the overview matches the referral ledger.
@@ -1912,7 +1961,13 @@ app.get('/api/v1/overview', requireAdmin, async function (c) {
     pendingCommission: Number(row.pending_commission) || 0,
   });
 });
-app.get('/api/v1/registrations', requireAdmin, async function (c) { const role = (c.req.query('role') || '').toLowerCase(); const rows = await all(c.env, 'SELECT * FROM registrations WHERE lower(role) = lower(?) ORDER BY created_at DESC', [role]); return c.json(rows.map(rowToRegistration)); });
+app.get('/api/v1/registrations', requireAdmin, async function (c) {
+  await syncMissingB2bRegistrations(c.env, { all, insertRow, safeJson, nowIso, randomId });
+  const roles = expandRegistrationQueryRoles(c.req.query('role') || '');
+  const placeholders = roles.map(function () { return '?'; }).join(', ');
+  const rows = await all(c.env, `SELECT * FROM registrations WHERE lower(trim(coalesce(role, ''))) IN (${placeholders}) ORDER BY created_at DESC`, roles);
+  return c.json(rows.map(rowToRegistration));
+});
 app.patch('/api/v1/registrations/:id', requireAdmin, async function (c) { const id = c.req.param('id'); const body = await readJson(c); const status = (body.status || 'pending').toString(); const uid = (body.uid || '').toString(); const role = (body.role || '').toString(); await updateRow(c.env, 'registrations', 'id', id, { status: status }); if (status.toLowerCase() === 'approved' && uid) { await upsertUserFromRegistration(c.env, uid, role, (body.userDetails && typeof body.userDetails === 'object') ? body.userDetails : {}); } return c.json({ success: true }); });
 app.delete('/api/v1/registrations/:id', requireAdmin, requirePrimaryAdmin, async function (c) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [c.req.param('id')]); return c.json({ success: true }); });
 app.get('/api/v1/kyc-bank-users', requireAdmin, async function (c) { const rows = await all(c.env, 'SELECT * FROM users ORDER BY created_at DESC'); return c.json(rows.map(rowToUser)); });

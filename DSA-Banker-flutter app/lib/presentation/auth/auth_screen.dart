@@ -52,7 +52,8 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
       if (isLogin) {
         error = await auth.login(_emailController.text.trim(), _passwordController.text.trim());
       } else {
-        error = await auth.signup(_emailController.text.trim(), _passwordController.text.trim(), _selectedRole.toLowerCase(), _nameController.text.trim(), _mobileController.text.trim());
+        final signupRole = _selectedRole == 'Connector / Partner' ? 'connector' : _selectedRole.toLowerCase();
+        error = await auth.signup(_emailController.text.trim(), _passwordController.text.trim(), signupRole, _nameController.text.trim(), _mobileController.text.trim());
       }
       if (error != null) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
@@ -129,7 +130,7 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
           DropdownButtonFormField<String>(
             value: _selectedRole,
             decoration: const InputDecoration(labelText: 'Role', prefixIcon: Icon(Icons.badge_outlined)),
-            items: ['Customer', 'DSA', 'Banker'].map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
+            items: ['Customer', 'DSA', 'Banker', 'Connector / Partner'].map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
             onChanged: (val) { if (val != null) setState(() => _selectedRole = val); },
           ),
           const SizedBox(height: 16),

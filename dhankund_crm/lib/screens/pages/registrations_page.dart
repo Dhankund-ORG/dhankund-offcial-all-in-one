@@ -445,6 +445,13 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         title: const Text('Registration Verifications'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
+            tooltip: 'Refresh Registrations',
+            onPressed: _loadRegistrations,
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: AppTheme.royalGold,
@@ -453,7 +460,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
           tabs: const [
             Tab(text: 'DSAs (Direct Sales)'),
             Tab(text: 'Bankers (Financial)'),
-            Tab(text: 'Partners (Builder/Broker)'),
+            Tab(text: 'Partners / Connectors'),
           ],
         ),
       ),
