@@ -169,6 +169,7 @@ function rowToUser(row) {
     })(),
     sinceDate: row.created_at || data.createdAt || data.sinceDate || nowIso(),
     createdAt: row.created_at || data.createdAt || nowIso(),
+    updatedAt: row.updated_at || data.updatedAt || row.created_at || nowIso(),
   });
 }
 
@@ -1104,11 +1105,60 @@ app.post('/api/v1/me/kyc', auth, async function (c) {
 
 app.post('/api/v1/me/bank', auth, async function (c) {
   const me = c.get('user'); const b = await readJson(c);
-  const bankNameVal = (b.bankName || '').toString(); const holderVal = (b.holderName || '').toString(); const acctVal = (b.accountNumber || '').toString(); const ifscVal = (b.ifsc || '').toString().toUpperCase(); const proofVal = (b.proofUrl || '').toString();
-  await mergeUserData(c.env, me.sub, { bankDetailsCompleted: true, bankName: bankNameVal, bankAccountHolder: holderVal, bankAccountNumber: acctVal, bankIfsc: ifscVal, bankProofUrl: proofVal });
-  await updateRow(c.env, 'users', 'id', me.sub, { bank_details_completed: 1, bank_name: bankNameVal, bank_account_holder: holderVal, bank_account_number: acctVal, bank_ifsc: ifscVal, bank_proof_url: proofVal, updated_at: nowIso() });
-  if (c.executionCtx && c.executionCtx.waitUntil) c.executionCtx.waitUntil(notifyAdmins(c.env, 'Bank Details Submitted', `A user has submitted their bank details.`));
-  return c.json({ success: true });
+  const bankNameVal = (b.bankName || '').toString().trim();
+  const holderVal = (b.holderName || '').toString().trim();
+  const acctVal = (b.accountNumber || '').toString().trim();
+  const ifscVal = (b.ifsc || '').toString().trim().toUpperCase();
+  const proofVal = (b.proofUrl || '').toString().trim();
+  // Like KYC, bank account submission stores the latest details for admin
+  // verification in the CRM (PATCH /api/v1/users/:uid/bank). If a verified
+  // user edits any bank field, verification is reset so the new account is reviewed.
+  const current = await first(
+    c.env,
+    'SELECT bank_details_completed, bank_name, bank_account_holder, bank_account_number, bank_ifsc, bank_proof_url FROM users WHERE id = ?',
+    [me.sub]
+  );
+  const bankChanged = !!current && (
+    (current.bank_name || '') !== bankNameVal ||
+    (current.bank_account_holder || '') !== holderVal ||
+    (current.bank_account_number || '') !== acctVal ||
+    (current.bank_ifsc || '') !== ifscVal ||
+    (current.bank_proof_url || '') !== proofVal
+  );
+  const verificationReset = !!(current && current.bank_details_completed && bankChanged);
+  const merged = {
+    bankName: bankNameVal,
+    bankAccountHolder: holderVal,
+    bankAccountNumber: acctVal,
+    bankIfsc: ifscVal,
+    bankProofUrl: proofVal,
+  };
+  if (verificationReset || !current || !current.bank_details_completed) {
+    merged.bankDetailsCompleted = false;
+  }
+  await mergeUserData(c.env, me.sub, merged);
+  const rowPatch = {
+    bank_name: bankNameVal,
+    bank_account_holder: holderVal,
+    bank_account_number: acctVal,
+    bank_ifsc: ifscVal,
+    bank_proof_url: proofVal,
+    updated_at: nowIso(),
+  };
+  if (verificationReset || !current || !current.bank_details_completed) {
+    rowPatch.bank_details_completed = 0;
+  }
+  await updateRow(c.env, 'users', 'id', me.sub, rowPatch);
+  if (c.executionCtx && c.executionCtx.waitUntil) {
+    c.executionCtx.waitUntil(notifyAdmins(
+      c.env,
+      verificationReset ? 'Bank Details Changed' : 'Bank Details Submitted',
+      verificationReset
+        ? 'A verified user updated their bank account details, so verification was reset for CRM review.'
+        : 'A user has submitted their bank details for review.'
+    ));
+  }
+  return c.json({ success: true, pendingReview: true, verificationReset: verificationReset });
 });
 
 app.get('/api/v1/me/loans', auth, async function (c) {
@@ -1384,34 +1434,61 @@ app.get('/api/v1/crm/banker-shared-files', auth, async function (c) {
   return c.json(rows || []);
 });
 
+function parsePolicyRupeeAmount(raw) {
+  if (raw == null) return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  const text = String(raw).trim().toLowerCase().replace(/,/g, '');
+  if (!text) return null;
+  const m = text.match(/(\d+(?:\.\d+)?)\s*(cr|crore|crores|l|lac|lacs|lakh|lakhs|k|thousand)?/);
+  if (!m) return null;
+  const val = parseFloat(m[1]);
+  if (!Number.isFinite(val)) return null;
+  const unit = m[2] || '';
+  if (unit === 'cr' || unit === 'crore' || unit === 'crores') return val * 10000000;
+  if (unit === 'l' || unit === 'lac' || unit === 'lacs' || unit === 'lakh' || unit === 'lakhs') return val * 100000;
+  if (unit === 'k' || unit === 'thousand') return val * 1000;
+  return val;
+}
+
 app.get('/api/v1/crm/bankers-matching-policy', auth, async function (c) {
   await ensureBankPolicySchema(c.env);
   const loanType = (c.req.query('loan_type') || '').trim().toLowerCase();
   const loanAmount = Number(c.req.query('loan_amount')) || 0;
   const cibil = Number(c.req.query('cibil_score')) || 0;
 
-  const bankers = await all(c.env, "SELECT id, name, mobile, email, company, bank_name, data FROM users WHERE lower(role) = 'banker'");
-  const policies = await all(c.env, "SELECT * FROM bank_policies WHERE status = 'approved' OR status = 'active'");
+  const bankers = await all(
+    c.env,
+    "SELECT id, name, mobile, email, company, bank_name, data FROM users WHERE lower(trim(coalesce(role, ''))) = 'banker' ORDER BY coalesce(updated_at, created_at) DESC"
+  );
+  const policies = await all(
+    c.env,
+    "SELECT * FROM bank_policies WHERE status = 'approved' OR status = 'active' OR status IS NULL"
+  );
 
   const results = (bankers || []).map(function (b) {
     const bData = safeJson(b.data, {});
-    const bankerBank = (b.bank_name || bData.bank_name || b.company || bData.company || '').toLowerCase();
+    const bankerBank = (b.bank_name || bData.bank_name || b.company || bData.company || '').toString().trim().toLowerCase();
+    const bankerMobileDigits = (b.mobile || bData.mobile || '').toString().replace(/\D/g, '').slice(-10);
 
     const matchedPolicies = (policies || []).filter(function (p) {
-      const pBank = (p.bank_name || '').toLowerCase();
+      const pBank = (p.bank_name || '').toString().trim().toLowerCase();
       const pTypes = (p.loan_type || '')
         .toString()
         .split(',')
         .map(function (t) { return t.trim().toLowerCase(); })
         .filter(Boolean);
-      const pMaxAmount = Number(p.max_loan_amount) || 999999999;
+      const pMinAmount = parsePolicyRupeeAmount(p.min_ticket_size) || 0;
+      const pMaxAmount = parsePolicyRupeeAmount(p.max_ticket_size || p.max_loan_amount) || 9999999999;
       const pMinCibil = Number(p.min_cibil) || 0;
+      const pMobileDigits = (p.banker_mobile || p.uploaded_by_mobile || '').toString().replace(/\D/g, '').slice(-10);
 
-      const bankMatch = !bankerBank || pBank.includes(bankerBank) || bankerBank.includes(pBank);
+      const ownerMatch = (p.uploaded_by_uid && String(p.uploaded_by_uid) === String(b.id)) ||
+        (bankerMobileDigits.length === 10 && pMobileDigits === bankerMobileDigits);
+      const bankMatch = ownerMatch || (!!bankerBank && !!pBank && (pBank.includes(bankerBank) || bankerBank.includes(pBank)));
       const typeMatch = !loanType || pTypes.length === 0 || pTypes.some(function (t) {
         return t === loanType || t.includes(loanType) || loanType.includes(t);
       });
-      const amountMatch = !loanAmount || loanAmount <= pMaxAmount;
+      const amountMatch = !loanAmount || (loanAmount >= pMinAmount && loanAmount <= pMaxAmount);
       const cibilMatch = !cibil || cibil >= pMinCibil;
 
       return bankMatch && (typeMatch || !loanType) && amountMatch && cibilMatch;
@@ -1422,19 +1499,29 @@ app.get('/api/v1/crm/bankers-matching-policy', auth, async function (c) {
       banker_name: b.name || bData.name || 'Banker',
       banker_mobile: b.mobile || bData.mobile || '',
       banker_email: b.email || '',
-      bank_name: b.bank_name || bData.bank_name || b.company || 'Bank Partner',
+      bank_name: b.bank_name || bData.bank_name || b.company || bData.company || 'Bank Partner',
       matching_policies: matchedPolicies.map(function (mp) {
         return {
           id: mp.id,
           bank_name: mp.bank_name,
           loan_type: mp.loan_type,
-          max_loan_amount: mp.max_loan_amount,
+          min_ticket_size: mp.min_ticket_size,
+          max_ticket_size: mp.max_ticket_size || mp.max_loan_amount,
+          max_loan_amount: mp.max_loan_amount || mp.max_ticket_size,
           min_cibil: mp.min_cibil,
           roi: mp.roi || mp.interest_rate,
         };
       }),
       is_policy_matched: matchedPolicies.length > 0,
     };
+  });
+
+  results.sort(function (a, b) {
+    if (a.is_policy_matched !== b.is_policy_matched) return a.is_policy_matched ? -1 : 1;
+    if (b.matching_policies.length !== a.matching_policies.length) {
+      return b.matching_policies.length - a.matching_policies.length;
+    }
+    return String(a.bank_name || '').localeCompare(String(b.bank_name || ''));
   });
 
   return c.json(results);
@@ -1912,7 +1999,19 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
       return c.json({ error: 'Forbidden' }, 403);
     }
   }
-  const headers = { 'X-Content-Type-Options': 'nosniff' };
+  const headers = {
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Cache-Control': publicKey ? 'public, max-age=300' : 'private, no-store',
+  };
+  const origin = (c.req.header('Origin') || '').trim();
+  if (isOriginAllowed(c.env, origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Credentials'] = 'true';
+    headers['Vary'] = 'Origin';
+  } else if (publicKey) {
+    headers['Access-Control-Allow-Origin'] = '*';
+  }
   const contentType = inferContentType(filename, object.httpMetadata && object.httpMetadata.contentType);
   headers['Content-Type'] = contentType;
   if (!/^(image\/|audio\/|application\/pdf)/i.test(contentType)) {
@@ -1970,9 +2069,74 @@ app.get('/api/v1/registrations', requireAdmin, async function (c) {
 });
 app.patch('/api/v1/registrations/:id', requireAdmin, async function (c) { const id = c.req.param('id'); const body = await readJson(c); const status = (body.status || 'pending').toString(); const uid = (body.uid || '').toString(); const role = (body.role || '').toString(); await updateRow(c.env, 'registrations', 'id', id, { status: status }); if (status.toLowerCase() === 'approved' && uid) { await upsertUserFromRegistration(c.env, uid, role, (body.userDetails && typeof body.userDetails === 'object') ? body.userDetails : {}); } return c.json({ success: true }); });
 app.delete('/api/v1/registrations/:id', requireAdmin, requirePrimaryAdmin, async function (c) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [c.req.param('id')]); return c.json({ success: true }); });
-app.get('/api/v1/kyc-bank-users', requireAdmin, async function (c) { const rows = await all(c.env, 'SELECT * FROM users ORDER BY created_at DESC'); return c.json(rows.map(rowToUser)); });
-app.patch('/api/v1/users/:uid/kyc', requireAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await updateRow(c.env, 'users', 'id', uid, { kyc_completed: body.completed ? 1 : 0 }); return c.json({ success: true }); });
-app.patch('/api/v1/users/:uid/bank', requireAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await updateRow(c.env, 'users', 'id', uid, { bank_details_completed: body.completed ? 1 : 0 }); return c.json({ success: true }); });
+app.get('/api/v1/kyc-bank-users', requireAdmin, async function (c) {
+  const rows = await all(c.env, 'SELECT * FROM users ORDER BY COALESCE(updated_at, created_at) DESC');
+  return c.json(rows.map(rowToUser));
+});
+app.patch('/api/v1/users/:uid/kyc', requireAdmin, async function (c) {
+  const uid = c.req.param('uid');
+  const body = await readJson(c);
+  const completed = !!body.completed;
+  const now = nowIso();
+  const rowPatch = { kyc_completed: completed ? 1 : 0, updated_at: now };
+  const dataPatch = { kycCompleted: completed };
+  if (body.kycPan !== undefined) {
+    const pan = String(body.kycPan || '').trim().toUpperCase();
+    rowPatch.kyc_pan = pan;
+    dataPatch.kycPan = pan;
+  }
+  if (body.kycAadhaar !== undefined) {
+    const aadhaar = String(body.kycAadhaar || '').trim();
+    rowPatch.kyc_aadhaar = aadhaar;
+    dataPatch.kycAadhaar = aadhaar;
+  }
+  if (body.kycDocUrl !== undefined) {
+    const docUrl = String(body.kycDocUrl || '').trim();
+    rowPatch.kyc_doc_url = docUrl;
+    dataPatch.kycDocUrl = docUrl;
+  }
+  await mergeUserData(c.env, uid, dataPatch);
+  await updateRow(c.env, 'users', 'id', uid, rowPatch);
+  const updated = await first(c.env, 'SELECT * FROM users WHERE id = ?', [uid]);
+  return c.json({ success: true, user: updated ? rowToUser(updated) : null });
+});
+app.patch('/api/v1/users/:uid/bank', requireAdmin, async function (c) {
+  const uid = c.req.param('uid');
+  const body = await readJson(c);
+  const completed = !!body.completed;
+  const now = nowIso();
+  const rowPatch = { bank_details_completed: completed ? 1 : 0, updated_at: now };
+  const dataPatch = { bankDetailsCompleted: completed };
+  if (body.bankName !== undefined) {
+    const val = String(body.bankName || '').trim();
+    rowPatch.bank_name = val;
+    dataPatch.bankName = val;
+  }
+  if (body.bankAccountHolder !== undefined) {
+    const val = String(body.bankAccountHolder || '').trim();
+    rowPatch.bank_account_holder = val;
+    dataPatch.bankAccountHolder = val;
+  }
+  if (body.bankAccountNumber !== undefined) {
+    const val = String(body.bankAccountNumber || '').trim();
+    rowPatch.bank_account_number = val;
+    dataPatch.bankAccountNumber = val;
+  }
+  if (body.bankIfsc !== undefined) {
+    const val = String(body.bankIfsc || '').trim().toUpperCase();
+    rowPatch.bank_ifsc = val;
+    dataPatch.bankIfsc = val;
+  }
+  if (body.bankProofUrl !== undefined) {
+    const val = String(body.bankProofUrl || '').trim();
+    rowPatch.bank_proof_url = val;
+    dataPatch.bankProofUrl = val;
+  }
+  await mergeUserData(c.env, uid, dataPatch);
+  await updateRow(c.env, 'users', 'id', uid, rowPatch);
+  const updated = await first(c.env, 'SELECT * FROM users WHERE id = ?', [uid]);
+  return c.json({ success: true, user: updated ? rowToUser(updated) : null });
+});
 app.delete('/api/v1/users/:uid', requireAdmin, requirePrimaryAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await run(c.env, 'DELETE FROM users WHERE id = ?', [uid]); if (body.docId) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [String(body.docId)]); } return c.json({ success: true }); });
 app.get('/api/v1/loans', requireAdmin, async function (c) {
   await ensureLoanSchema(c.env);
@@ -2639,6 +2803,7 @@ registerDailyLeadsRoutes(app, {
   ensureLoanSchema,
   ensureReferralSchema,
   generateUniqueLeadId,
+  formatLeadId,
   loanColumns,
   rowToLoan,
 });

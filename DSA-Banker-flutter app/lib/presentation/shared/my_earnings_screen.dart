@@ -117,7 +117,7 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
             setModalState(() => isSaving = true);
             try {
               await _api.submitBank(holderName: _holderNameController.text.trim(), bankName: _bankNameController.text.trim(), accountNumber: _accountNoController.text.trim(), ifsc: _ifscController.text.trim().toUpperCase(), proofUrl: localBankProofUrl ?? '');
-              if (context.mounted) { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bank Details linked successfully!'))); _loadData(); }
+              if (context.mounted) { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bank details submitted for admin verification.'))); _loadData(); }
             } catch (e) { setModalState(() => isSaving = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error linking bank. ' + friendlyErrorMessage(e)))); }
           },
           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A3AFF), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
@@ -133,6 +133,7 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
     final kycCompleted = _userData['kycCompleted'] == true;
     final kycSubmitted = !kycCompleted && ((_userData['kycPan'] ?? '').toString().isNotEmpty || (_userData['kycDocUrl'] ?? '').toString().isNotEmpty);
     final bankDetailsCompleted = _userData['bankDetailsCompleted'] == true;
+    final bankSubmitted = !bankDetailsCompleted && ((_userData['bankAccountNumber'] ?? '').toString().isNotEmpty || (_userData['bankName'] ?? '').toString().isNotEmpty);
     final tasksCompleted = kycCompleted && bankDetailsCompleted;
     int earnedCount = 0; int inProcessCount = 0; List<Map<String, dynamic>> payoutList = [];
     for (var r in _referrals) {
@@ -174,7 +175,18 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
           onTap: () => _showKYCBottomSheet(context),
         ),
         const SizedBox(height: 16),
-        _buildTaskCard(title: '2. Add Bank Account Details', subtitle: bankDetailsCompleted ? '${_userData['bankName'] ?? ''} • A/C ****${(_userData['bankAccountNumber'] ?? '').toString().substring((_userData['bankAccountNumber'] ?? '').toString().length > 4 ? (_userData['bankAccountNumber'] ?? '').toString().length - 4 : 0)}${(_userData['bankProofUrl'] != null && _userData['bankProofUrl'].toString().isNotEmpty) ? ' • Bank proof uploaded' : ''}' : 'Provide banking details for direct payouts.', icon: Icons.account_balance_outlined, isDone: bankDetailsCompleted, onTap: () => _showBankDetailsBottomSheet(context)),
+        _buildTaskCard(
+          title: '2. Add Bank Account Details',
+          subtitle: bankDetailsCompleted
+              ? '${_userData['bankName'] ?? ''} • A/C ****${(_userData['bankAccountNumber'] ?? '').toString().substring((_userData['bankAccountNumber'] ?? '').toString().length > 4 ? (_userData['bankAccountNumber'] ?? '').toString().length - 4 : 0)}${(_userData['bankProofUrl'] != null && _userData['bankProofUrl'].toString().isNotEmpty) ? ' • Bank proof uploaded' : ''}'
+              : bankSubmitted
+                  ? '${_userData['bankName'] ?? 'Bank details'} submitted • Awaiting admin verification'
+                  : 'Provide banking details for direct payouts.',
+          icon: Icons.account_balance_outlined,
+          isDone: bankDetailsCompleted,
+          isPending: bankSubmitted,
+          onTap: () => _showBankDetailsBottomSheet(context),
+        ),
         const SizedBox(height: 32),
         const Text('REFERRAL LEDGER', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)),
         const SizedBox(height: 16),

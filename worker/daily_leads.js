@@ -3,6 +3,7 @@
 
 import { all, first, run, insertRow, updateRow, safeJson, nowIso, randomId } from './db.js';
 import { isSafeFileKey, normalizeFileKey } from './files.js';
+import { parseSpreadsheetBuffer, extractDailyLeadsFromRows, cleanPhoneCell } from './spreadsheet.js';
 
 export const DAILY_LEAD_STATUSES = [
   'New',
@@ -224,10 +225,20 @@ export function registerDailyLeadsRoutes(app, deps) {
     ensureLoanSchema,
     ensureReferralSchema,
     generateUniqueLeadId,
+    formatLeadId,
     loanColumns,
     rowToLoan,
   } = deps;
   const deleteGuard = requirePrimaryAdmin || requireAdmin;
+
+  function fallbackLeadId(date, seq) {
+    if (typeof formatLeadId === 'function') return formatLeadId(date, seq);
+    const ist = new Date(date.getTime() + 330 * 60 * 1000);
+    const pad = function (n, len) { return String(n).padStart(len || 2, '0'); };
+    const dateStr = pad(ist.getUTCDate()) + pad(ist.getUTCMonth() + 1) + String(ist.getUTCFullYear()).slice(-2);
+    const timeStr = pad(ist.getUTCHours()) + pad(ist.getUTCMinutes());
+    return dateStr + timeStr + String(seq).slice(-6).padStart(6, '0');
+  }
 
   app.get('/api/v1/daily-leads', requireAdmin, async function (c) {
     await ensureDailyLeadsSchema(c.env);
@@ -403,6 +414,182 @@ export function registerDailyLeadsRoutes(app, deps) {
       lead_id: leadId,
       loan: rowToLoan(rowToInsert),
       lead: rowToDailyLead(updatedLead),
+    }, 201);
+  });
+
+  // Parse an uploaded Excel (.xlsx) / CSV file into previewable Daily Leads rows
+  // before committing so CRM calling teams can verify columns, duplicates & errors.
+  app.post('/api/v1/daily-leads/import/parse', requireAdmin, async function (c) {
+    await ensureDailyLeadsSchema(c.env);
+    const rawBuf = await c.req.arrayBuffer();
+    if (!rawBuf || rawBuf.byteLength === 0) {
+      return c.json({ error: 'Uploaded spreadsheet file is empty.' }, 400);
+    }
+    if (rawBuf.byteLength > 10 * 1024 * 1024) {
+      return c.json({ error: 'Spreadsheet exceeds 10 MB size limit.' }, 413);
+    }
+    const parsedFile = await parseSpreadsheetBuffer(new Uint8Array(rawBuf));
+    if (parsedFile.error) {
+      return c.json({ error: parsedFile.error }, 400);
+    }
+    const extracted = extractDailyLeadsFromRows(parsedFile.rows, { maxRows: 2000 });
+    const existingRows = await all(c.env, 'SELECT mobile_no FROM daily_leads');
+    const existingPhones = new Set();
+    for (const r of existingRows || []) {
+      const cleaned = cleanPhoneCell(r && r.mobile_no);
+      if (cleaned) existingPhones.add(cleaned);
+    }
+
+    const seenInFile = new Set();
+    let existingDuplicates = 0;
+    let fileDuplicates = 0;
+    const previewLeads = extracted.validLeads.map(function (item) {
+      const cleaned = cleanPhoneCell(item.mobile_no);
+      const isExistingDup = existingPhones.has(cleaned);
+      const isFileDup = seenInFile.has(cleaned);
+      seenInFile.add(cleaned);
+      if (isExistingDup) existingDuplicates += 1;
+      if (isFileDup) fileDuplicates += 1;
+      return Object.assign({}, item, {
+        is_existing_duplicate: isExistingDup,
+        is_file_duplicate: isFileDup,
+      });
+    });
+
+    return c.json({
+      success: true,
+      format: parsedFile.format || 'csv',
+      has_header: extracted.hasHeader,
+      detected_columns: extracted.detectedColumns,
+      total_rows: extracted.totalRows,
+      valid_count: previewLeads.length,
+      invalid_count: extracted.invalidRows.length,
+      existing_duplicates: existingDuplicates,
+      file_duplicates: fileDuplicates,
+      leads: previewLeads,
+      invalid_rows: extracted.invalidRows.slice(0, 100),
+    });
+  });
+
+  // Bulk-import validated leads from Excel/CSV into daily_leads so calling
+  // executives can immediately call, track follow-ups, and convert them.
+  app.post('/api/v1/daily-leads/bulk', requireAdmin, async function (c) {
+    await ensureDailyLeadsSchema(c.env);
+    await ensureLoanSchema(c.env);
+    await ensureReferralSchema(c.env);
+    const me = c.get('user');
+    const body = await readJson(c);
+    const incoming = Array.isArray(body && body.leads) ? body.leads : [];
+    if (incoming.length === 0) {
+      return c.json({ error: 'No leads provided to import.' }, 400);
+    }
+    if (incoming.length > 2000) {
+      return c.json({ error: 'Maximum 2000 leads can be imported at once.' }, 400);
+    }
+
+    const defaults = (body && body.defaults && typeof body.defaults === 'object') ? body.defaults : {};
+    const skipDuplicates = body.skip_duplicates !== false;
+
+    const existingPhones = new Set();
+    if (skipDuplicates) {
+      const existingRows = await all(c.env, 'SELECT mobile_no FROM daily_leads');
+      for (const r of existingRows || []) {
+        const cleaned = cleanPhoneCell(r && r.mobile_no);
+        if (cleaned) existingPhones.add(cleaned);
+      }
+    }
+
+    const countRow = await first(
+      c.env,
+      'SELECT (SELECT COUNT(*) FROM referrals) + (SELECT COUNT(*) FROM loan_applications) + (SELECT COUNT(*) FROM daily_leads) AS cnt'
+    );
+    let seq = ((countRow && countRow.cnt != null) ? Number(countRow.cnt) : 0) + 1;
+
+    const nowDate = new Date();
+    const now = nowIso();
+    const rowsToInsert = [];
+    const seenPhones = new Set();
+    let skippedDuplicates = 0;
+    let invalidCount = 0;
+
+    for (const rawLead of incoming) {
+      const mergedInput = {
+        name: rawLead && rawLead.name,
+        mobile_no: cleanPhoneCell(rawLead && (rawLead.mobile_no != null ? rawLead.mobile_no : rawLead.mobile)),
+        loan_amount: (rawLead && rawLead.loan_amount) || defaults.loan_amount || '',
+        loan_type: (rawLead && rawLead.loan_type) || defaults.loan_type || 'Personal Loan',
+        referred_by: (rawLead && rawLead.referred_by) || defaults.referred_by || 'Excel Import',
+        description: (rawLead && rawLead.description) || defaults.description || '',
+        next_followup_at: (rawLead && rawLead.next_followup_at) || defaults.next_followup_at || '',
+        status: (rawLead && rawLead.status) || defaults.status || 'New',
+        assigned_to: (rawLead && rawLead.assigned_to) || defaults.assigned_to || me.sub || null,
+      };
+      const parsed = normalizeDailyLeadInput(mergedInput, { partial: false });
+      if (parsed.error) {
+        invalidCount += 1;
+        continue;
+      }
+      const cleanedMobile = cleanPhoneCell(parsed.data.mobile_no);
+      if (skipDuplicates && (existingPhones.has(cleanedMobile) || seenPhones.has(cleanedMobile))) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      seenPhones.add(cleanedMobile);
+      const id = randomId();
+      const leadId = fallbackLeadId(nowDate, seq);
+      seq += 1;
+      rowsToInsert.push({
+        id: id,
+        lead_id: leadId,
+        name: parsed.data.name,
+        mobile_no: parsed.data.mobile_no,
+        loan_amount: parsed.data.loan_amount || null,
+        loan_type: parsed.data.loan_type || 'Personal Loan',
+        referred_by: parsed.data.referred_by || 'Excel Import',
+        description: parsed.data.description || null,
+        next_followup_at: parsed.data.next_followup_at || null,
+        status: parsed.data.status || 'New',
+        attachments_json: '[]',
+        converted_loan_id: null,
+        converted_at: null,
+        created_by: me.sub || null,
+        created_by_name: me.name || me.email || 'CRM Staff',
+        assigned_to: parsed.data.assigned_to || me.sub || null,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
+    const COLS = [
+      'id', 'lead_id', 'name', 'mobile_no', 'loan_amount', 'loan_type',
+      'referred_by', 'description', 'next_followup_at', 'status',
+      'attachments_json', 'converted_loan_id', 'converted_at',
+      'created_by', 'created_by_name', 'assigned_to', 'created_at', 'updated_at',
+    ];
+    const insertSql = 'INSERT INTO daily_leads (' + COLS.join(', ') + ') VALUES (' + COLS.map(function () { return '?'; }).join(', ') + ')';
+
+    if (c.env && c.env.DB && typeof c.env.DB.batch === 'function' && rowsToInsert.length > 0) {
+      const CHUNK = 50;
+      for (let i = 0; i < rowsToInsert.length; i += CHUNK) {
+        const chunk = rowsToInsert.slice(i, i + CHUNK);
+        const stmts = chunk.map(function (r) {
+          const stmt = c.env.DB.prepare(insertSql);
+          return stmt.bind(...COLS.map(function (k) { return r[k]; }));
+        });
+        await c.env.DB.batch(stmts);
+      }
+    } else {
+      for (const r of rowsToInsert) {
+        await insertRow(c.env, 'daily_leads', r);
+      }
+    }
+
+    return c.json({
+      success: true,
+      imported_count: rowsToInsert.length,
+      skipped_duplicates: skippedDuplicates,
+      invalid_count: invalidCount,
+      leads: rowsToInsert.slice(0, 50).map(rowToDailyLead),
     }, 201);
   });
 }

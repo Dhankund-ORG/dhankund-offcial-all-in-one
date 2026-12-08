@@ -102,12 +102,12 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.obsidianMedium,
-        title: const Text('Reject Bank Policy', style: TextStyle(color: Colors.white)),
+        title: const Text('Reject Bank Policy', style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Are you sure you want to reject policy from ${policy['bank_name']}?', style: const TextStyle(color: Colors.white70)),
+            Text('Are you sure you want to reject policy from ${policy['bank_name']}?', style: const TextStyle(color: AppTheme.textSecondary)),
             const SizedBox(height: 12),
             TextField(
               controller: reasonController,
@@ -755,7 +755,7 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                               const SizedBox(height: 16),
                               const Text(
                                 'PROPERTY & COLLATERAL FUNDING PERMISSIONS (13 NORMS)',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white70),
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
                               ),
                               const SizedBox(height: 10),
                               Row(
@@ -1051,9 +1051,9 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.02),
+        color: PolicyPalette.subtleSurface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: PolicyPalette.cardBorder),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1187,7 +1187,7 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                       SizedBox(width: 12),
                       Text(
                         'App Uploaded Policies',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.5),
+                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary, letterSpacing: 0.3),
                       ),
                     ],
                   ),
@@ -1232,7 +1232,8 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                         itemCount: _pendingPolicies.length,
                         itemBuilder: (context, index) {
                           final p = _pendingPolicies[index];
-                          final bankName = p['bank_name'] ?? 'Unknown Bank';
+                          final rawBankName = (p['bank_name'] ?? p['company'] ?? '').toString().trim();
+                          final bankName = rawBankName.isNotEmpty ? rawBankName : 'Unnamed Bank / NBFC';
                           final bankerName = p['banker_name'] ?? p['uploaded_by_name'] ?? 'Banker';
                           final bankerMobile = p['banker_mobile'] ?? p['uploaded_by_mobile'] ?? 'N/A';
                           final officeAddress = p['office_address'] ?? '';
@@ -1254,114 +1255,131 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                           final isHomeOrLap = hasHomeOrMortgageCategory(loanCategories);
                           final isPersonal = hasPersonalLoanCategory(loanCategories);
                           final isBusiness = hasBusinessLoanCategory(loanCategories);
+                          final isMProfileYes = mProfile.toString().toUpperCase().startsWith('YES');
 
                           return Card(
                             margin: const EdgeInsets.only(bottom: 18),
                             color: AppTheme.obsidianMedium,
+                            elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
-                              side: BorderSide(color: AppTheme.royalGold.withOpacity(0.35)),
+                              side: const BorderSide(color: PolicyPalette.cardBorder),
                             ),
                             child: Padding(
                               padding: const EdgeInsets.all(20),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  // Header Row
+                                  // Header Row with Prominent Bold Bank Name
                                   Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Container(
-                                        padding: const EdgeInsets.all(10),
+                                        padding: const EdgeInsets.all(11),
                                         decoration: BoxDecoration(
-                                          color: AppTheme.royalGold.withOpacity(0.12),
-                                          borderRadius: BorderRadius.circular(8),
+                                          color: PolicyPalette.primaryBg,
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(color: PolicyPalette.primaryBorder),
                                         ),
-                                        child: const Icon(Icons.account_balance, color: AppTheme.royalGold, size: 24),
+                                        child: const Icon(Icons.account_balance, color: PolicyPalette.primaryFg, size: 24),
                                       ),
                                       const SizedBox(width: 14),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
+                                            Text(
+                                              bankName,
+                                              style: const TextStyle(
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppTheme.textPrimary,
+                                                letterSpacing: 0.2,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
                                             Wrap(
                                               spacing: 6,
                                               runSpacing: 6,
                                               crossAxisAlignment: WrapCrossAlignment.center,
                                               children: [
-                                                Text(
-                                                  bankName,
-                                                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                                                ),
-                                                const SizedBox(width: 4),
                                                 ...(loanCategories.isEmpty ? [loanType.toString()] : loanCategories)
-                                                    .map((cat) => _buildBadge(cat, AppTheme.royalGold)),
-                                                _buildBadge('VERTICAL: $vertical', Colors.tealAccent),
-                                                _buildBadge('SEGMENT: $segment', Colors.indigoAccent),
+                                                    .map((cat) => _buildBadge(cat, fg: PolicyPalette.primaryFg, bg: PolicyPalette.primaryBg, border: PolicyPalette.primaryBorder)),
+                                                _buildBadge('VERTICAL: $vertical', fg: PolicyPalette.infoFg, bg: PolicyPalette.infoBg, border: PolicyPalette.infoBorder),
+                                                _buildBadge('SEGMENT: $segment', fg: PolicyPalette.neutralFg, bg: PolicyPalette.neutralBg, border: PolicyPalette.neutralBorder),
                                                 _buildBadge(
                                                   'M-PROFILE: $mProfile',
-                                                  mProfile == 'YES' ? AppTheme.emeraldGreen : AppTheme.rubyRed,
+                                                  fg: isMProfileYes ? PolicyPalette.positiveFg : PolicyPalette.negativeFg,
+                                                  bg: isMProfileYes ? PolicyPalette.positiveBg : PolicyPalette.negativeBg,
+                                                  border: isMProfileYes ? PolicyPalette.positiveBorder : PolicyPalette.negativeBorder,
                                                 ),
                                               ],
                                             ),
-                                            const SizedBox(height: 4),
+                                            const SizedBox(height: 6),
                                             Text(
                                               'Uploaded by Banker: $bankerName ($bankerMobile)${officeAddress.toString().isNotEmpty ? " • Branch: $officeAddress" : ""}',
-                                              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
                                             ),
                                             if (l1Name.toString().isNotEmpty || l2Name.toString().isNotEmpty) ...[
                                               const SizedBox(height: 2),
                                               Text(
                                                 'Hierarchy: ${l1Name.toString().isNotEmpty ? "L1 Manager: $l1Name ($l1Mobile)" : ""}${l1Name.toString().isNotEmpty && l2Name.toString().isNotEmpty ? " | " : ""}${l2Name.toString().isNotEmpty ? "L2 Manager: $l2Name ($l2Mobile)" : ""}',
-                                                style: const TextStyle(fontSize: 11.5, color: Colors.white70),
+                                                style: const TextStyle(fontSize: 11.5, color: PolicyPalette.neutralMuted),
                                               ),
                                             ],
                                           ],
                                         ),
                                       ),
+                                      const SizedBox(width: 12),
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                                         decoration: BoxDecoration(
-                                          color: Colors.amber.withOpacity(0.15),
+                                          color: PolicyPalette.cautionBg,
                                           borderRadius: BorderRadius.circular(20),
-                                          border: Border.all(color: Colors.amber.withOpacity(0.5)),
+                                          border: Border.all(color: PolicyPalette.cautionBorder),
                                         ),
                                         child: const Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Icon(Icons.hourglass_top, color: Colors.amber, size: 13),
+                                            Icon(Icons.hourglass_top, color: PolicyPalette.cautionFg, size: 13),
                                             SizedBox(width: 4),
                                             Text(
                                               'PENDING CRM APPROVAL',
-                                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.amber),
+                                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: PolicyPalette.cautionFg),
                                             ),
                                           ],
                                         ),
                                       ),
                                     ],
                                   ),
-                                  const Divider(height: 24, color: Colors.white10),
+                                  const Divider(height: 24, color: PolicyPalette.cardBorder),
 
-                                  // Core Underwriting Parameters
+                                  // Core Underwriting Parameters (Standard Corporate Slate Badges)
                                   Wrap(
-                                    spacing: 10,
+                                    spacing: 8,
                                     runSpacing: 8,
                                     children: [
-                                      _buildBadge('Ticket: $minTicket - $maxTicket', Colors.cyanAccent),
-                                      _buildBadge('ROI: $roi', Colors.amber),
+                                      _buildBadge('Ticket: $minTicket - $maxTicket'),
+                                      _buildBadge('ROI: $roi'),
                                       if (!isPersonal && !isBusiness && p['ltv_ratio'] != null && p['ltv_ratio'].toString().isNotEmpty)
-                                        _buildBadge('LTV: ${p['ltv_ratio']}', Colors.purpleAccent),
-                                      _buildBadge('Min CIBIL: ${p['min_cibil'] ?? 700}', AppTheme.emeraldGreen),
+                                        _buildBadge('LTV: ${p['ltv_ratio']}'),
+                                      _buildBadge('Min CIBIL: ${p['min_cibil'] ?? 700}'),
                                       if (p['min_income'] != null && p['min_income'].toString().isNotEmpty)
-                                        _buildBadge('Min Income: ${p['min_income']}', AppTheme.royalGold),
-                                      _buildBadge('Max Bounces (BT): ${p['max_allowed_bounces'] ?? 0}', Colors.orangeAccent),
-                                      _buildBadge('Geo Radius: $geo', Colors.blueAccent),
-                                      _buildBadge('Login Fee: ${p['login_fee'] ?? 'Nil'}', Colors.pinkAccent),
+                                        _buildBadge('Min Income: ${p['min_income']}'),
+                                      _buildBadge(
+                                        'Max Bounces (BT): ${p['max_allowed_bounces'] ?? 0}',
+                                        fg: (p['max_allowed_bounces'] ?? 0) == 0 ? PolicyPalette.negativeFg : PolicyPalette.neutralFg,
+                                        bg: (p['max_allowed_bounces'] ?? 0) == 0 ? PolicyPalette.negativeBg : PolicyPalette.neutralBg,
+                                        border: (p['max_allowed_bounces'] ?? 0) == 0 ? PolicyPalette.negativeBorder : PolicyPalette.neutralBorder,
+                                      ),
+                                      _buildBadge('Geo Radius: $geo'),
+                                      _buildBadge('Login Fee: ${p['login_fee'] ?? 'Nil'}'),
                                       if (p['processing_fee'] != null && p['processing_fee'].toString().isNotEmpty)
-                                        _buildBadge('PF: ${p['processing_fee']}', Colors.tealAccent),
+                                        _buildBadge('PF: ${p['processing_fee']}'),
                                       if (p['tat_days'] != null && p['tat_days'].toString().isNotEmpty)
-                                        _buildBadge('TAT: ${p['tat_days']}', Colors.lightGreenAccent),
+                                        _buildBadge('TAT: ${p['tat_days']}'),
                                       if (pincodes.toString().isNotEmpty)
-                                        _buildBadge('📍 Approved Pincodes: $pincodes', Colors.indigoAccent),
+                                        _buildBadge('Approved Pincodes: $pincodes', fg: PolicyPalette.infoFg, bg: PolicyPalette.infoBg, border: PolicyPalette.infoBorder),
                                     ],
                                   ),
 
@@ -1371,16 +1389,16 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                     Container(
                                       padding: const EdgeInsets.all(14),
                                       decoration: BoxDecoration(
-                                        color: AppTheme.royalGold.withOpacity(0.04),
+                                        color: PolicyPalette.subtleSurface,
                                         borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: AppTheme.royalGold.withOpacity(0.2)),
+                                        border: Border.all(color: PolicyPalette.cardBorder),
                                       ),
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           const Text(
                                             'HOME & MORTGAGE LOAN UNDERWRITING & 13 PROPERTY NORMS SUBMITTED BY BANKER:',
-                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.royalGold, letterSpacing: 0.5),
+                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: PolicyPalette.primaryFg, letterSpacing: 0.5),
                                           ),
                                           const SizedBox(height: 8),
                                           _buildDetailRow('Age Limit & Tenure:', '${p['age_limit'] ?? '21 - 65 Years'} | Tenure: ${p['repayment_tenure'] ?? 'Up to 30 Years'}'),
@@ -1418,16 +1436,16 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                     Container(
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: Colors.blueAccent.withValues(alpha: 0.05),
+                                        color: PolicyPalette.subtleSurface,
                                         borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.25)),
+                                        border: Border.all(color: PolicyPalette.cardBorder),
                                       ),
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           const Text(
                                             'PERSONAL LOAN EXCLUSIVE CRITERIA SUBMITTED BY BANKER:',
-                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.blueAccent),
+                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: PolicyPalette.primaryFg),
                                           ),
                                           const SizedBox(height: 6),
                                           _buildDetailRow('Salary Slip Required:', p['is_salary_slip_required'] ?? 'YES'),
@@ -1442,16 +1460,16 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                     Container(
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: AppTheme.emeraldGreen.withValues(alpha: 0.05),
+                                        color: PolicyPalette.subtleSurface,
                                         borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: AppTheme.emeraldGreen.withValues(alpha: 0.25)),
+                                        border: Border.all(color: PolicyPalette.cardBorder),
                                       ),
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           const Text(
                                             'BUSINESS LOAN EXCLUSIVE CRITERIA SUBMITTED BY BANKER:',
-                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.emeraldGreen),
+                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: PolicyPalette.primaryFg),
                                           ),
                                           const SizedBox(height: 6),
                                           _buildDetailRow('Business / Residence Ownership:', p['business_ownership_type'] ?? 'At least One Owned Required'),
@@ -1469,7 +1487,7 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                     const SizedBox(height: 10),
                                     Text(
                                       'Special Guidelines: ${p['special_features']}',
-                                      style: const TextStyle(fontSize: 12, color: Colors.white70, fontStyle: FontStyle.italic),
+                                      style: const TextStyle(fontSize: 12, color: PolicyPalette.neutralMuted, fontStyle: FontStyle.italic),
                                     ),
                                   ],
 
@@ -1478,26 +1496,27 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                       decoration: BoxDecoration(
-                                        color: Colors.white.withOpacity(0.04),
+                                        color: PolicyPalette.subtleSurface,
                                         borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: PolicyPalette.cardBorder),
                                       ),
                                       child: Row(
                                         children: [
-                                          const Icon(Icons.description_outlined, color: AppTheme.royalGold, size: 18),
+                                          const Icon(Icons.description_outlined, color: PolicyPalette.primaryFg, size: 18),
                                           const SizedBox(width: 8),
                                           const Text(
                                             'One Pager Policy Document Attached:',
-                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white70),
+                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                                           ),
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: SelectableText(
                                               onePagerUrl.toString(),
-                                              style: const TextStyle(fontSize: 11, color: AppTheme.royalGold),
+                                              style: const TextStyle(fontSize: 11, color: PolicyPalette.primaryFg),
                                             ),
                                           ),
                                           IconButton(
-                                            icon: const Icon(Icons.copy, size: 15, color: AppTheme.royalGold),
+                                            icon: const Icon(Icons.copy, size: 15, color: PolicyPalette.primaryFg),
                                             tooltip: 'Copy Document Link',
                                             onPressed: () {
                                               Clipboard.setData(ClipboardData(text: onePagerUrl.toString()));
@@ -1569,17 +1588,22 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
     );
   }
 
-  Widget _buildBadge(String label, Color color) {
+  Widget _buildBadge(
+    String label, {
+    Color fg = PolicyPalette.neutralFg,
+    Color bg = PolicyPalette.neutralBg,
+    Color border = PolicyPalette.neutralBorder,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
+        color: bg,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withOpacity(0.3)),
+        border: Border.all(color: border),
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }
