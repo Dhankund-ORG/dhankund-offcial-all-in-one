@@ -1,7 +1,9 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../api_service.dart';
+import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../daily_leads_helpers.dart';
 import '../../theme/app_theme.dart';
@@ -656,6 +658,404 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
     });
   }
 
+  Future<void> _callLeadMobile(String rawMobile) async {
+    final digits = rawMobile.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (digits.isEmpty) return;
+    final uri = Uri(scheme: 'tel', path: digits);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    } else {
+      _toast('Phone dialer not available on this device. Mobile: $rawMobile');
+    }
+  }
+
+  Future<void> _showExcelImportDialog() async {
+    bool isParsing = false;
+    bool isImporting = false;
+    bool skipDuplicates = true;
+    String? fileName;
+    String? parseError;
+    String defaultLoanType = dailyLeadLoanTypes.first;
+    final sourceCtrl = TextEditingController(text: 'Excel Import');
+    Map<String, dynamic>? parseResult;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final parsedLeads = (parseResult?['leads'] is List)
+              ? (parseResult!['leads'] as List).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
+              : <Map<String, dynamic>>[];
+          final invalidRows = (parseResult?['invalid_rows'] is List)
+              ? (parseResult!['invalid_rows'] as List).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
+              : <Map<String, dynamic>>[];
+          final existingDups = (parseResult?['existing_duplicates'] ?? 0) as num;
+          final fileDups = (parseResult?['file_duplicates'] ?? 0) as num;
+          final readyToImportCount = skipDuplicates
+              ? parsedLeads
+                  .where((l) => l['is_existing_duplicate'] != true && l['is_file_duplicate'] != true)
+                  .length
+              : parsedLeads.length;
+
+          Future<void> pickAndParseSpreadsheet() async {
+            try {
+              final picked = await FilePicker.pickFile(
+                type: FileType.custom,
+                allowedExtensions: const ['xlsx', 'csv', 'tsv', 'xls', 'txt'],
+              );
+              if (picked == null) return;
+              setDialogState(() {
+                isParsing = true;
+                parseError = null;
+                fileName = picked.name;
+                parseResult = null;
+              });
+              final bytes = await picked.readAsBytes();
+              final res = await _apiService.parseDailyLeadsSpreadsheet(bytes);
+              if (!ctx.mounted) return;
+              setDialogState(() {
+                parseResult = res;
+                isParsing = false;
+              });
+            } catch (e) {
+              if (!ctx.mounted) return;
+              setDialogState(() {
+                isParsing = false;
+                parseError = e.toString();
+              });
+            }
+          }
+
+          Future<void> confirmBulkImport() async {
+            if (parsedLeads.isEmpty || isImporting) return;
+            setDialogState(() => isImporting = true);
+            try {
+              final res = await _apiService.bulkImportDailyLeads(
+                leads: parsedLeads,
+                defaults: {
+                  'loan_type': defaultLoanType,
+                  'referred_by': sourceCtrl.text.trim().isEmpty ? 'Excel Import' : sourceCtrl.text.trim(),
+                },
+                skipDuplicates: skipDuplicates,
+              );
+              final imported = res['imported_count'] ?? 0;
+              final skipped = res['skipped_duplicates'] ?? 0;
+              if (ctx.mounted) Navigator.pop(ctx);
+              await _loadLeads();
+              _toast(
+                'Imported $imported leads into Daily Leads!${skipped > 0 ? ' ($skipped duplicates skipped)' : ''}',
+              );
+            } catch (e) {
+              if (!ctx.mounted) return;
+              setDialogState(() => isImporting = false);
+              _toast('Bulk import failed: $e', error: true);
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: AppTheme.obsidianMedium,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: Row(
+              children: [
+                const Icon(Icons.table_view_outlined, color: PolicyPalette.primaryFg),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Import Daily Leads from Excel / CSV',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
+                      Text(
+                        'Upload an Excel (.xlsx) or CSV sheet with Name & Mobile Number (plus optional Loan Type, Amount, Remarks).',
+                        style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: isImporting ? null : () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 720,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Upload box
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: PolicyPalette.subtleSurface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: PolicyPalette.cardBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.upload_file, size: 28, color: PolicyPalette.primaryFg),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  fileName ?? 'Select Excel (.xlsx) or CSV File',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimary),
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'Columns auto-detected: Name, Mobile Number, Loan Amount, Loan Type, Referred By, Remarks (Max 2,000 rows)',
+                                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          ElevatedButton.icon(
+                            onPressed: (isParsing || isImporting) ? null : pickAndParseSpreadsheet,
+                            icon: isParsing
+                                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                : const Icon(Icons.folder_open, size: 16),
+                            label: Text(isParsing ? 'Reading...' : (fileName == null ? 'Choose Excel File' : 'Change File')),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Default values for imported leads
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            value: defaultLoanType,
+                            dropdownColor: AppTheme.obsidianMedium,
+                            decoration: const InputDecoration(
+                              labelText: 'Default Loan Type (if missing in sheet)',
+                              isDense: true,
+                            ),
+                            items: dailyLeadLoanTypes
+                                .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                                .toList(),
+                            onChanged: (v) => setDialogState(() => defaultLoanType = v ?? dailyLeadLoanTypes.first),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextFormField(
+                            controller: sourceCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Default Source / Referred By',
+                              hintText: 'e.g. Excel Calling List - Dec',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Skip duplicate mobile numbers already in Daily Leads or repeated in file',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                      ),
+                      value: skipDuplicates,
+                      activeColor: AppTheme.emeraldGreen,
+                      onChanged: (v) => setDialogState(() => skipDuplicates = v),
+                    ),
+
+                    if (parseError != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: PolicyPalette.negativeBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: PolicyPalette.negativeBorder),
+                        ),
+                        child: Text(parseError!, style: const TextStyle(color: PolicyPalette.negativeFg, fontSize: 12)),
+                      ),
+                    ],
+
+                    if (parseResult != null) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _importBadge('Total Rows: ${parseResult!['total_rows'] ?? 0}', PolicyPalette.neutralFg, PolicyPalette.neutralBg, PolicyPalette.neutralBorder),
+                          _importBadge('Valid Leads: ${parsedLeads.length}', PolicyPalette.positiveFg, PolicyPalette.positiveBg, PolicyPalette.positiveBorder),
+                          _importBadge('Ready to Import: $readyToImportCount', PolicyPalette.primaryFg, PolicyPalette.primaryBg, PolicyPalette.primaryBorder),
+                          if (existingDups > 0 || fileDups > 0)
+                            _importBadge('Duplicates: ${existingDups + fileDups}', PolicyPalette.cautionFg, PolicyPalette.cautionBg, PolicyPalette.cautionBorder),
+                          if (invalidRows.isNotEmpty)
+                            _importBadge('Invalid Rows: ${invalidRows.length}', PolicyPalette.negativeFg, PolicyPalette.negativeBg, PolicyPalette.negativeBorder),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      if (parsedLeads.isNotEmpty) ...[
+                        Text(
+                          'Preview (Showing first ${parsedLeads.length > 50 ? 50 : parsedLeads.length} of ${parsedLeads.length} valid leads):',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                        ),
+                        const SizedBox(height: 6),
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 240),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: PolicyPalette.cardBorder),
+                          ),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: parsedLeads.length > 50 ? 50 : parsedLeads.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1, color: PolicyPalette.cardBorder),
+                            itemBuilder: (_, idx) {
+                              final item = parsedLeads[idx];
+                              final isDup = item['is_existing_duplicate'] == true || item['is_file_duplicate'] == true;
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 44,
+                                      child: Text(
+                                        '#${item['rowNumber'] ?? idx + 1}',
+                                        style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      flex: 3,
+                                      child: Text(
+                                        (item['name'] ?? '').toString(),
+                                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      flex: 2,
+                                      child: Text(
+                                        (item['mobile_no'] ?? '').toString(),
+                                        style: const TextStyle(fontSize: 12, color: PolicyPalette.primaryFg, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      flex: 2,
+                                      child: Text(
+                                        (item['loan_type'] ?? '').toString().isNotEmpty
+                                            ? item['loan_type'].toString()
+                                            : defaultLoanType,
+                                        style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (isDup)
+                                      _importBadge(
+                                        skipDuplicates ? 'Will Skip' : 'Duplicate',
+                                        PolicyPalette.cautionFg,
+                                        PolicyPalette.cautionBg,
+                                        PolicyPalette.cautionBorder,
+                                      )
+                                    else
+                                      _importBadge(
+                                        'Ready',
+                                        PolicyPalette.positiveFg,
+                                        PolicyPalette.positiveBg,
+                                        PolicyPalette.positiveBorder,
+                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+
+                      if (invalidRows.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'Skipped Invalid Rows (${invalidRows.length}):',
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: PolicyPalette.negativeFg),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 110),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: PolicyPalette.negativeBg,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: PolicyPalette.negativeBorder),
+                          ),
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: invalidRows.length > 20 ? 20 : invalidRows.length,
+                            itemBuilder: (_, idx) {
+                              final r = invalidRows[idx];
+                              return Text(
+                                'Row ${r['rowNumber']}: "${r['name'] ?? ''}" / "${r['mobile_no'] ?? ''}" — ${r['reason'] ?? 'Invalid'}',
+                                style: const TextStyle(fontSize: 11, color: PolicyPalette.negativeFg),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isImporting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                onPressed: (readyToImportCount == 0 || isImporting || isParsing) ? null : confirmBulkImport,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.emeraldGreen,
+                  foregroundColor: Colors.white,
+                ),
+                icon: isImporting
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Icon(Icons.playlist_add_check, size: 18),
+                label: Text(
+                  isImporting
+                      ? 'Importing Leads...'
+                      : 'Import $readyToImportCount ${readyToImportCount == 1 ? 'Lead' : 'Leads'} to Calling List',
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    sourceCtrl.dispose();
+  }
+
+  Widget _importBadge(String text, Color fg, Color bg, Color border) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: border),
+      ),
+      child: Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg)),
+    );
+  }
+
   Color _statusColor(String status) {
     switch (status.toLowerCase()) {
       case 'converted':
@@ -701,15 +1101,25 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                   ),
                 ],
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton.icon(
                     onPressed: _loadLeads,
                     icon: const Icon(Icons.refresh, size: 18),
                     label: const Text('Refresh'),
                   ),
-                  const SizedBox(width: 10),
+                  ElevatedButton.icon(
+                    onPressed: _showExcelImportDialog,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.emeraldGreen,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.upload_file, size: 18),
+                    label: const Text('Import Excel / CSV'),
+                  ),
                   ElevatedButton.icon(
                     onPressed: () => _showLeadFormDialog(),
                     icon: const Icon(Icons.add, size: 18),
@@ -1004,6 +1414,17 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if ((lead['mobile_no'] ?? '').toString().trim().isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () => _callLeadMobile((lead['mobile_no'] ?? '').toString()),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: PolicyPalette.primaryFg,
+                        side: const BorderSide(color: PolicyPalette.primaryBorder),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      ),
+                      icon: const Icon(Icons.call, size: 15),
+                      label: const Text('Call', style: TextStyle(fontSize: 12)),
+                    ),
                   if (!isConverted)
                     ElevatedButton.icon(
                       onPressed: converting ? null : () => _convertOneClick(lead),

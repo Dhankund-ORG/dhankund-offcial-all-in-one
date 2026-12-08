@@ -89,8 +89,8 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
   List<Map<String, dynamic>> get _filteredPolicies {
     return _policies.where((p) {
       final matchesType = policyMatchesLoanCategory(p['loan_type'], _selectedLoanType);
-      final matchesProduct = _selectedProductType == 'All' || p['product_type'] == _selectedProductType;
-      final matchesVertical = _selectedVertical == 'All' || p['vertical'] == _selectedVertical;
+      final matchesProduct = policyMatchesProductTier(p, _selectedProductType);
+      final matchesVertical = policyMatchesChannelSegment(p, _selectedVertical);
       final matchesSearch = _searchQuery.isEmpty ||
           (p['bank_name']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
           (p['loan_type']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
@@ -1322,6 +1322,9 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final filtered = _filteredPolicies;
+    final summary = computeBankPolicySummary(filtered);
+
     return Padding(
       padding: const EdgeInsets.all(24.0),
       child: Column(
@@ -1336,7 +1339,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.policy_outlined, color: AppTheme.royalGold, size: 28),
+                      Icon(Icons.policy_outlined, color: PolicyPalette.primaryFg, size: 28),
                       SizedBox(width: 12),
                       Text(
                         'Banker Credit Policies Hub',
@@ -1359,7 +1362,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                     label: const Text('Add Bank Policy'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.royalGold,
-                      foregroundColor: AppTheme.obsidianDark,
+                      foregroundColor: Colors.white,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1374,46 +1377,47 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
           ),
           const SizedBox(height: 24),
 
-          // Overview Statistics Row
+          // Live Dynamic Overview Statistics Row (updates with live data & active filters)
           Row(
             children: [
               _buildMetricCard(
                 icon: Icons.account_balance,
                 title: 'Partner Banks Active',
-                value: '7 Banks',
-                subtitle: 'HDFC, ICICI, SBI, Axis + more',
-                color: AppTheme.royalGold,
+                value: summary.activeBanksLabel,
+                subtitle: summary.activeBanksSubtitle,
+                color: PolicyPalette.primaryFg,
               ),
               const SizedBox(width: 16),
               _buildMetricCard(
                 icon: Icons.pie_chart_outline,
                 title: 'Max Property LTV',
-                value: 'Up to 90% LTV',
-                subtitle: 'Home & LAP credit lines',
-                color: AppTheme.emeraldGreen,
+                value: summary.maxLtvLabel,
+                subtitle: summary.maxLtvSubtitle,
+                color: PolicyPalette.positiveFg,
               ),
               const SizedBox(width: 16),
               _buildMetricCard(
                 icon: Icons.people_outline,
                 title: 'M-Profile Coverage',
-                value: '9 / 10 Policies',
-                subtitle: 'Minority segment acceptance',
-                color: Colors.blueAccent,
+                value: summary.mProfileLabel,
+                subtitle: summary.mProfileSubtitle,
+                color: PolicyPalette.infoFg,
               ),
               const SizedBox(width: 16),
               _buildMetricCard(
                 icon: Icons.currency_rupee,
                 title: 'Ticket Sizes Supported',
-                value: '₹50K to ₹10 Cr',
-                subtitle: 'Micro to Super-HNI loans',
-                color: Colors.purpleAccent,
+                value: summary.ticketRangeLabel,
+                subtitle: summary.ticketRangeSubtitle,
+                color: PolicyPalette.neutralFg,
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
           // Filter and Search Bar
           Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
@@ -1427,7 +1431,8 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                           filled: true,
                           fillColor: AppTheme.obsidianMedium,
                           contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Colors.white10)),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: PolicyPalette.cardBorder)),
+                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: PolicyPalette.cardBorder)),
                         ),
                         onChanged: (val) => setState(() => _searchQuery = val),
                       ),
@@ -1436,77 +1441,93 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 16,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   // Loan Category Chips
-                  const Text('Category: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
                   Wrap(
                     spacing: 6,
-                    children: _loanTypeFilters.map((type) {
-                      final isSelected = _selectedLoanType == type;
-                      return ChoiceChip(
-                        label: Text(type),
-                        selected: isSelected,
-                        selectedColor: AppTheme.royalGold,
-                        backgroundColor: AppTheme.obsidianMedium,
-                        labelStyle: TextStyle(
-                          color: isSelected ? AppTheme.obsidianDark : AppTheme.textSecondary,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                          fontSize: 11,
-                        ),
-                        onSelected: (selected) {
-                          if (selected) setState(() => _selectedLoanType = type);
-                        },
-                      );
-                    }).toList(),
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('Category: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                      ..._loanTypeFilters.map((type) {
+                        final isSelected = _selectedLoanType == type;
+                        return ChoiceChip(
+                          label: Text(type),
+                          selected: isSelected,
+                          selectedColor: PolicyPalette.primaryFg,
+                          backgroundColor: AppTheme.obsidianMedium,
+                          side: BorderSide(color: isSelected ? PolicyPalette.primaryFg : PolicyPalette.cardBorder),
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : PolicyPalette.neutralFg,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                            fontSize: 11,
+                          ),
+                          onSelected: (selected) {
+                            if (selected) setState(() => _selectedLoanType = type);
+                          },
+                        );
+                      }),
+                    ],
                   ),
-                  const SizedBox(width: 16),
 
-                  // Product Type Chips
-                  const Text('Product: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                  // Product Tier Chips
                   Wrap(
                     spacing: 6,
-                    children: _productTypeFilters.map((pType) {
-                      final isSelected = _selectedProductType == pType;
-                      return ChoiceChip(
-                        label: Text(pType),
-                        selected: isSelected,
-                        selectedColor: Colors.blueAccent,
-                        backgroundColor: AppTheme.obsidianMedium,
-                        labelStyle: TextStyle(
-                          color: isSelected ? Colors.white : AppTheme.textSecondary,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                          fontSize: 11,
-                        ),
-                        onSelected: (selected) {
-                          if (selected) setState(() => _selectedProductType = pType);
-                        },
-                      );
-                    }).toList(),
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('Product: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                      ..._productTypeFilters.map((pType) {
+                        final isSelected = _selectedProductType == pType;
+                        return ChoiceChip(
+                          label: Text(pType),
+                          selected: isSelected,
+                          selectedColor: PolicyPalette.infoFg,
+                          backgroundColor: AppTheme.obsidianMedium,
+                          side: BorderSide(color: isSelected ? PolicyPalette.infoFg : PolicyPalette.cardBorder),
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : PolicyPalette.neutralFg,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                            fontSize: 11,
+                          ),
+                          onSelected: (selected) {
+                            if (selected) setState(() => _selectedProductType = pType);
+                          },
+                        );
+                      }),
+                    ],
                   ),
-                  const SizedBox(width: 16),
 
-                  // Vertical Chips
-                  const Text('Vertical: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                  // Segment / Channel Chips
                   Wrap(
                     spacing: 6,
-                    children: _verticalFilters.map((v) {
-                      final isSelected = _selectedVertical == v;
-                      return ChoiceChip(
-                        label: Text(v),
-                        selected: isSelected,
-                        selectedColor: Colors.purpleAccent,
-                        backgroundColor: AppTheme.obsidianMedium,
-                        labelStyle: TextStyle(
-                          color: isSelected ? Colors.white : AppTheme.textSecondary,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                          fontSize: 11,
-                        ),
-                        onSelected: (selected) {
-                          if (selected) setState(() => _selectedVertical = v);
-                        },
-                      );
-                    }).toList(),
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('Segment: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                      ..._verticalFilters.map((v) {
+                        final isSelected = _selectedVertical == v;
+                        return ChoiceChip(
+                          label: Text(v),
+                          selected: isSelected,
+                          selectedColor: PolicyPalette.neutralFg,
+                          backgroundColor: AppTheme.obsidianMedium,
+                          side: BorderSide(color: isSelected ? PolicyPalette.neutralFg : PolicyPalette.cardBorder),
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : PolicyPalette.neutralFg,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                            fontSize: 11,
+                          ),
+                          onSelected: (selected) {
+                            if (selected) setState(() => _selectedVertical = v);
+                          },
+                        );
+                      }),
+                    ],
                   ),
                 ],
               ),
@@ -1518,18 +1539,18 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator(color: AppTheme.royalGold))
-                : _filteredPolicies.isEmpty
+                : filtered.isEmpty
                     ? const Center(child: Text('No bank policies match your filters.', style: TextStyle(color: AppTheme.textSecondary)))
                     : GridView.builder(
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 2,
-                          childAspectRatio: 1.25,
+                          childAspectRatio: 1.22,
                           crossAxisSpacing: 16,
                           mainAxisSpacing: 16,
                         ),
-                        itemCount: _filteredPolicies.length,
+                        itemCount: filtered.length,
                         itemBuilder: (context, index) {
-                          final policy = _filteredPolicies[index];
+                          final policy = filtered[index];
                           return _buildPolicyCard(policy);
                         },
                       ),
@@ -1584,10 +1605,11 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
   Widget _buildPolicyCard(Map<String, dynamic> policy) {
     final minCibil = policy['min_cibil'] ?? 700;
     final maxBounces = policy['max_allowed_bounces'] ?? 0;
-    final productType = policy['product_type'] ?? 'Prime';
-    final vertical = policy['vertical'] ?? 'DSA';
+    final productType = (policy['product_type'] ?? policy['vertical'] ?? 'Prime').toString();
+    final vertical = (policy['vertical'] ?? productType).toString();
     final segment = policy['segment'];
-    final mProfile = policy['m_profile_allowed'] ?? 'YES';
+    final mProfile = (policy['m_profile_allowed'] ?? 'YES').toString();
+    final isMProfileYes = mProfile.toUpperCase().startsWith('YES');
     final ltv = policy['ltv_ratio'] ?? 'N/A';
     final minTicket = policy['min_ticket_size'] ?? '₹1 Lakh';
     final maxTicket = policy['max_ticket_size'] ?? (policy['max_loan_amount'] ?? '₹50 Lakh');
@@ -1595,24 +1617,15 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     final isHomeOrLap = hasHomeOrMortgageCategory(policyLoanCategories);
     final isPersonal = hasPersonalLoanCategory(policyLoanCategories);
     final isBusiness = hasBusinessLoanCategory(policyLoanCategories);
-
-    final Color productBadgeColor = productType == 'Prime'
-        ? AppTheme.royalGold
-        : (productType == 'Affordable' ? Colors.blueAccent : Colors.purpleAccent);
-
-    final Color mProfileColor = mProfile == 'YES' ? AppTheme.emeraldGreen : AppTheme.rubyRed;
+    final bankName = (policy['bank_name'] ?? 'Bank').toString().trim();
 
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppTheme.obsidianMedium,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white10),
-      ),
+      decoration: AppTheme.glassDecoration(borderRadius: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Bank Name, Product & Vertical & M-Profile Tags, Edit Button
+          // Header: Bank Name, Product & Segment & M-Profile Tags, Edit Button
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1623,10 +1636,10 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                   children: [
                     CircleAvatar(
                       radius: 20,
-                      backgroundColor: AppTheme.royalGold.withOpacity(0.15),
+                      backgroundColor: PolicyPalette.primaryBg,
                       child: Text(
-                        (policy['bank_name']?.toString() ?? 'B').substring(0, 1).toUpperCase(),
-                        style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold, fontSize: 16),
+                        (bankName.isNotEmpty ? bankName : 'B').substring(0, 1).toUpperCase(),
+                        style: const TextStyle(color: PolicyPalette.primaryFg, fontWeight: FontWeight.bold, fontSize: 16),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -1640,78 +1653,45 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
-                                policy['bank_name'] ?? 'Bank',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                                bankName.isNotEmpty ? bankName : 'Bank',
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.textPrimary),
                               ),
                               ...(policyLoanCategories.isEmpty ? ['Loan'] : policyLoanCategories).map(
                                 (cat) => Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: AppTheme.royalGold.withOpacity(0.12),
+                                    color: PolicyPalette.primaryBg,
                                     borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: AppTheme.royalGold.withOpacity(0.3)),
+                                    border: Border.all(color: PolicyPalette.primaryBorder),
                                   ),
                                   child: Text(
                                     cat,
-                                    style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold, fontSize: 10),
+                                    style: const TextStyle(color: PolicyPalette.primaryFg, fontWeight: FontWeight.bold, fontSize: 10),
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 5),
                           Wrap(
                             spacing: 6,
                             runSpacing: 4,
                             children: [
-                              // Product Type Badge
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: productBadgeColor.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  productType.toUpperCase(),
-                                  style: TextStyle(color: productBadgeColor, fontWeight: FontWeight.bold, fontSize: 9),
-                                ),
+                              _buildCriterionBadge(
+                                productType.toUpperCase(),
+                                fg: PolicyPalette.infoFg,
+                                bg: PolicyPalette.infoBg,
+                                border: PolicyPalette.infoBorder,
                               ),
-                              // Vertical Badge
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: Colors.teal.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  'VERTICAL: $vertical',
-                                  style: const TextStyle(color: Colors.tealAccent, fontWeight: FontWeight.bold, fontSize: 9),
-                                ),
-                              ),
+                              if (vertical.toLowerCase() != productType.toLowerCase())
+                                _buildCriterionBadge('VERTICAL: $vertical'),
                               if (segment != null && segment.toString().isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                  decoration: BoxDecoration(
-                                    color: Colors.indigo.withOpacity(0.15),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    'SEGMENT: $segment',
-                                    style: const TextStyle(color: Colors.indigoAccent, fontWeight: FontWeight.bold, fontSize: 9),
-                                  ),
-                                ),
-                              // M-Profile Badge
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: mProfileColor.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: mProfileColor.withOpacity(0.4)),
-                                ),
-                                child: Text(
-                                  'M-PROFILE: $mProfile',
-                                  style: TextStyle(color: mProfileColor, fontWeight: FontWeight.bold, fontSize: 9),
-                                ),
+                                _buildCriterionBadge('SEGMENT: $segment'),
+                              _buildCriterionBadge(
+                                'M-PROFILE: $mProfile',
+                                fg: isMProfileYes ? PolicyPalette.positiveFg : PolicyPalette.negativeFg,
+                                bg: isMProfileYes ? PolicyPalette.positiveBg : PolicyPalette.negativeBg,
+                                border: isMProfileYes ? PolicyPalette.positiveBorder : PolicyPalette.negativeBorder,
                               ),
                             ],
                           ),
@@ -1740,22 +1720,23 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
             ],
           ),
           const SizedBox(height: 8),
-          const Divider(color: Colors.white10, height: 1),
+          const Divider(color: PolicyPalette.cardBorder, height: 1),
           const SizedBox(height: 8),
 
           // Officer Hierarchy Row (Officer + Office Address + L1 + L2)
           Container(
             padding: const EdgeInsets.all(9),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.03),
+              color: PolicyPalette.subtleSurface,
               borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: PolicyPalette.cardBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.person_pin, size: 14, color: AppTheme.royalGold),
+                    const Icon(Icons.person_pin, size: 14, color: PolicyPalette.primaryFg),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -1803,54 +1784,69 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
           ),
           const SizedBox(height: 8),
 
-          // Criteria Badges Grid
+          // Criteria Badges Grid (Standard Professional Slate Combination)
           Wrap(
-            spacing: 5,
+            spacing: 6,
             runSpacing: 5,
             children: [
-              _buildCriterionBadge('Min: $minTicket', Colors.cyanAccent),
-              _buildCriterionBadge('Max: $maxTicket', Colors.cyanAccent),
+              _buildCriterionBadge('Min: $minTicket'),
+              _buildCriterionBadge('Max: $maxTicket'),
               if (!isPersonal && !isBusiness)
-                _buildCriterionBadge('LTV: $ltv', Colors.orangeAccent),
-              _buildCriterionBadge('Min CIBIL: $minCibil', minCibil >= 720 ? Colors.orange : AppTheme.emeraldGreen),
-              _buildCriterionBadge('Income: ${policy['min_income']}', AppTheme.royalGold),
-              _buildCriterionBadge('Bounces: $maxBounces Max', maxBounces == 0 ? Colors.redAccent : Colors.teal),
-              _buildCriterionBadge('Geo: ${policy['geo_radius'] ?? 'City limits'}', Colors.blueAccent),
+                _buildCriterionBadge('LTV: $ltv'),
+              _buildCriterionBadge('Min CIBIL: $minCibil'),
+              _buildCriterionBadge('Income: ${policy['min_income']}'),
+              _buildCriterionBadge(
+                'Bounces: $maxBounces Max',
+                fg: maxBounces == 0 ? PolicyPalette.negativeFg : PolicyPalette.neutralFg,
+                bg: maxBounces == 0 ? PolicyPalette.negativeBg : PolicyPalette.neutralBg,
+                border: maxBounces == 0 ? PolicyPalette.negativeBorder : PolicyPalette.neutralBorder,
+              ),
+              _buildCriterionBadge('Geo: ${policy['geo_radius'] ?? 'City limits'}'),
               if (policy['approved_pincodes'] != null && policy['approved_pincodes'].toString().isNotEmpty)
-                _buildCriterionBadge('📍 Pincodes Approved', Colors.indigoAccent),
+                _buildCriterionBadge(
+                  'Pincodes Approved',
+                  fg: PolicyPalette.infoFg,
+                  bg: PolicyPalette.infoBg,
+                  border: PolicyPalette.infoBorder,
+                ),
               if (policy['one_pager_policy_url'] != null && policy['one_pager_policy_url'].toString().isNotEmpty)
-                _buildCriterionBadge('📄 One Pager Attached', AppTheme.emeraldGreen),
-              _buildCriterionBadge('Login Fee: ${policy['login_fee'] ?? 'Nil'}', Colors.purpleAccent),
-              _buildCriterionBadge('ROI: ${policy['interest_rate']}', Colors.amber),
-              _buildCriterionBadge('TAT: ${policy['tat_days']}', Colors.lightGreenAccent),
+                _buildCriterionBadge(
+                  'One Pager Attached',
+                  fg: PolicyPalette.positiveFg,
+                  bg: PolicyPalette.positiveBg,
+                  border: PolicyPalette.positiveBorder,
+                ),
+              _buildCriterionBadge('Login Fee: ${policy['login_fee'] ?? 'Nil'}'),
+              _buildCriterionBadge('ROI: ${policy['interest_rate']}'),
+              _buildCriterionBadge('TAT: ${policy['tat_days']}'),
               if (isPersonal) ...[
                 if (policy['is_salary_slip_required'] != null)
-                  _buildCriterionBadge('Salary Slip: ${policy['is_salary_slip_required']}', Colors.blueAccent),
+                  _buildCriterionBadge('Salary Slip: ${policy['is_salary_slip_required']}'),
                 if (policy['residence_ownership_type'] != null)
-                  _buildCriterionBadge('Residence: ${policy['residence_ownership_type']}', Colors.purpleAccent),
+                  _buildCriterionBadge('Residence: ${policy['residence_ownership_type']}'),
               ],
               if (isBusiness) ...[
                 if (policy['business_ownership_type'] != null)
-                  _buildCriterionBadge('Ownership: ${policy['business_ownership_type']}', Colors.tealAccent),
+                  _buildCriterionBadge('Ownership: ${policy['business_ownership_type']}'),
                 if (policy['bankings_considered'] != null)
-                  _buildCriterionBadge('Banking: ${policy['bankings_considered']} Mo', Colors.lightGreenAccent),
+                  _buildCriterionBadge('Banking: ${policy['bankings_considered']} Mo'),
                 if (policy['is_gst_required'] != null)
-                  _buildCriterionBadge('GST: ${policy['is_gst_required']}', Colors.orangeAccent),
+                  _buildCriterionBadge('GST: ${policy['is_gst_required']}'),
                 if (policy['is_itr_required'] != null)
-                  _buildCriterionBadge('ITR: ${policy['is_itr_required']}', Colors.amberAccent),
+                  _buildCriterionBadge('ITR: ${policy['is_itr_required']}'),
                 if (policy['is_udyam_required'] != null)
-                  _buildCriterionBadge('Udyam: ${policy['is_udyam_required']}', Colors.cyanAccent),
+                  _buildCriterionBadge('Udyam: ${policy['is_udyam_required']}'),
                 if (policy['is_current_account_required'] != null)
-                  _buildCriterionBadge('Current A/C: ${policy['is_current_account_required']}', Colors.indigoAccent),
+                  _buildCriterionBadge('Current A/C: ${policy['is_current_account_required']}'),
               ],
               if (policy['repayment_tenure'] != null && policy['repayment_tenure'].toString().isNotEmpty)
-                _buildCriterionBadge('Tenure: ${policy['repayment_tenure']}', Colors.lightBlueAccent),
+                _buildCriterionBadge('Tenure: ${policy['repayment_tenure']}'),
               if (policy['age_limit'] != null && policy['age_limit'].toString().isNotEmpty)
-                _buildCriterionBadge('Age: ${policy['age_limit']}', Colors.pinkAccent),
+                _buildCriterionBadge('Age: ${policy['age_limit']}'),
               if (policy['ltv_on_plot'] != null && policy['ltv_on_plot'].toString().isNotEmpty)
-                _buildCriterionBadge('Plot LTV: ${policy['ltv_on_plot']}', Colors.deepOrangeAccent),
+                _buildCriterionBadge('Plot LTV: ${policy['ltv_on_plot']}'),
               if (policy['foir_norms'] != null && policy['foir_norms'].toString().isNotEmpty)
-                _buildCriterionBadge('FOIR Norms Active', Colors.amberAccent),
+                _buildCriterionBadge('FOIR Norms Active'),
             ],
           ),
           const SizedBox(height: 6),
@@ -1863,21 +1859,21 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppTheme.royalGold.withOpacity(0.1),
+                  color: PolicyPalette.primaryBg,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppTheme.royalGold.withOpacity(0.35)),
+                  border: Border.all(color: PolicyPalette.primaryBorder),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.home_work_outlined, size: 13, color: AppTheme.royalGold),
+                    Icon(Icons.home_work_outlined, size: 13, color: PolicyPalette.primaryFg),
                     SizedBox(width: 6),
                     Text(
                       'View HL/LAP Underwriting & 13 Property Norms',
-                      style: TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold, fontSize: 10),
+                      style: TextStyle(color: PolicyPalette.primaryFg, fontWeight: FontWeight.bold, fontSize: 10),
                     ),
                     SizedBox(width: 4),
-                    Icon(Icons.arrow_forward_ios, size: 9, color: AppTheme.royalGold),
+                    Icon(Icons.arrow_forward_ios, size: 9, color: PolicyPalette.primaryFg),
                   ],
                 ),
               ),
@@ -1891,21 +1887,21 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.blueAccent.withValues(alpha: 0.1),
+                  color: PolicyPalette.infoBg,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.35)),
+                  border: Border.all(color: PolicyPalette.infoBorder),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.person_pin_outlined, size: 13, color: Colors.blueAccent),
+                    Icon(Icons.person_pin_outlined, size: 13, color: PolicyPalette.infoFg),
                     SizedBox(width: 6),
                     Text(
                       'View Personal Loan Underwriting Norms',
-                      style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 10),
+                      style: TextStyle(color: PolicyPalette.infoFg, fontWeight: FontWeight.bold, fontSize: 10),
                     ),
                     SizedBox(width: 4),
-                    Icon(Icons.arrow_forward_ios, size: 9, color: Colors.blueAccent),
+                    Icon(Icons.arrow_forward_ios, size: 9, color: PolicyPalette.infoFg),
                   ],
                 ),
               ),
@@ -1919,21 +1915,21 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppTheme.emeraldGreen.withValues(alpha: 0.1),
+                  color: PolicyPalette.positiveBg,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppTheme.emeraldGreen.withValues(alpha: 0.35)),
+                  border: Border.all(color: PolicyPalette.positiveBorder),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.storefront_outlined, size: 13, color: AppTheme.emeraldGreen),
+                    Icon(Icons.storefront_outlined, size: 13, color: PolicyPalette.positiveFg),
                     SizedBox(width: 6),
                     Text(
                       'View Business Loan & Banking Norms',
-                      style: TextStyle(color: AppTheme.emeraldGreen, fontWeight: FontWeight.bold, fontSize: 10),
+                      style: TextStyle(color: PolicyPalette.positiveFg, fontWeight: FontWeight.bold, fontSize: 10),
                     ),
                     SizedBox(width: 4),
-                    Icon(Icons.arrow_forward_ios, size: 9, color: AppTheme.emeraldGreen),
+                    Icon(Icons.arrow_forward_ios, size: 9, color: PolicyPalette.positiveFg),
                   ],
                 ),
               ),
@@ -1954,17 +1950,22 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     );
   }
 
-  Widget _buildCriterionBadge(String text, Color color) {
+  Widget _buildCriterionBadge(
+    String text, {
+    Color fg = PolicyPalette.neutralFg,
+    Color bg = PolicyPalette.neutralBg,
+    Color border = PolicyPalette.neutralBorder,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withOpacity(0.3)),
+        color: bg,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: border),
       ),
       child: Text(
         text,
-        style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.bold),
+        style: TextStyle(color: fg, fontSize: 9.5, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -1979,9 +1980,9 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.02),
+        color: PolicyPalette.subtleSurface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: PolicyPalette.cardBorder),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2077,9 +2078,9 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.03),
+                      color: PolicyPalette.subtleSurface,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white12),
+                      border: Border.all(color: PolicyPalette.cardBorder),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2236,9 +2237,9 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.03),
+                      color: PolicyPalette.subtleSurface,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white12),
+                      border: Border.all(color: PolicyPalette.cardBorder),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2314,9 +2315,9 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.03),
+                      color: PolicyPalette.subtleSurface,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white12),
+                      border: Border.all(color: PolicyPalette.cardBorder),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

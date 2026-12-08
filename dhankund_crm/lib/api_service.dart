@@ -45,6 +45,27 @@ class ApiClient {
     baseUrl = url;
   }
 
+  /// Resolves a stored media/document path (full URL, `/api/v1/download/...`,
+  /// or bare R2 key like `banners/123.png`) into a full URL against [baseUrl].
+  static String? resolveMediaUrl(dynamic raw) {
+    if (raw == null) return null;
+    final trimmed = raw.toString().trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/api/v1/download/')) {
+      return '$baseUrl$trimmed';
+    }
+    if (trimmed.startsWith('api/v1/download/')) {
+      return '$baseUrl/$trimmed';
+    }
+    if (trimmed.startsWith('/')) {
+      return '$baseUrl$trimmed';
+    }
+    return '$baseUrl/api/v1/download/${Uri.encodeComponent(trimmed)}';
+  }
+
   static Future<void> loadSession() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -283,12 +304,38 @@ class ApiService {
     return _asList(data);
   }
 
-  Future<void> updateKycVerification(String uid, bool completed) async {
-    await ApiClient.patch('/api/v1/users/' + uid + '/kyc', {'completed': completed});
+  Future<void> updateKycVerification(
+    String uid,
+    bool completed, {
+    String? kycPan,
+    String? kycAadhaar,
+    String? kycDocUrl,
+  }) async {
+    await ApiClient.patch('/api/v1/users/' + uid + '/kyc', {
+      'completed': completed,
+      if (kycPan != null) 'kycPan': kycPan,
+      if (kycAadhaar != null) 'kycAadhaar': kycAadhaar,
+      if (kycDocUrl != null) 'kycDocUrl': kycDocUrl,
+    });
   }
 
-  Future<void> updateBankVerification(String uid, bool completed) async {
-    await ApiClient.patch('/api/v1/users/' + uid + '/bank', {'completed': completed});
+  Future<void> updateBankVerification(
+    String uid,
+    bool completed, {
+    String? bankName,
+    String? bankAccountHolder,
+    String? bankAccountNumber,
+    String? bankIfsc,
+    String? bankProofUrl,
+  }) async {
+    await ApiClient.patch('/api/v1/users/' + uid + '/bank', {
+      'completed': completed,
+      if (bankName != null) 'bankName': bankName,
+      if (bankAccountHolder != null) 'bankAccountHolder': bankAccountHolder,
+      if (bankAccountNumber != null) 'bankAccountNumber': bankAccountNumber,
+      if (bankIfsc != null) 'bankIfsc': bankIfsc,
+      if (bankProofUrl != null) 'bankProofUrl': bankProofUrl,
+    });
   }
 
   Future<void> deleteUserRecord({required String uid, String? collection, String? docId}) async {
@@ -848,6 +895,35 @@ class ApiService {
 
   Future<Map<String, dynamic>> convertDailyLeadToLoan(String id, [Map<String, dynamic>? overrides]) async {
     final res = await ApiClient.post('/api/v1/daily-leads/' + id + '/convert-to-loan', overrides ?? const {});
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> parseDailyLeadsSpreadsheet(List<int> bytes) async {
+    final uri = Uri.parse(ApiClient.baseUrl + '/api/v1/daily-leads/import/parse');
+    final response = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        if (ApiClient.token != null) 'Authorization': 'Bearer ' + ApiClient.token!,
+      },
+      body: bytes,
+    );
+    final decoded = ApiClient._decode(response);
+    if (decoded is Map) return decoded.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> bulkImportDailyLeads({
+    required List<Map<String, dynamic>> leads,
+    Map<String, dynamic>? defaults,
+    bool skipDuplicates = true,
+  }) async {
+    final res = await ApiClient.post('/api/v1/daily-leads/bulk', {
+      'leads': leads,
+      if (defaults != null) 'defaults': defaults,
+      'skip_duplicates': skipDuplicates,
+    });
     if (res is Map) return res.cast<String, dynamic>();
     return {'success': true};
   }

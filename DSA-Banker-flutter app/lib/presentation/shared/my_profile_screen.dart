@@ -1061,7 +1061,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 _buildTile(
                   Icons.account_balance_outlined,
                   'Bank Account Details',
-                  (_profile['bankDetailsCompleted'] == true) ? 'Linked' : 'Not Linked',
+                  (_profile['bankDetailsCompleted'] == true)
+                      ? 'Verified & Linked'
+                      : ((_profile['bankAccountNumber'] ?? '').toString().isNotEmpty ? 'In review' : 'Not Linked'),
                 ),
                 if (_isBankerProfile()) ...[
                   const Divider(height: 1, indent: 60),
