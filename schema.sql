@@ -660,6 +660,8 @@ CREATE TABLE IF NOT EXISTS daily_leads (
   created_by TEXT,
   created_by_name TEXT,
   assigned_to TEXT,
+  assigned_to_name TEXT,
+  assigned_at TEXT,
   created_at TEXT,
   updated_at TEXT
 );
@@ -668,6 +670,7 @@ CREATE INDEX IF NOT EXISTS idx_daily_leads_status ON daily_leads (status);
 CREATE INDEX IF NOT EXISTS idx_daily_leads_followup ON daily_leads (next_followup_at);
 CREATE INDEX IF NOT EXISTS idx_daily_leads_created ON daily_leads (created_at);
 CREATE INDEX IF NOT EXISTS idx_daily_leads_mobile ON daily_leads (mobile_no);
+CREATE INDEX IF NOT EXISTS idx_daily_leads_assigned ON daily_leads (assigned_to);
 
 -- ============================================================
 -- CRM Internal Office Chat (WhatsApp-style, strictly CRM admin/staff only)
@@ -718,3 +721,32 @@ CREATE TABLE IF NOT EXISTS crm_chat_messages (
 CREATE INDEX IF NOT EXISTS idx_crm_chat_rooms_updated ON crm_chat_rooms (last_message_at);
 CREATE INDEX IF NOT EXISTS idx_crm_chat_members_user ON crm_chat_members (user_id, room_id);
 CREATE INDEX IF NOT EXISTS idx_crm_chat_messages_room ON crm_chat_messages (room_id, created_at);
+
+-- ============================================================
+-- CRM Employee Targets (Primary Admin assigns targets to CRM staff;
+-- live progress is computed against assigned Daily Leads & conversions)
+-- Additive only: no existing table is altered destructively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS employee_targets (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT,
+  employee_email TEXT,
+  period_type TEXT NOT NULL DEFAULT 'monthly',
+  period_label TEXT,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  target_calls INTEGER NOT NULL DEFAULT 0,
+  target_leads INTEGER NOT NULL DEFAULT 0,
+  target_conversions INTEGER NOT NULL DEFAULT 0,
+  target_loan_amount REAL NOT NULL DEFAULT 0,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  assigned_by TEXT,
+  assigned_by_email TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_employee_targets_employee ON employee_targets (employee_id, start_date, end_date);
+CREATE INDEX IF NOT EXISTS idx_employee_targets_period ON employee_targets (period_type, status);

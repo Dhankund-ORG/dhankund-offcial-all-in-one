@@ -11,6 +11,7 @@ import { registerWhatsappRoutes } from './worker/whatsapp_routes.js';
 import { WhatsappBroadcastSender, resumePendingBroadcasts } from './worker/whatsapp_broadcast.js';
 import { referralPayoutSumSql } from './worker/referrals.js';
 import { registerDailyLeadsRoutes } from './worker/daily_leads.js';
+import { registerEmployeeTargetsRoutes } from './worker/employee_targets.js';
 import { registerCrmChatRoutes, CrmChatRoom } from './worker/crm_chat.js';
 import {
   normalizeB2bRole,
@@ -2800,12 +2801,21 @@ registerDailyLeadsRoutes(app, {
   requireAdmin,
   requirePrimaryAdmin,
   readJson,
+  isPrimaryAdminUser,
   ensureLoanSchema,
   ensureReferralSchema,
   generateUniqueLeadId,
   formatLeadId,
   loanColumns,
   rowToLoan,
+});
+
+// ---------- CRM Employee Targets & Directory ----------
+registerEmployeeTargetsRoutes(app, {
+  requireAdmin,
+  isPrimaryAdminUser,
+  readJson,
+  ensureUserSchema,
 });
 
 // ---------- CRM Internal Office Chat & Staff Management ----------
