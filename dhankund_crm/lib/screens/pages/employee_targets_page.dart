@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
-import '../../daily_leads_helpers.dart';
+import '../../utils/indian_currency.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/secure_delete_dialog.dart';
@@ -170,13 +170,13 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
     final convCtrl = TextEditingController(text: '${existing?['target_conversions'] ?? 10}');
     final amountCtrl = TextEditingController(
       text: existing != null && (existing['target_loan_amount'] as num? ?? 0) > 0
-          ? '${(existing['target_loan_amount'] as num).round()}'
-          : '2500000',
+          ? formatIndianInput((existing['target_loan_amount'] as num).round())
+          : formatIndianInput(2500000),
     );
     final salaryCtrl = TextEditingController(
       text: existing != null && (existing['target_salary'] as num? ?? 0) > 0
-          ? '${(existing['target_salary'] as num).round()}'
-          : '25000',
+          ? formatIndianInput((existing['target_salary'] as num).round())
+          : formatIndianInput(25000),
     );
     final notesCtrl = TextEditingController(text: (existing?['notes'] ?? '').toString());
     bool saving = false;
@@ -360,6 +360,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                             child: TextFormField(
                               controller: amountCtrl,
                               keyboardType: TextInputType.number,
+                              inputFormatters: const [IndianNumberInputFormatter()],
                               decoration: const InputDecoration(
                                 labelText: 'Loan Volume Target (₹)',
                                 prefixIcon: Icon(Icons.currency_rupee, size: 18),
@@ -372,9 +373,10 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                       TextFormField(
                         controller: salaryCtrl,
                         keyboardType: TextInputType.number,
+                        inputFormatters: const [IndianNumberInputFormatter()],
                         decoration: const InputDecoration(
                           labelText: 'Salary on Target Achievement (₹)',
-                          hintText: 'e.g. 25000 (shown to employee for motivation)',
+                          hintText: 'e.g. 25,000 (shown to employee for motivation)',
                           prefixIcon: Icon(Icons.payments_outlined, size: 18),
                         ),
                       ),
@@ -496,8 +498,8 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
     final quickCallsCtrl = TextEditingController(text: '150');
     final quickLeadsCtrl = TextEditingController(text: '150');
     final quickConvCtrl = TextEditingController(text: '12');
-    final quickAmtCtrl = TextEditingController(text: '2500000');
-    final quickSalaryCtrl = TextEditingController(text: '25000');
+    final quickAmtCtrl = TextEditingController(text: formatIndianInput(2500000));
+    final quickSalaryCtrl = TextEditingController(text: formatIndianInput(25000));
 
     final Map<String, bool> selectedMap = {};
     final Map<String, TextEditingController> callsCtrls = {};
@@ -512,8 +514,8 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
       callsCtrls[id] = TextEditingController(text: '150');
       leadsCtrls[id] = TextEditingController(text: '150');
       convCtrls[id] = TextEditingController(text: '12');
-      amtCtrls[id] = TextEditingController(text: '2500000');
-      salaryCtrls[id] = TextEditingController(text: '25000');
+      amtCtrls[id] = TextEditingController(text: formatIndianInput(2500000));
+      salaryCtrls[id] = TextEditingController(text: formatIndianInput(25000));
     }
 
     bool saving = false;
@@ -670,6 +672,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                                 child: TextField(
                                   controller: quickAmtCtrl,
                                   keyboardType: TextInputType.number,
+                                  inputFormatters: const [IndianNumberInputFormatter()],
                                   decoration: const InputDecoration(labelText: 'Loan ₹', isDense: true, filled: true, fillColor: Colors.white),
                                 ),
                               ),
@@ -678,6 +681,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                                 child: TextField(
                                   controller: quickSalaryCtrl,
                                   keyboardType: TextInputType.number,
+                                  inputFormatters: const [IndianNumberInputFormatter()],
                                   decoration: const InputDecoration(labelText: 'Salary ₹', isDense: true, filled: true, fillColor: Colors.white),
                                 ),
                               ),
@@ -759,6 +763,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                                 controller: amtCtrls[id],
                                 enabled: checked,
                                 keyboardType: TextInputType.number,
+                                inputFormatters: const [IndianNumberInputFormatter()],
                                 decoration: const InputDecoration(labelText: 'Loan ₹', isDense: true),
                               ),
                             ),
@@ -769,6 +774,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                                 controller: salaryCtrls[id],
                                 enabled: checked,
                                 keyboardType: TextInputType.number,
+                                inputFormatters: const [IndianNumberInputFormatter()],
                                 decoration: const InputDecoration(labelText: 'Salary ₹', isDense: true),
                               ),
                             ),
@@ -1010,7 +1016,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
               ),
               _kpiCard(
                 'Loan Volume',
-                '${formatRupeeCompact(totalAchievedAmt)} / ${formatRupeeCompact(totalTargetAmt)}',
+                '${formatIndianAmount(totalAchievedAmt)} / ${formatIndianAmount(totalTargetAmt)}',
                 Icons.currency_rupee,
                 PolicyPalette.primaryFg,
               ),
@@ -1358,7 +1364,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                     border: Border.all(color: PolicyPalette.positiveBorder),
                   ),
                   child: Text(
-                    'Target Salary: ₹${targetSalary.round()}',
+                    'Target Salary: ${formatIndianAmount(targetSalary)}',
                     style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: PolicyPalette.positiveFg),
                   ),
                 ),
@@ -1392,7 +1398,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
               if (targetAmt > 0 || achievedAmt > 0)
                 _metricProgress(
                   'Loan Volume',
-                  '${formatRupeeCompact(achievedAmt)} / ${formatRupeeCompact(targetAmt)}',
+                  '${formatIndianAmount(achievedAmt)} / ${formatIndianAmount(targetAmt)}',
                   achievedAmt,
                   targetAmt,
                   PolicyPalette.primaryFg,

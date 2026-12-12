@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/indian_currency.dart';
 import '../../widgets/partner_id_badge.dart';
 
 /// Admin view for insurance applications submitted from the DSA app.
@@ -23,6 +24,317 @@ class _InsuranceApplicationsPageState extends State<InsuranceApplicationsPage> {
   String _search = '';
 
   static const List<String> _statuses = ['Pending', 'Contacted', 'Quoted', 'Converted', 'Rejected'];
+  static const List<String> _insuranceTypes = [
+    'Health Insurance',
+    'Term Life Insurance',
+    'Life Insurance',
+    'Motor / Car Insurance',
+    'Commercial Vehicle Insurance',
+    'Home / Property Insurance',
+    'Business / Fire Insurance',
+    'Travel Insurance',
+    'General Insurance',
+  ];
+  static const List<String> _occupations = [
+    'Salaried',
+    'Self Employed Non-Professional (SENP)',
+    'Self Employed Professional (SEP)',
+    'Business Owner',
+    'Homemaker / Student / Retired',
+  ];
+
+  Future<void> _showAddInsuranceLeadDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final nameCtrl = TextEditingController();
+    final mobileCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final dobCtrl = TextEditingController();
+    final incomeCtrl = TextEditingController();
+    final dependentsCtrl = TextEditingController();
+    final addressCtrl = TextEditingController();
+    String selectedType = _insuranceTypes.first;
+    String selectedOccupation = _occupations.first;
+    String selectedStatus = 'Pending';
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          Future<void> pickDob() async {
+            final now = DateTime.now();
+            final picked = await showDatePicker(
+              context: ctx,
+              initialDate: DateTime(now.year - 30, now.month, now.day),
+              firstDate: DateTime(1930),
+              lastDate: now,
+            );
+            if (picked != null) {
+              dobCtrl.text =
+                  '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: AppTheme.obsidianMedium,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.shield_outlined, color: AppTheme.royalGold),
+                    SizedBox(width: 10),
+                    Text(
+                      'Add New Insurance Lead',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    ),
+                  ],
+                ),
+                IconButton(
+                  onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                  icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 620,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: selectedType,
+                              dropdownColor: AppTheme.obsidianMedium,
+                              decoration: const InputDecoration(labelText: 'Insurance Type *'),
+                              items: _insuranceTypes
+                                  .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) setDialogState(() => selectedType = v);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: selectedStatus,
+                              dropdownColor: AppTheme.obsidianMedium,
+                              decoration: const InputDecoration(labelText: 'Lead Status'),
+                              items: _statuses
+                                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) setDialogState(() => selectedStatus = v);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: nameCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Customer Full Name *',
+                                prefixIcon: Icon(Icons.person_outline, size: 18),
+                              ),
+                              validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: mobileCtrl,
+                              keyboardType: TextInputType.phone,
+                              decoration: const InputDecoration(
+                                labelText: 'Mobile Number *',
+                                prefixIcon: Icon(Icons.phone_outlined, size: 18),
+                              ),
+                              validator: (v) {
+                                final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                                if (digits.length < 10) return 'Enter a valid 10-digit mobile';
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: emailCtrl,
+                              keyboardType: TextInputType.emailAddress,
+                              decoration: const InputDecoration(
+                                labelText: 'Email Address',
+                                prefixIcon: Icon(Icons.email_outlined, size: 18),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: dobCtrl,
+                              readOnly: true,
+                              onTap: pickDob,
+                              decoration: const InputDecoration(
+                                labelText: 'Date of Birth',
+                                hintText: 'YYYY-MM-DD',
+                                prefixIcon: Icon(Icons.cake_outlined, size: 18),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: selectedOccupation,
+                              dropdownColor: AppTheme.obsidianMedium,
+                              decoration: const InputDecoration(labelText: 'Occupation'),
+                              items: _occupations
+                                  .map((o) => DropdownMenuItem(value: o, child: Text(o, overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) setDialogState(() => selectedOccupation = v);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: incomeCtrl,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: const [IndianNumberInputFormatter()],
+                              decoration: const InputDecoration(
+                                labelText: 'Yearly Income (₹)',
+                                hintText: 'e.g. 6,00,000',
+                                prefixIcon: Icon(Icons.currency_rupee, size: 18),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: dependentsCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'No. of Dependents',
+                                hintText: 'e.g. 2',
+                                prefixIcon: Icon(Icons.family_restroom_outlined, size: 18),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(child: SizedBox.shrink()),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: addressCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Address / City',
+                          prefixIcon: Icon(Icons.location_on_outlined, size: 18),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        setDialogState(() => saving = true);
+                        try {
+                          await _api.createInsuranceApplication({
+                            'insurance_type': selectedType,
+                            'name': nameCtrl.text.trim(),
+                            'mobile_number': mobileCtrl.text.trim(),
+                            'email': emailCtrl.text.trim(),
+                            'dob': dobCtrl.text.trim(),
+                            'occupation': selectedOccupation,
+                            'yearly_income': stripIndianCommas(incomeCtrl.text.trim()),
+                            'dependents': dependentsCtrl.text.trim(),
+                            'address': addressCtrl.text.trim(),
+                            'status': selectedStatus,
+                          });
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          await _loadApplications();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('New insurance lead added successfully!'),
+                                backgroundColor: AppTheme.emeraldGreen,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) setDialogState(() => saving = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Could not add insurance lead: $e'),
+                                backgroundColor: AppTheme.rubyRed,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.royalGold,
+                  foregroundColor: Colors.white,
+                ),
+                icon: saving
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save, size: 18),
+                label: Text(saving ? 'Saving...' : 'Save Insurance Lead'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtrl.dispose();
+    mobileCtrl.dispose();
+    emailCtrl.dispose();
+    dobCtrl.dispose();
+    incomeCtrl.dispose();
+    dependentsCtrl.dispose();
+    addressCtrl.dispose();
+  }
 
   @override
   void initState() {
@@ -132,10 +444,26 @@ class _InsuranceApplicationsPageState extends State<InsuranceApplicationsPage> {
                   const Text('Applications submitted from the DSA app, with their current follow-up status.', style: TextStyle(color: AppTheme.textSecondary)),
                 ],
               ),
-              IconButton(
-                tooltip: 'Refresh',
-                onPressed: _loadApplications,
-                icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: _showAddInsuranceLeadDialog,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.royalGold,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add New Lead', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: _loadApplications,
+                    icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
+                  ),
+                ],
               ),
             ],
           ),
@@ -256,7 +584,7 @@ class _InsuranceApplicationsPageState extends State<InsuranceApplicationsPage> {
             children: [
               _info('Mobile', app['mobile_number']),
               _info('Email', app['email']),
-              _info('Yearly income', app['yearly_income']),
+              _info('Yearly income', formatIndianAmount(app['yearly_income'], emptyFallback: '—')),
               _info('Dependents', app['dependents']),
               _info('Occupation', app['occupation']),
               _info('Received', _formatDate(app['created_at'])),

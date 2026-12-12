@@ -82,6 +82,12 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
           CRM_STAFF_DEFAULT_PASSWORD: ${{ secrets.CRM_STAFF_DEFAULT_PASSWORD }}
+          CIBIL_API_URL: ${{ secrets.CIBIL_API_URL }}
+          CIBIL_API_KEY: ${{ secrets.CIBIL_API_KEY }}
+          BANK_STATEMENT_API_URL: ${{ secrets.BANK_STATEMENT_API_URL }}
+          BANK_STATEMENT_API_KEY: ${{ secrets.BANK_STATEMENT_API_KEY }}
+          ITR_API_URL: ${{ secrets.ITR_API_URL }}
+          ITR_API_KEY: ${{ secrets.ITR_API_KEY }}
         run: |
           printf %s "$SESSION_SECRET" | npx wrangler secret put SESSION_SECRET --env production
           printf %s "$ADMIN_EMAIL" | npx wrangler secret put ADMIN_EMAIL --env production
@@ -98,6 +104,12 @@ jobs:
           if [ -n "$WHATSAPP_API_VERSION" ]; then printf %s "$WHATSAPP_API_VERSION" | npx wrangler secret put WHATSAPP_API_VERSION --env production; fi
           if [ -n "$RESEND_API_KEY" ]; then printf %s "$RESEND_API_KEY" | npx wrangler secret put RESEND_API_KEY --env production; fi
           if [ -n "$EMAIL_FROM" ]; then printf %s "$EMAIL_FROM" | npx wrangler secret put EMAIL_FROM --env production; fi
+          if [ -n "$CIBIL_API_URL" ]; then printf %s "$CIBIL_API_URL" | npx wrangler secret put CIBIL_API_URL --env production; fi
+          if [ -n "$CIBIL_API_KEY" ]; then printf %s "$CIBIL_API_KEY" | npx wrangler secret put CIBIL_API_KEY --env production; fi
+          if [ -n "$BANK_STATEMENT_API_URL" ]; then printf %s "$BANK_STATEMENT_API_URL" | npx wrangler secret put BANK_STATEMENT_API_URL --env production; fi
+          if [ -n "$BANK_STATEMENT_API_KEY" ]; then printf %s "$BANK_STATEMENT_API_KEY" | npx wrangler secret put BANK_STATEMENT_API_KEY --env production; fi
+          if [ -n "$ITR_API_URL" ]; then printf %s "$ITR_API_URL" | npx wrangler secret put ITR_API_URL --env production; fi
+          if [ -n "$ITR_API_KEY" ]; then printf %s "$ITR_API_KEY" | npx wrangler secret put ITR_API_KEY --env production; fi
 
       - name: Smoke test API health
         run: |

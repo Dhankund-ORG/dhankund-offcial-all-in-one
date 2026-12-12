@@ -397,7 +397,7 @@ class ApiService {
     await ApiClient.patch('/api/v1/loans/' + docId + '/status', {'status': status});
   }
 
-  Future<void> createLoanApplication({
+  Future<Map<String, dynamic>> createLoanApplication({
     required String loanType,
     required String fullName,
     required String mobileNumber,
@@ -432,8 +432,13 @@ class ApiService {
     String? leadId,
     String? referrerId,
     String? referrerName,
+    String? salarySlip3mAvailable,
+    String? itr3yAvailable,
+    String? modeOfSalary,
+    String? modeOfIncome,
+    Map<String, dynamic>? financialVerifications,
   }) async {
-    await ApiClient.post('/api/v1/loans', {
+    final res = await ApiClient.post('/api/v1/loans', {
       if (leadId != null) 'lead_id': leadId,
       if (referrerId != null) 'referrer_id': referrerId,
       if (referrerName != null) 'referrer_name': referrerName,
@@ -468,7 +473,14 @@ class ApiService {
       'bank_executive_name': bankExecutiveName,
       'gender': gender,
       'applicant_cibil': applicantCibil,
+      'salary_slip_3m_available': salarySlip3mAvailable,
+      'itr_3y_available': itr3yAvailable,
+      'mode_of_salary': modeOfSalary,
+      'mode_of_income': modeOfIncome,
+      if (financialVerifications != null) 'financial_verifications': financialVerifications,
     });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
   }
 
   Future<void> updateLoanApplication({
@@ -507,6 +519,11 @@ class ApiService {
     String? leadId,
     String? referrerId,
     String? referrerName,
+    String? salarySlip3mAvailable,
+    String? itr3yAvailable,
+    String? modeOfSalary,
+    String? modeOfIncome,
+    Map<String, dynamic>? financialVerifications,
   }) async {
     await ApiClient.put('/api/v1/loans/' + docId, {
       if (leadId != null) 'lead_id': leadId,
@@ -543,7 +560,36 @@ class ApiService {
       'bank_executive_name': bankExecutiveName,
       'gender': gender,
       'applicant_cibil': applicantCibil,
+      'salary_slip_3m_available': salarySlip3mAvailable,
+      'itr_3y_available': itr3yAvailable,
+      'mode_of_salary': modeOfSalary,
+      'mode_of_income': modeOfIncome,
+      if (financialVerifications != null) 'financial_verifications': financialVerifications,
     });
+  }
+
+  Future<Map<String, dynamic>> triggerLoanFinancialFetch(
+    String loanId,
+    Map<String, dynamic> payload,
+  ) async {
+    final data = await ApiClient.post('/api/v1/loans/$loanId/financial-fetch', payload);
+    if (data is Map) return data.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> saveLoanFinancialVerifications(
+    String loanId, {
+    required Map<String, dynamic> financialVerifications,
+    int? applicantCibil,
+    List<dynamic>? coApplicants,
+  }) async {
+    final data = await ApiClient.put('/api/v1/loans/$loanId/financial-verifications', {
+      'financial_verifications': financialVerifications,
+      if (applicantCibil != null) 'applicant_cibil': applicantCibil,
+      if (coApplicants != null) 'co_applicants': coApplicants,
+    });
+    if (data is Map) return data.cast<String, dynamic>();
+    return {'success': true};
   }
 
   Future<List<Map<String, dynamic>>> fetchReferrals() async {
@@ -558,6 +604,12 @@ class ApiService {
   Future<List<Map<String, dynamic>>> fetchInsuranceApplications() async {
     final data = await ApiClient.get('/api/v1/insurance-applications');
     return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> createInsuranceApplication(Map<String, dynamic> payload) async {
+    final data = await ApiClient.post('/api/v1/insurance-applications', payload);
+    if (data is Map) return data.cast<String, dynamic>();
+    return {'success': true};
   }
 
   Future<void> updateInsuranceStatus(String id, String status) async {

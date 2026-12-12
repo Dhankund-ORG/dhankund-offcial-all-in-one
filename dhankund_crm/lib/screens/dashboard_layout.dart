@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../api_service.dart';
 import '../bank_policy_helpers.dart';
-import '../daily_leads_helpers.dart';
+import '../utils/indian_currency.dart';
 import '../theme/app_theme.dart';
 import 'pages/overview_page.dart';
 import 'pages/registrations_page.dart';
@@ -648,7 +648,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     final month = (cm['month_label'] ?? 'This Month').toString();
     final pct = ((cm['overall_pct'] as num?)?.toDouble() ?? 0).toStringAsFixed(0);
     final salary = (cm['target_salary'] as num?)?.toDouble() ?? 0;
-    final salPart = salary > 0 ? ' • ₹${salary.round()} Salary' : '';
+    final salPart = salary > 0 ? ' • ${formatIndianAmount(salary)} Salary' : '';
     return ApiClient.isPrimaryAdmin
         ? 'Team $month: $pct%$salPart'
         : '$month Target: $pct%$salPart';
@@ -837,7 +837,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Text(
-                          'Target Achievement Salary: ₹${targetSalary.round()}',
+                          'Target Achievement Salary: ${formatIndianAmount(targetSalary)}',
                           style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white),
                         ),
                       ),
@@ -890,7 +890,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                 _popupMetricChip(Icons.call_outlined, 'Calls: $aCalls / $tCalls'),
                 _popupMetricChip(Icons.people_outline, 'Leads: $aLeads / $tLeads'),
                 _popupMetricChip(Icons.check_circle_outline, 'Conversions: $aConv / $tConv'),
-                _popupMetricChip(Icons.currency_rupee, 'Volume: ${formatRupeeCompact(aAmt)} / ${formatRupeeCompact(tAmt)}'),
+                _popupMetricChip(Icons.currency_rupee, 'Volume: ${formatIndianAmount(aAmt)} / ${formatIndianAmount(tAmt)}'),
               ],
             ),
             if (ApiClient.isPrimaryAdmin && _teamTargetSnapshots.isNotEmpty) ...[
@@ -912,7 +912,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                       border: Border.all(color: PolicyPalette.cardBorder),
                     ),
                     child: Text(
-                      '${emp['name']}: $pct%${sal > 0 ? ' (₹${sal.round()})' : ''}',
+                      '${emp['name']}: $pct%${sal > 0 ? ' (${formatIndianAmount(sal)})' : ''}',
                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
                     ),
                   );

@@ -53,6 +53,8 @@ export const endpoints = [
   { method: 'DELETE', path: '/api/v1/users/{uid}', auth: 'admin', summary: 'Delete a user record (admin)' },
   { method: 'GET', path: '/api/v1/loans', auth: 'admin', summary: 'List all loan applications (admin)' },
   { method: 'PUT', path: '/api/v1/loans/{id}', auth: 'admin', summary: 'Update loan application (admin)' },
+  { method: 'PUT', path: '/api/v1/loans/{id}/financial-verifications', auth: 'admin', summary: 'Save applicant and co-applicant CIBIL, Bank Statement, and ITR verification records (admin)' },
+  { method: 'POST', path: '/api/v1/loans/{id}/financial-fetch', auth: 'admin', summary: 'Trigger live provider fetch for CIBIL, Bank Statement, or ITR for applicant or co-applicant (admin)' },
   { method: 'PATCH', path: '/api/v1/loans/{id}/status', auth: 'admin', summary: 'Update loan status (admin)' },
   { method: 'DELETE', path: '/api/v1/loans/{id}', auth: 'admin', summary: 'Delete loan application / pipeline lead (primary admin only)' },
   { method: 'GET', path: '/api/v1/referrals', auth: 'admin', summary: 'List all referrals (admin)' },
