@@ -1,5 +1,6 @@
 export const B2B_PARTNER_ROLES = ['partner', 'connector', 'builder', 'broker'];
 export const B2B_ALL_ROLES = ['dsa', 'banker', ...B2B_PARTNER_ROLES];
+export const ALL_APP_REGISTRATION_ROLES = [...B2B_ALL_ROLES, 'customer'];
 
 export function normalizeB2bRole(rawRole) {
   const r = String(rawRole || '').trim().toLowerCase();
@@ -22,9 +23,10 @@ export function isB2bRegistrationRole(role) {
 
 export function expandRegistrationQueryRoles(requestedRole) {
   const r = String(requestedRole || '').trim().toLowerCase();
-  if (!r || r === 'all') return [...B2B_ALL_ROLES];
+  if (!r || r === 'all') return [...ALL_APP_REGISTRATION_ROLES];
   if (r === 'dsa') return ['dsa'];
   if (r === 'banker') return ['banker'];
+  if (r === 'customer') return ['customer'];
   if (B2B_PARTNER_ROLES.includes(r) || r.includes('partner') || r.includes('connector') || r.includes('builder') || r.includes('broker')) {
     return [...B2B_PARTNER_ROLES];
   }
@@ -118,6 +120,111 @@ export async function syncMissingB2bRegistrations(env, deps) {
     inserted += 1;
   }
   return inserted;
+}
+
+export async function syncMissingCustomerRegistrations(env, deps) {
+  const { all, insertRow, safeJson, nowIso, randomId } = deps;
+  const [customerUsers, existingRegs] = await Promise.all([
+    all(env, "SELECT * FROM users WHERE lower(trim(coalesce(role, ''))) = 'customer'"),
+    all(env, 'SELECT uid, lower(trim(coalesce(email, ""))) AS email_l FROM registrations'),
+  ]);
+
+  const seenUids = new Set();
+  const seenEmails = new Set();
+  for (const r of existingRegs || []) {
+    if (r.uid) seenUids.add(String(r.uid));
+    if (r.email_l) seenEmails.add(String(r.email_l));
+  }
+
+  let inserted = 0;
+  for (const user of customerUsers || []) {
+    if (!user || !user.id) continue;
+    const uid = String(user.id);
+    const emailL = String(user.email || '').trim().toLowerCase();
+    if (seenUids.has(uid) || (emailL && seenEmails.has(emailL))) continue;
+    const cols = buildRegistrationColumnsFromUser(user, { safeJson, nowIso, randomId });
+    cols.role = 'customer';
+    await insertRow(env, 'registrations', cols);
+    seenUids.add(uid);
+    if (emailL) seenEmails.add(emailL);
+    inserted += 1;
+  }
+  return inserted;
+}
+
+export function buildRegisteredUsersExcelXml(users) {
+  const esc = (v) => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const headers = [
+    'Partner ID',
+    'Name',
+    'Role',
+    'Registration Status',
+    'Mobile',
+    'Email',
+    'Company / Bank',
+    'Segment',
+    'Current Exp',
+    'Total Exp',
+    'Address',
+    'KYC Status',
+    'PAN',
+    'Bank Status',
+    'Bank Name',
+    'Account Number',
+    'IFSC',
+    'Registered At',
+  ];
+
+  const headerCells = headers
+    .map((h) => `<Cell ss:StyleID="hdr"><Data ss:Type="String">${esc(h)}</Data></Cell>`)
+    .join('');
+
+  const dataRows = (Array.isArray(users) ? users : []).map((u) => {
+    const vals = [
+      u.partnerId || u.customId || '',
+      u.name || '',
+      (u.role || '').toString().toUpperCase(),
+      (u.registrationStatus || 'registered').toString().toUpperCase(),
+      u.mobile || '',
+      u.email || '',
+      u.company || u.companyName || '',
+      u.segment || '',
+      u.currentExperience || u.currentExp || '',
+      u.totalExperience || u.totalExp || '',
+      u.address || u.officeAddress || u.companyAddress || '',
+      u.kycCompleted ? 'VERIFIED' : (u.kycStatus === 'sent_back' ? 'SENT BACK' : 'PENDING'),
+      u.kycPan || u.panNumber || '',
+      u.bankDetailsCompleted ? 'VERIFIED' : (u.bankStatus === 'sent_back' ? 'SENT BACK' : 'PENDING'),
+      u.bankName || '',
+      u.bankAccountNumber || '',
+      u.bankIfsc || '',
+      u.createdAt || u.sinceDate || '',
+    ];
+    return '<Row>' + vals.map((val) => `<Cell><Data ss:Type="String">${esc(val)}</Data></Cell>`).join('') + '</Row>';
+  }).join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="hdr">
+   <Font ss:Bold="1" ss:Color="#FFFFFF"/>
+   <Interior ss:Color="#1E3A8A" ss:Pattern="Solid"/>
+  </Style>
+ </Styles>
+ <Worksheet ss:Name="Registered Users">
+  <Table>
+   <Row>${headerCells}</Row>
+   ${dataRows}
+  </Table>
+ </Worksheet>
+</Workbook>`;
 }
 
 const PROFILE_TO_REG_COLUMNS = {

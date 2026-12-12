@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
+import '../../bank_policy_helpers.dart';
+import '../../daily_leads_helpers.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/document_actions.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/stat_card.dart';
@@ -19,8 +22,7 @@ class _OverviewPageState extends State<OverviewPage> {
   final ApiService _apiService = ApiService();
   bool _isLoading = true;
   Map<String, dynamic> _metrics = {};
-  List<Map<String, dynamic>> _recentDsa = [];
-  List<Map<String, dynamic>> _recentBankers = [];
+  List<Map<String, dynamic>> _recentPending = [];
   List<double> _signupSeries = [];
   List<String> _signupLabels = [];
 
@@ -33,46 +35,166 @@ class _OverviewPageState extends State<OverviewPage> {
   Future<void> _loadOverviewData() async {
     setState(() => _isLoading = true);
     try {
-      final metrics = await _apiService.fetchOverviewMetrics();
-      final dsaList = await _apiService.fetchRegistrations('DSA');
-      final bankerList = await _apiService.fetchRegistrations('Banker');
+      final results = await Future.wait<dynamic>([
+        _apiService.fetchOverviewMetrics(),
+        _apiService.fetchRegistrations('All').catchError((_) => <Map<String, dynamic>>[]),
+      ]);
+      if (!mounted) return;
+      final metrics = (results[0] is Map<String, dynamic>)
+          ? results[0] as Map<String, dynamic>
+          : <String, dynamic>{};
+      final allRegs = (results[1] is List<Map<String, dynamic>>)
+          ? results[1] as List<Map<String, dynamic>>
+          : <Map<String, dynamic>>[];
 
-      final registrations = [...dsaList, ...bankerList];
-      final now = DateTime.now();
       final series = <double>[];
       final labels = <String>[];
-      const monthNames = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-      ];
-      for (int i = 5; i >= 0; i--) {
-        final month = DateTime(now.year, now.month - i, 1);
-        var count = 0;
-        for (final reg in registrations) {
-          final raw = (reg['created_at'] ?? reg['timestamp'])?.toString();
-          final date = raw == null ? null : DateTime.tryParse(raw);
-          if (date != null &&
-              date.year == month.year &&
-              date.month == month.month) {
-            count++;
+      final serverMonthly = metrics['monthlyRegistrations'];
+      if (serverMonthly is List && serverMonthly.isNotEmpty) {
+        for (final item in serverMonthly) {
+          if (item is Map) {
+            labels.add((item['label'] ?? '').toString());
+            series.add(((item['count'] as num?) ?? 0).toDouble());
           }
         }
-        series.add(count.toDouble());
-        labels.add(monthNames[month.month - 1]);
+      } else {
+        final now = DateTime.now();
+        const monthNames = [
+          'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+        ];
+        for (int i = 5; i >= 0; i--) {
+          final month = DateTime(now.year, now.month - i, 1);
+          var count = 0;
+          for (final reg in allRegs) {
+            final raw = (reg['created_at'] ?? reg['timestamp'])?.toString();
+            final date = raw == null ? null : DateTime.tryParse(raw);
+            if (date != null && date.year == month.year && date.month == month.month) {
+              count++;
+            }
+          }
+          series.add(count.toDouble());
+          labels.add(monthNames[month.month - 1]);
+        }
       }
+
+      final pending = allRegs
+          .where((e) => (e['status'] ?? 'pending').toString().toLowerCase() == 'pending')
+          .take(6)
+          .toList();
 
       setState(() {
         _metrics = metrics;
-        _recentDsa = dsaList.where((e) => e['status'] == 'pending').take(3).toList();
-        _recentBankers = bankerList.where((e) => e['status'] == 'pending').take(3).toList();
+        _recentPending = pending;
         _signupSeries = series;
         _signupLabels = labels;
         _isLoading = false;
       });
     } catch (e) {
-      debugPrint("Error loading overview details: $e");
-      setState(() => _isLoading = false);
+      debugPrint('Error loading overview details: $e');
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  Future<void> _downloadUsersExcel() async {
+    try {
+      final url = await _apiService.createRegisteredUsersExportUrl();
+      if (!mounted) return;
+      await openDocumentLink(context, url);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Excel export failed: $e'), backgroundColor: AppTheme.rubyRed),
+      );
+    }
+  }
+
+  void _showStatDetailDialog({
+    required String title,
+    required IconData icon,
+    required Color color,
+    required List<MapEntry<String, String>> rows,
+    required String actionLabel,
+    required int targetTab,
+    bool showExcelDownload = false,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.obsidianMedium,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+              ),
+            ),
+            IconButton(
+              onPressed: () => Navigator.pop(ctx),
+              icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: rows.map((entry) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: PolicyPalette.subtleSurface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: PolicyPalette.cardBorder),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(entry.key, style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
+                    Text(entry.value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        actions: [
+          if (showExcelDownload)
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _downloadUsersExcel();
+              },
+              icon: const Icon(Icons.download, size: 16),
+              label: const Text('Download Excel'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              widget.onNavigateToTab(targetTab);
+            },
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: Text(actionLabel),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -83,17 +205,29 @@ class _OverviewPageState extends State<OverviewPage> {
       );
     }
 
-    // The Worker returns plain JS numbers, so jsonDecode gives `int` for whole
-    // rupees. Casting through `num` avoids a runtime type error in build().
+    final int totalUsers = (_metrics['totalUsers'] as num?)?.toInt() ?? 0;
+    final int pendingApprovals = (_metrics['pendingApprovals'] as num?)?.toInt() ?? 0;
+    final int totalLoans = (_metrics['totalLoans'] as num?)?.toInt() ?? 0;
+    final int activeLoans = (_metrics['activeLoans'] as num?)?.toInt() ?? 0;
+    final int disbursedLoansCount = (_metrics['disbursedLoansCount'] as num?)?.toInt() ?? 0;
+    final double disbursedLoanVolume = (_metrics['disbursedLoanVolume'] as num?)?.toDouble() ?? 0;
     final double disbursedVal = (_metrics['disbursedCommission'] as num?)?.toDouble() ?? 0;
     final double pendingVal = (_metrics['pendingCommission'] as num?)?.toDouble() ?? 0;
+    final int totalReferrals = (_metrics['totalReferrals'] as num?)?.toInt() ?? 0;
+
+    final roleBreakdown = (_metrics['roleBreakdown'] is Map)
+        ? (_metrics['roleBreakdown'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final pendingByRole = (_metrics['pendingByRole'] is Map)
+        ? (_metrics['pendingByRole'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
 
     return RefreshIndicator(
       onRefresh: _loadOverviewData,
       color: AppTheme.royalGold,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.all(20.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -105,75 +239,132 @@ class _OverviewPageState extends State<OverviewPage> {
                   children: [
                     Text(
                       'Overview Dashboard',
-                      style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                             fontWeight: FontWeight.bold,
-                            letterSpacing: 0.5,
+                            letterSpacing: 0.3,
                           ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     Text(
-                      'Real-time stats and partner registrations tracker.',
-                      style: Theme.of(context).textTheme.bodyMedium,
+                      'Accurate real-time metrics — click any card below for complete breakdown.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.textSecondary),
                     ),
                   ],
                 ),
                 ElevatedButton.icon(
                   onPressed: _loadOverviewData,
-                  icon: const Icon(Icons.refresh, size: 18),
+                  icon: const Icon(Icons.refresh, size: 17),
                   label: const Text('Refresh Data'),
                 ),
               ],
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
 
-            // Stat Cards Grid
+            // Compact Clickable 4 Stat Cards Grid
             LayoutBuilder(
               builder: (context, constraints) {
-                int crossAxisCount = constraints.maxWidth > 1200 ? 4 : (constraints.maxWidth > 700 ? 2 : 1);
+                final int crossAxisCount = constraints.maxWidth > 1100 ? 4 : (constraints.maxWidth > 650 ? 2 : 1);
+                final double ratio = constraints.maxWidth > 1100 ? 2.15 : (constraints.maxWidth > 650 ? 2.4 : 2.8);
                 return GridView.count(
                   crossAxisCount: crossAxisCount,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  childAspectRatio: 1.5,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: ratio,
                   children: [
                     StatCard(
                       title: 'TOTAL REGISTERED USERS',
-                      value: '${_metrics['totalUsers']}',
-                      subtitle: 'Active B2B Directory users',
+                      value: '$totalUsers',
+                      subtitle: 'DSA ${roleBreakdown['dsa'] ?? 0} • Banker ${roleBreakdown['banker'] ?? 0} • Cust ${roleBreakdown['customer'] ?? 0}',
                       icon: Icons.people,
                       iconColor: AppTheme.royalGold,
+                      onTap: () => _showStatDetailDialog(
+                        title: 'Total Registered Users Breakdown',
+                        icon: Icons.people,
+                        color: AppTheme.royalGold,
+                        rows: [
+                          MapEntry('Total Registered App Users', '$totalUsers'),
+                          MapEntry('DSAs (Direct Sales Agents)', '${roleBreakdown['dsa'] ?? 0}'),
+                          MapEntry('Bankers (Financial Officers)', '${roleBreakdown['banker'] ?? 0}'),
+                          MapEntry('Partners / Connectors', '${roleBreakdown['partner'] ?? 0}'),
+                          MapEntry('Customers (Mobile App)', '${roleBreakdown['customer'] ?? 0}'),
+                        ],
+                        actionLabel: 'Open Registrations',
+                        targetTab: 1,
+                        showExcelDownload: true,
+                      ),
                     ),
                     StatCard(
                       title: 'PENDING REGISTRATIONS',
-                      value: '${_metrics['pendingApprovals']}',
-                      subtitle: 'Requires immediate review',
+                      value: '$pendingApprovals',
+                      subtitle: pendingApprovals > 0 ? '$pendingApprovals waiting approval' : 'All caught up',
                       icon: Icons.pending_actions,
-                      iconColor: Colors.amber,
-                      trendText: 'New',
+                      iconColor: Colors.amber.shade700,
+                      trendText: pendingApprovals > 0 ? 'Action' : '',
                       isTrendingUp: true,
+                      onTap: () => _showStatDetailDialog(
+                        title: 'Pending Registrations for Approval',
+                        icon: Icons.pending_actions,
+                        color: Colors.amber.shade700,
+                        rows: [
+                          MapEntry('Total Pending Approvals', '$pendingApprovals'),
+                          MapEntry('Pending DSAs', '${pendingByRole['dsa'] ?? 0}'),
+                          MapEntry('Pending Bankers', '${pendingByRole['banker'] ?? 0}'),
+                          MapEntry('Pending Partners / Connectors', '${pendingByRole['partner'] ?? 0}'),
+                          MapEntry('Pending Customers', '${pendingByRole['customer'] ?? 0}'),
+                        ],
+                        actionLabel: 'Review Registrations',
+                        targetTab: 1,
+                      ),
                     ),
                     StatCard(
                       title: 'LOAN APPLICATIONS',
-                      value: '${_metrics['totalLoans']}',
-                      subtitle: 'Personal, Business & Home loans',
+                      value: '$totalLoans',
+                      subtitle: '$activeLoans Active • $disbursedLoansCount Disbursed',
                       icon: Icons.monetization_on,
                       iconColor: AppTheme.emeraldGreen,
+                      onTap: () => _showStatDetailDialog(
+                        title: 'Loan Applications Overview',
+                        icon: Icons.monetization_on,
+                        color: AppTheme.emeraldGreen,
+                        rows: [
+                          MapEntry('Total Loan Applications', '$totalLoans'),
+                          MapEntry('Active Pipeline Files (excl. Disbursed/Rejected)', '$activeLoans'),
+                          MapEntry('Disbursed Loan Files', '$disbursedLoansCount'),
+                          MapEntry('Total Disbursed Loan Volume', formatRupeeCompact(disbursedLoanVolume)),
+                          MapEntry('Total Referrals Submitted', '$totalReferrals'),
+                        ],
+                        actionLabel: 'Open Loan Pipelines',
+                        targetTab: 3,
+                      ),
                     ),
                     StatCard(
                       title: 'TOTAL DISBURSED PAYOUT',
                       value: '₹${disbursedVal.toStringAsFixed(0)}',
-                      subtitle: '₹${pendingVal.toStringAsFixed(0)} Processing',
+                      subtitle: '₹${pendingVal.toStringAsFixed(0)} Processing • $disbursedLoansCount Disbursed',
                       icon: Icons.account_balance_wallet,
-                      iconColor: Colors.lightBlueAccent,
-                      trendText: 'Wallet',
+                      iconColor: Colors.lightBlue.shade600,
+                      trendText: 'Payout',
+                      onTap: () => _showStatDetailDialog(
+                        title: 'Disbursed Payout & Commission Details',
+                        icon: Icons.account_balance_wallet,
+                        color: Colors.lightBlue.shade600,
+                        rows: [
+                          MapEntry('Total Disbursed Referral Payout', '₹${disbursedVal.toStringAsFixed(0)}'),
+                          MapEntry('Processing / Approved Payout', '₹${pendingVal.toStringAsFixed(0)}'),
+                          MapEntry('Total Disbursed Loan Cases', '$disbursedLoansCount'),
+                          MapEntry('Total Disbursed Loan Volume', formatRupeeCompact(disbursedLoanVolume)),
+                        ],
+                        actionLabel: 'Open Payouts & Referrals',
+                        targetTab: 4,
+                      ),
                     ),
                   ],
                 );
               },
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
 
             // Chart & Action Row
             LayoutBuilder(
@@ -186,7 +377,7 @@ class _OverviewPageState extends State<OverviewPage> {
                         flex: 5,
                         child: _buildChartContainer(),
                       ),
-                      const SizedBox(width: 24),
+                      const SizedBox(width: 20),
                       Expanded(
                         flex: 3,
                         child: _buildQuickActionsPanel(),
@@ -197,7 +388,7 @@ class _OverviewPageState extends State<OverviewPage> {
                   return Column(
                     children: [
                       _buildChartContainer(),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 20),
                       _buildQuickActionsPanel(),
                     ],
                   );
@@ -211,10 +402,11 @@ class _OverviewPageState extends State<OverviewPage> {
   }
 
   Widget _buildChartContainer() {
+    final totalLast6Months = _signupSeries.fold<double>(0, (sum, v) => sum + v).round();
     return GlassCard(
-      padding: 24.0,
+      padding: 20.0,
       child: SizedBox(
-        height: 350,
+        height: 320,
         child: _signupSeries.isEmpty
             ? const Center(
                 child: Text(
@@ -223,7 +415,7 @@ class _OverviewPageState extends State<OverviewPage> {
                 ),
               )
             : CustomChart(
-                title: 'New Registrations (last 6 months)',
+                title: 'New Registrations (Last 6 Months — Total: $totalLast6Months)',
                 data: _signupSeries,
                 labels: _signupLabels,
               ),
@@ -233,7 +425,7 @@ class _OverviewPageState extends State<OverviewPage> {
 
   Widget _buildQuickActionsPanel() {
     return GlassCard(
-      padding: 20.0,
+      padding: 18.0,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -244,11 +436,11 @@ class _OverviewPageState extends State<OverviewPage> {
                   color: AppTheme.royalGold,
                 ),
           ),
-          const SizedBox(height: 16),
-          if (_recentDsa.isEmpty && _recentBankers.isEmpty) ...[
+          const SizedBox(height: 12),
+          if (_recentPending.isEmpty) ...[
             const Center(
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 32.0),
+                padding: EdgeInsets.symmetric(vertical: 28.0),
                 child: Text(
                   'All caught up! No pending registrations.',
                   style: TextStyle(color: AppTheme.textSecondary),
@@ -256,54 +448,50 @@ class _OverviewPageState extends State<OverviewPage> {
               ),
             ),
           ] else ...[
-            ..._recentDsa.map((dsa) {
-              final pid = extractPartnerId(dsa);
+            ..._recentPending.map((reg) {
+              final pid = extractPartnerId(reg);
+              final roleLabel = (reg['role'] ?? 'User').toString().toUpperCase();
+              final company = (reg['company'] ?? '').toString().trim();
               return _buildAlertItem(
                 context: context,
-                title: 'New DSA Register Request',
-                subtitle: '${dsa['name']}${pid.isNotEmpty ? ' [$pid]' : ''} (${dsa['company'] ?? 'Individual'})',
-                icon: Icons.person_add,
-                onTap: () => widget.onNavigateToTab(1), // Navigates to registrations
-              );
-            }),
-            ..._recentBankers.map((banker) {
-              final pid = extractPartnerId(banker);
-              return _buildAlertItem(
-                context: context,
-                title: 'New Banker Register Request',
-                subtitle: '${banker['name']}${pid.isNotEmpty ? ' [$pid]' : ''} (${banker['company']})',
-                icon: Icons.business,
-                onTap: () => widget.onNavigateToTab(1), // Navigates to registrations
+                title: 'Pending $roleLabel Registration',
+                subtitle: '${reg['name'] ?? 'New User'}${pid.isNotEmpty ? ' [$pid]' : ''}${company.isNotEmpty ? ' ($company)' : ''}',
+                icon: roleLabel == 'BANKER'
+                    ? Icons.business
+                    : (roleLabel == 'CUSTOMER' ? Icons.person_outline : Icons.person_add),
+                onTap: () => widget.onNavigateToTab(1),
               );
             }),
           ],
-          const Divider(color: Colors.white10, height: 24),
+          const Divider(color: Color(0xFFE2E8F0), height: 20),
           Material(
             color: Colors.transparent,
             child: ListTile(
+              dense: true,
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
                 backgroundColor: AppTheme.royalGold.withOpacity(0.1),
-                child: const Icon(Icons.verified_user, color: AppTheme.royalGold),
+                child: const Icon(Icons.verified_user, color: AppTheme.royalGold, size: 18),
               ),
-              title: const Text('Verify KYC Submissions'),
-              subtitle: const Text('Check identity card uploads'),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppTheme.textSecondary),
-              onTap: () => widget.onNavigateToTab(2), // Navigates to KYC
+              title: const Text('Verify KYC & Bank Submissions', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: const Text('Review proofs or send back for correction', style: TextStyle(fontSize: 11.5)),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 13, color: AppTheme.textSecondary),
+              onTap: () => widget.onNavigateToTab(2),
             ),
           ),
           Material(
             color: Colors.transparent,
             child: ListTile(
+              dense: true,
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
                 backgroundColor: AppTheme.emeraldGreen.withOpacity(0.1),
-                child: const Icon(Icons.account_balance, color: AppTheme.emeraldGreen),
+                child: const Icon(Icons.account_balance, color: AppTheme.emeraldGreen, size: 18),
               ),
-              title: const Text('Manage Loan Lead Pipelines'),
-              subtitle: const Text('View and update loan states'),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppTheme.textSecondary),
-              onTap: () => widget.onNavigateToTab(3), // Navigates to Loans
+              title: const Text('Manage Active Loan Pipelines', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: const Text('Track active & disbursed files', style: TextStyle(fontSize: 11.5)),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 13, color: AppTheme.textSecondary),
+              onTap: () => widget.onNavigateToTab(3),
             ),
           ),
         ],
@@ -320,18 +508,19 @@ class _OverviewPageState extends State<OverviewPage> {
   }) {
     return Card(
       color: AppTheme.obsidianMedium,
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: Colors.amber.withOpacity(0.25)),
+        side: BorderSide(color: Colors.amber.withOpacity(0.3)),
       ),
       child: Material(
         color: Colors.transparent,
         child: ListTile(
-          leading: Icon(icon, color: Colors.amber),
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          dense: true,
+          leading: Icon(icon, color: Colors.amber.shade700, size: 20),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
           subtitle: Text(subtitle, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-          trailing: const Icon(Icons.arrow_forward_ios, size: 12, color: AppTheme.textSecondary),
+          trailing: const Icon(Icons.chevron_right, size: 16, color: AppTheme.textSecondary),
           onTap: onTap,
         ),
       ),

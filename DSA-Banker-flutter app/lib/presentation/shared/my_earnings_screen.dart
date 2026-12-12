@@ -48,7 +48,10 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
         const SizedBox(height: 24), const Text('KYC Details', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF4A3AFF))),
         const SizedBox(height: 8), const Text('Submit your identity details; an admin verifies them before payouts unlock.', style: TextStyle(color: Colors.grey, fontSize: 13)),
         const SizedBox(height: 16),
-        if ((_userData['kycPan'] ?? '').toString().isNotEmpty) ...[
+        if ((_userData['kycSendBackReason'] ?? '').toString().trim().isNotEmpty && _userData['kycCompleted'] != true) ...[
+          Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.red.shade200)), child: Row(children: [const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 20), const SizedBox(width: 8), Expanded(child: Text('Sent Back by Admin: ${_userData['kycSendBackReason']} — Please re-upload correct details & proof.', style: TextStyle(color: Colors.red.shade900, fontSize: 12, fontWeight: FontWeight.w600)))])),
+          const SizedBox(height: 16),
+        ] else if ((_userData['kycPan'] ?? '').toString().isNotEmpty) ...[
           Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(10)), child: const Row(children: [Icon(Icons.hourglass_top, color: Colors.orange, size: 18), SizedBox(width: 8), Expanded(child: Text('Details already submitted — awaiting admin verification.', style: TextStyle(color: Colors.black87, fontSize: 12)))])),
           const SizedBox(height: 16),
         ],
@@ -99,6 +102,10 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
         Center(child: Container(width: 50, height: 5, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)))),
         const SizedBox(height: 24), const Text('Bank Account Details', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF4A3AFF))),
         const SizedBox(height: 8), const Text('Provide your bank details to enable direct commission transfers.', style: TextStyle(color: Colors.grey, fontSize: 13)),
+        if ((_userData['bankSendBackReason'] ?? '').toString().trim().isNotEmpty && _userData['bankDetailsCompleted'] != true) ...[
+          const SizedBox(height: 12),
+          Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.red.shade200)), child: Row(children: [const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 20), const SizedBox(width: 8), Expanded(child: Text('Sent Back by Admin: ${_userData['bankSendBackReason']} — Please update details & upload valid proof.', style: TextStyle(color: Colors.red.shade900, fontSize: 12, fontWeight: FontWeight.w600)))])),
+        ],
         const SizedBox(height: 20), const Text('Account Holder Name *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 8),
         TextFormField(controller: _holderNameController, decoration: InputDecoration(hintText: 'Enter name as in passbook', prefixIcon: const Icon(Icons.person_outline), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), validator: (val) => (val == null || val.trim().isEmpty) ? 'Name is required' : null),
         const SizedBox(height: 16), const Text('Bank Name *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 8),
@@ -166,12 +173,14 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
           title: '1. KYC Verification',
           subtitle: kycCompleted
               ? 'PAN: ${_userData['kycPan'] ?? ''} • Verified by admin${(_userData['kycDocUrl'] != null && _userData['kycDocUrl'].toString().isNotEmpty) ? ' • Document uploaded' : ''}'
-              : kycSubmitted
-                  ? 'Details submitted • Awaiting admin verification'
-                  : 'Submit PAN, Aadhaar and a document for admin verification.',
+              : ((_userData['kycSendBackReason'] ?? '').toString().trim().isNotEmpty)
+                  ? 'Action Required (Sent Back): ${_userData['kycSendBackReason']}'
+                  : kycSubmitted
+                      ? 'Details submitted • Awaiting admin verification'
+                      : 'Submit PAN, Aadhaar and a document for admin verification.',
           icon: Icons.verified_user_outlined,
           isDone: kycCompleted,
-          isPending: kycSubmitted,
+          isPending: kycSubmitted && (_userData['kycSendBackReason'] ?? '').toString().trim().isEmpty,
           onTap: () => _showKYCBottomSheet(context),
         ),
         const SizedBox(height: 16),
@@ -179,12 +188,14 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
           title: '2. Add Bank Account Details',
           subtitle: bankDetailsCompleted
               ? '${_userData['bankName'] ?? ''} • A/C ****${(_userData['bankAccountNumber'] ?? '').toString().substring((_userData['bankAccountNumber'] ?? '').toString().length > 4 ? (_userData['bankAccountNumber'] ?? '').toString().length - 4 : 0)}${(_userData['bankProofUrl'] != null && _userData['bankProofUrl'].toString().isNotEmpty) ? ' • Bank proof uploaded' : ''}'
-              : bankSubmitted
-                  ? '${_userData['bankName'] ?? 'Bank details'} submitted • Awaiting admin verification'
-                  : 'Provide banking details for direct payouts.',
+              : ((_userData['bankSendBackReason'] ?? '').toString().trim().isNotEmpty)
+                  ? 'Action Required (Sent Back): ${_userData['bankSendBackReason']}'
+                  : bankSubmitted
+                      ? '${_userData['bankName'] ?? 'Bank details'} submitted • Awaiting admin verification'
+                      : 'Provide banking details for direct payouts.',
           icon: Icons.account_balance_outlined,
           isDone: bankDetailsCompleted,
-          isPending: bankSubmitted,
+          isPending: bankSubmitted && (_userData['bankSendBackReason'] ?? '').toString().trim().isEmpty,
           onTap: () => _showBankDetailsBottomSheet(context),
         ),
         const SizedBox(height: 32),

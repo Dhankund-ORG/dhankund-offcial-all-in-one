@@ -18,7 +18,9 @@ import {
   isB2bRegistrationRole,
   expandRegistrationQueryRoles,
   syncMissingB2bRegistrations,
+  syncMissingCustomerRegistrations,
   syncProfilePatchToRegistration,
+  buildRegisteredUsersExcelXml,
 } from './worker/b2b_registrations.js';
 
 const app = new Hono();
@@ -1136,7 +1138,7 @@ app.post('/api/v1/me/kyc', auth, async function (c) {
     (current.kyc_doc_url || '') !== kycDocUrlVal
   );
   const verificationReset = !!(current && current.kyc_completed && identityChanged);
-  const merged = { kycPan: kycPanVal, kycAadhaar: kycAadhaarVal, kycDocUrl: kycDocUrlVal };
+  const merged = { kycPan: kycPanVal, kycAadhaar: kycAadhaarVal, kycDocUrl: kycDocUrlVal, kycStatus: 'pending', kycSendBackReason: null };
   if (verificationReset) merged.kycCompleted = false;
   await mergeUserData(c.env, me.sub, merged);
   const rowPatch = { kyc_pan: kycPanVal, kyc_aadhaar: kycAadhaarVal, kyc_doc_url: kycDocUrlVal, updated_at: nowIso() };
@@ -1183,6 +1185,8 @@ app.post('/api/v1/me/bank', auth, async function (c) {
     bankAccountNumber: acctVal,
     bankIfsc: ifscVal,
     bankProofUrl: proofVal,
+    bankStatus: 'pending',
+    bankSendBackReason: null,
   };
   if (verificationReset || !current || !current.bank_details_completed) {
     merged.bankDetailsCompleted = false;
@@ -2026,7 +2030,16 @@ app.post('/api/v1/devices', auth, async function (c) {
 app.post('/api/v1/files/sign', auth, async function (c) {
   const me = c.get('user');
   const b = await readJson(c);
-  const key = normalizeFileKey(b.key);
+  let rawKey = String((b && b.key) || '').trim();
+  const marker = '/api/v1/download/';
+  const mIdx = rawKey.indexOf(marker);
+  if (mIdx >= 0) rawKey = rawKey.slice(mIdx + marker.length);
+  rawKey = rawKey.split('?')[0].split('#')[0];
+  let key = normalizeFileKey(rawKey);
+  try {
+    const decoded = decodeURIComponent(key);
+    if (decoded) key = normalizeFileKey(decoded);
+  } catch (_) {}
   if (!isSafeFileKey(key)) return c.json({ error: 'invalid file key' }, 400);
   if (isPublicDownloadKey(key)) {
     return c.json({ url: '/api/v1/download/' + encodeURIComponent(key), public: true });
@@ -2034,7 +2047,15 @@ app.post('/api/v1/files/sign', auth, async function (c) {
   if (isAdminOnlyDownloadKey(key) && !isAdminRole(me.role)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
-  const head = await c.env.R2_BUCKET.head(key);
+  let head = await c.env.R2_BUCKET.head(key);
+  let resolvedKey = key;
+  if (!head) {
+    const altKey = normalizeFileKey(rawKey);
+    if (altKey && altKey !== key && isSafeFileKey(altKey)) {
+      head = await c.env.R2_BUCKET.head(altKey);
+      if (head) resolvedKey = altKey;
+    }
+  }
   if (!head) return c.json({ error: 'Not found' }, 404);
   const owner = head.customMetadata && head.customMetadata.owner;
   // Objects uploaded before owner metadata existed are admin-only: without an
@@ -2043,10 +2064,10 @@ app.post('/api/v1/files/sign', auth, async function (c) {
   if (owner && String(owner) !== String(me.sub) && !isAdminRole(me.role)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
-  const ttl = key.startsWith('crm_chat/') ? 300 : 600;
-  const signed = await signFileKey(key, c.env.SESSION_SECRET || '', ttl);
+  const ttl = resolvedKey.startsWith('crm_chat/') ? 300 : 600;
+  const signed = await signFileKey(resolvedKey, c.env.SESSION_SECRET || '', ttl);
   return c.json({
-    url: '/api/v1/download/' + encodeURIComponent(key) + '?exp=' + signed.exp + '&sig=' + signed.sig,
+    url: '/api/v1/download/' + encodeURIComponent(resolvedKey) + '?exp=' + signed.exp + '&sig=' + signed.sig,
     expiresIn: ttl,
   });
 });
@@ -2128,28 +2149,120 @@ app.post('/api/v1/upload', auth, async function (c) {
 });
 
 app.get('/api/v1/overview', requireAdmin, async function (c) {
-  await syncMissingB2bRegistrations(c.env, { all, insertRow, safeJson, nowIso, randomId });
-  // One round trip for every counter. Commission totals follow the referral
-  // payout slab (a percentage of the estimated loan amount), not a flat amount
-  // per referral, so the overview matches the referral ledger.
-  const row = await first(c.env,
-    'SELECT (SELECT COUNT(*) FROM users) AS total_users, ' +
-    '(SELECT COUNT(*) FROM loan_applications) AS total_loans, ' +
-    '(SELECT COUNT(*) FROM referrals) AS total_referrals, ' +
-    "(SELECT COUNT(*) FROM registrations WHERE lower(status) = 'pending') AS pending_approvals, " +
-    `(SELECT ${referralPayoutSumSql('earned')} FROM referrals) AS disbursed, ` +
-    `(SELECT ${referralPayoutSumSql('approved')} FROM referrals) AS pending_commission`) || {};
+  const syncDeps = { all, insertRow, safeJson, nowIso, randomId };
+  await syncMissingB2bRegistrations(c.env, syncDeps);
+  await syncMissingCustomerRegistrations(c.env, syncDeps);
+
+  const [allUsers, allRegs, allLoans, refRow] = await Promise.all([
+    all(c.env, "SELECT id, role, created_at, kyc_completed, bank_details_completed FROM users WHERE lower(trim(coalesce(role, ''))) NOT IN ('admin', 'staff')"),
+    all(c.env, 'SELECT id, role, status, created_at FROM registrations'),
+    all(c.env, 'SELECT id, status, loan_amount FROM loan_applications'),
+    first(c.env,
+      'SELECT COUNT(*) AS total_referrals, ' +
+      `(SELECT ${referralPayoutSumSql('earned')} FROM referrals) AS disbursed, ` +
+      `(SELECT ${referralPayoutSumSql('approved')} FROM referrals) AS pending_commission FROM referrals`),
+  ]);
+
+  const roleBreakdown = { dsa: 0, banker: 0, partner: 0, customer: 0 };
+  const now = new Date();
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthBuckets = [];
+  const bucketByKey = new Map();
+  for (let i = 5; i >= 0; i -= 1) {
+    const dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    const key = dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const entry = { key: key, label: monthNames[dt.getUTCMonth()], count: 0 };
+    monthBuckets.push(entry);
+    bucketByKey.set(key, entry);
+  }
+
+  for (const u of allUsers || []) {
+    const r = normalizeB2bRole(u.role || 'customer');
+    if (r === 'dsa') roleBreakdown.dsa += 1;
+    else if (r === 'banker') roleBreakdown.banker += 1;
+    else if (r === 'customer') roleBreakdown.customer += 1;
+    else roleBreakdown.partner += 1;
+
+    if (u.created_at) {
+      const dt = new Date(u.created_at);
+      if (!Number.isNaN(dt.getTime())) {
+        const key = dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0');
+        const bucket = bucketByKey.get(key);
+        if (bucket) bucket.count += 1;
+      }
+    }
+  }
+
+  let pendingApprovals = 0;
+  const pendingByRole = { dsa: 0, banker: 0, partner: 0, customer: 0 };
+  for (const reg of allRegs || []) {
+    if (String(reg.status || 'pending').trim().toLowerCase() !== 'pending') continue;
+    pendingApprovals += 1;
+    const r = normalizeB2bRole(reg.role || 'partner');
+    if (r === 'dsa') pendingByRole.dsa += 1;
+    else if (r === 'banker') pendingByRole.banker += 1;
+    else if (r === 'customer') pendingByRole.customer += 1;
+    else pendingByRole.partner += 1;
+  }
+
+  let activeLoans = 0;
+  let disbursedLoansCount = 0;
+  let disbursedLoanVolume = 0;
+  for (const l of allLoans || []) {
+    const st = String(l.status || 'Pending').trim().toLowerCase();
+    if (st === 'disbursed') {
+      disbursedLoansCount += 1;
+      const amt = Number(String(l.loan_amount || '0').replace(/[^0-9.]/g, '')) || 0;
+      disbursedLoanVolume += amt;
+    } else if (st !== 'rejected') {
+      activeLoans += 1;
+    }
+  }
+
+  const row = refRow || {};
   return c.json({
-    totalUsers: Number(row.total_users) || 0,
-    totalLoans: Number(row.total_loans) || 0,
+    totalUsers: (allUsers || []).length,
+    roleBreakdown: roleBreakdown,
+    totalLoans: (allLoans || []).length,
+    activeLoans: activeLoans,
+    disbursedLoansCount: disbursedLoansCount,
+    disbursedLoanVolume: Math.round(disbursedLoanVolume),
     totalReferrals: Number(row.total_referrals) || 0,
-    pendingApprovals: Number(row.pending_approvals) || 0,
+    pendingApprovals: pendingApprovals,
+    pendingByRole: pendingByRole,
     disbursedCommission: Number(row.disbursed) || 0,
     pendingCommission: Number(row.pending_commission) || 0,
+    monthlyRegistrations: monthBuckets,
   });
 });
+
+app.get('/api/v1/registrations/summary', requireAdmin, async function (c) {
+  const syncDeps = { all, insertRow, safeJson, nowIso, randomId };
+  await syncMissingB2bRegistrations(c.env, syncDeps);
+  await syncMissingCustomerRegistrations(c.env, syncDeps);
+  const [regs, usersCountRow] = await Promise.all([
+    all(c.env, "SELECT role, status FROM registrations WHERE lower(trim(coalesce(status, 'pending'))) = 'pending'"),
+    first(c.env, "SELECT COUNT(*) AS cnt FROM users WHERE lower(trim(coalesce(role, ''))) NOT IN ('admin', 'staff')"),
+  ]);
+  const pendingByRole = { dsa: 0, banker: 0, partner: 0, customer: 0 };
+  for (const r of regs || []) {
+    const norm = normalizeB2bRole(r.role || 'partner');
+    if (norm === 'dsa') pendingByRole.dsa += 1;
+    else if (norm === 'banker') pendingByRole.banker += 1;
+    else if (norm === 'customer') pendingByRole.customer += 1;
+    else pendingByRole.partner += 1;
+  }
+  return c.json({
+    totalPending: (regs || []).length,
+    pendingByRole: pendingByRole,
+    totalRegisteredUsers: Number(usersCountRow && usersCountRow.cnt) || 0,
+  });
+});
+
 app.get('/api/v1/registrations', requireAdmin, async function (c) {
-  await syncMissingB2bRegistrations(c.env, { all, insertRow, safeJson, nowIso, randomId });
+  const syncDeps = { all, insertRow, safeJson, nowIso, randomId };
+  await syncMissingB2bRegistrations(c.env, syncDeps);
+  await syncMissingCustomerRegistrations(c.env, syncDeps);
   const roles = expandRegistrationQueryRoles(c.req.query('role') || '');
   const placeholders = roles.map(function () { return '?'; }).join(', ');
   const [rows, pidIdx] = await Promise.all([
@@ -2164,6 +2277,113 @@ app.get('/api/v1/registrations', requireAdmin, async function (c) {
     return reg;
   }));
 });
+
+app.put('/api/v1/registrations/:id', requireAdmin, async function (c) {
+  await ensureUserSchema(c.env);
+  const id = c.req.param('id');
+  const existing = await first(c.env, 'SELECT * FROM registrations WHERE id = ?', [id]);
+  if (!existing) return c.json({ error: 'Registration not found' }, 404);
+  const b = await readJson(c);
+  const newRole = b.role !== undefined ? normalizeB2bRole(b.role) : existing.role;
+  const existingData = safeJson(existing.data, {});
+  const updatedData = Object.assign({}, existingData, {
+    role: newRole,
+    name: b.name !== undefined ? String(b.name || '').trim() : (existing.name || existingData.name || ''),
+    mobile: b.mobile !== undefined ? String(b.mobile || '').trim() : (existing.mobile || existingData.mobile || ''),
+    email: b.email !== undefined ? String(b.email || '').trim().toLowerCase() : (existing.email || existingData.email || ''),
+    gender: b.gender !== undefined ? String(b.gender || '').trim() : (existing.gender || existingData.gender || null),
+    company: b.company !== undefined ? String(b.company || '').trim() : (existing.company || existingData.company || null),
+    address: b.address !== undefined ? String(b.address || '').trim() : (existing.address || existingData.address || null),
+    officeAddress: b.officeAddress !== undefined ? String(b.officeAddress || '').trim() : (existing.office_address || existingData.officeAddress || null),
+    currentExp: b.currentExp !== undefined ? String(b.currentExp || '').trim() : (existing.current_experience || existingData.currentExp || null),
+    totalExp: b.totalExp !== undefined ? String(b.totalExp || '').trim() : (existing.total_experience || existingData.totalExp || null),
+    segment: b.segment !== undefined ? String(b.segment || '').trim() : (existing.segment || existingData.segment || null),
+    profession: b.profession !== undefined ? String(b.profession || '').trim() : (existing.profession || existingData.profession || null),
+    managerName: b.managerName !== undefined ? String(b.managerName || '').trim() : (existing.manager_name || existingData.managerName || null),
+    managerMobile: b.managerMobile !== undefined ? String(b.managerMobile || '').trim() : (existing.manager_mobile || existingData.managerMobile || null),
+    areaManagerName: b.areaManagerName !== undefined ? String(b.areaManagerName || '').trim() : (existing.area_manager_name || existingData.areaManagerName || null),
+    areaManagerMobile: b.areaManagerMobile !== undefined ? String(b.areaManagerMobile || '').trim() : (existing.area_manager_mobile || existingData.areaManagerMobile || null),
+    nomineeName: b.nomineeName !== undefined ? String(b.nomineeName || '').trim() : (existing.nominee_name || existingData.nomineeName || null),
+    about: b.about !== undefined ? String(b.about || '').trim() : (existing.about || existingData.about || null),
+    updatedAt: nowIso(),
+  });
+  const regPatch = {
+    role: newRole,
+    name: updatedData.name || null,
+    mobile: updatedData.mobile || null,
+    email: updatedData.email || null,
+    gender: updatedData.gender || null,
+    company: updatedData.company || null,
+    address: updatedData.address || null,
+    office_address: updatedData.officeAddress || null,
+    current_experience: updatedData.currentExp || null,
+    total_experience: updatedData.totalExp || null,
+    segment: updatedData.segment || null,
+    profession: updatedData.profession || null,
+    manager_name: updatedData.managerName || null,
+    manager_mobile: updatedData.managerMobile || null,
+    area_manager_name: updatedData.areaManagerName || null,
+    area_manager_mobile: updatedData.areaManagerMobile || null,
+    nominee_name: updatedData.nomineeName || null,
+    about: updatedData.about || null,
+    data: JSON.stringify(updatedData),
+  };
+  if (b.status !== undefined && String(b.status).trim()) {
+    regPatch.status = String(b.status).trim().toLowerCase();
+  }
+  await updateRow(c.env, 'registrations', 'id', id, regPatch);
+
+  if (existing.uid) {
+    try {
+      await upsertUserFromRegistration(c.env, existing.uid, newRole, updatedData);
+      await updateRow(c.env, 'users', 'id', existing.uid, { role: newRole, updated_at: nowIso() });
+    } catch (_) {}
+  }
+  const fresh = await first(c.env, 'SELECT * FROM registrations WHERE id = ?', [id]);
+  return c.json({ success: true, registration: rowToRegistration(fresh) });
+});
+
+app.post('/api/v1/admin/registered-users/export-link', requireAdmin, async function (c) {
+  const signed = await signFileKey('export/registered-users', c.env.SESSION_SECRET || '', 300);
+  return c.json({
+    url: '/api/v1/admin/registered-users/export?exp=' + signed.exp + '&sig=' + signed.sig,
+    expiresIn: 300,
+  });
+});
+
+app.get('/api/v1/admin/registered-users/export', async function (c) {
+  let allowed = false;
+  const me = await _verify(c);
+  if (me && isAdminRole(me.role)) {
+    allowed = true;
+  } else {
+    allowed = await verifyFileKey('export/registered-users', c.env.SESSION_SECRET || '', c.req.query('exp'), c.req.query('sig'));
+  }
+  if (!allowed) return c.json({ error: 'Unauthorized' }, 401);
+
+  const [userRows, regRows] = await Promise.all([
+    all(c.env, "SELECT * FROM users WHERE lower(trim(coalesce(role, ''))) NOT IN ('admin', 'staff') ORDER BY COALESCE(created_at, updated_at) DESC"),
+    all(c.env, 'SELECT uid, status FROM registrations'),
+  ]);
+  const statusByUid = new Map();
+  for (const r of regRows || []) {
+    if (r.uid) statusByUid.set(String(r.uid), r.status || 'pending');
+  }
+  const enriched = (userRows || []).map(function (row) {
+    const u = rowToUser(row);
+    u.registrationStatus = statusByUid.get(String(row.id)) || (u.profileCompleted ? 'approved' : 'pending');
+    return u;
+  });
+  const xml = buildRegisteredUsersExcelXml(enriched);
+  const dateStr = nowIso().slice(0, 10);
+  return new Response(xml, {
+    headers: {
+      'Content-Type': 'application/vnd.ms-excel; charset=utf-8',
+      'Content-Disposition': `attachment; filename="dhankund_registered_users_${dateStr}.xls"`,
+      'Cache-Control': 'private, no-store',
+    },
+  });
+});
 app.patch('/api/v1/registrations/:id', requireAdmin, async function (c) { const id = c.req.param('id'); const body = await readJson(c); const status = (body.status || 'pending').toString(); const uid = (body.uid || '').toString(); const role = (body.role || '').toString(); await updateRow(c.env, 'registrations', 'id', id, { status: status }); if (status.toLowerCase() === 'approved' && uid) { await upsertUserFromRegistration(c.env, uid, role, (body.userDetails && typeof body.userDetails === 'object') ? body.userDetails : {}); } return c.json({ success: true }); });
 app.delete('/api/v1/registrations/:id', requireAdmin, requirePrimaryAdmin, async function (c) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [c.req.param('id')]); return c.json({ success: true }); });
 app.get('/api/v1/kyc-bank-users', requireAdmin, async function (c) {
@@ -2176,7 +2396,12 @@ app.patch('/api/v1/users/:uid/kyc', requireAdmin, async function (c) {
   const completed = !!body.completed;
   const now = nowIso();
   const rowPatch = { kyc_completed: completed ? 1 : 0, updated_at: now };
-  const dataPatch = { kycCompleted: completed };
+  const dataPatch = {
+    kycCompleted: completed,
+    kycStatus: completed ? 'verified' : 'pending',
+    kycSendBackReason: completed ? null : undefined,
+  };
+  if (dataPatch.kycSendBackReason === undefined) delete dataPatch.kycSendBackReason;
   if (body.kycPan !== undefined) {
     const pan = String(body.kycPan || '').trim().toUpperCase();
     rowPatch.kyc_pan = pan;
@@ -2197,13 +2422,55 @@ app.patch('/api/v1/users/:uid/kyc', requireAdmin, async function (c) {
   const updated = await first(c.env, 'SELECT * FROM users WHERE id = ?', [uid]);
   return c.json({ success: true, user: updated ? rowToUser(updated) : null });
 });
+app.post('/api/v1/users/:uid/kyc/send-back', requireAdmin, async function (c) {
+  const uid = c.req.param('uid');
+  const body = await readJson(c);
+  const reason = String(body.reason || '').trim().slice(0, 500);
+  if (!reason) return c.json({ error: 'Please provide a reason for sending back KYC details.' }, 400);
+  const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [uid]);
+  if (!user) return c.json({ error: 'User not found' }, 404);
+  const now = nowIso();
+  await mergeUserData(c.env, uid, {
+    kycCompleted: false,
+    kycStatus: 'sent_back',
+    kycSendBackReason: reason,
+    kycSentBackAt: now,
+  });
+  await updateRow(c.env, 'users', 'id', uid, { kyc_completed: 0, updated_at: now });
+  if (user.fcm_token) {
+    try {
+      await sendFcm(c.env, {
+        token: user.fcm_token,
+        title: 'KYC Action Required — Dhankund',
+        body: 'Your KYC was sent back by Admin: ' + reason + '. Please upload correct details & proof.',
+        data: { type: 'kyc_send_back', reason: reason },
+      });
+    } catch (_) {}
+  }
+  if (user.email && isEmailConfigured(c.env)) {
+    try {
+      await sendEmail(c.env, {
+        to: user.email,
+        subject: 'Action Required: Please Re-upload Your KYC Details & Proof - Dhankund',
+        html: `<p>Dear ${escapeHtml(user.name || 'Partner')},</p><p>Your KYC submission requires correction and has been sent back by Dhankund Admin.</p><p><strong>Admin Remark:</strong> ${escapeHtml(reason)}</p><p>Please open the Dhankund mobile app and upload the correct PAN/Aadhaar details and clear proof document.</p><p>Regards,<br/>Dhankund Global Private Limited</p>`,
+      });
+    } catch (_) {}
+  }
+  const fresh = await first(c.env, 'SELECT * FROM users WHERE id = ?', [uid]);
+  return c.json({ success: true, user: fresh ? rowToUser(fresh) : null });
+});
 app.patch('/api/v1/users/:uid/bank', requireAdmin, async function (c) {
   const uid = c.req.param('uid');
   const body = await readJson(c);
   const completed = !!body.completed;
   const now = nowIso();
   const rowPatch = { bank_details_completed: completed ? 1 : 0, updated_at: now };
-  const dataPatch = { bankDetailsCompleted: completed };
+  const dataPatch = {
+    bankDetailsCompleted: completed,
+    bankStatus: completed ? 'verified' : 'pending',
+    bankSendBackReason: completed ? null : undefined,
+  };
+  if (dataPatch.bankSendBackReason === undefined) delete dataPatch.bankSendBackReason;
   if (body.bankName !== undefined) {
     const val = String(body.bankName || '').trim();
     rowPatch.bank_name = val;
@@ -2233,6 +2500,43 @@ app.patch('/api/v1/users/:uid/bank', requireAdmin, async function (c) {
   await updateRow(c.env, 'users', 'id', uid, rowPatch);
   const updated = await first(c.env, 'SELECT * FROM users WHERE id = ?', [uid]);
   return c.json({ success: true, user: updated ? rowToUser(updated) : null });
+});
+app.post('/api/v1/users/:uid/bank/send-back', requireAdmin, async function (c) {
+  const uid = c.req.param('uid');
+  const body = await readJson(c);
+  const reason = String(body.reason || '').trim().slice(0, 500);
+  if (!reason) return c.json({ error: 'Please provide a reason for sending back Bank details.' }, 400);
+  const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [uid]);
+  if (!user) return c.json({ error: 'User not found' }, 404);
+  const now = nowIso();
+  await mergeUserData(c.env, uid, {
+    bankDetailsCompleted: false,
+    bankStatus: 'sent_back',
+    bankSendBackReason: reason,
+    bankSentBackAt: now,
+  });
+  await updateRow(c.env, 'users', 'id', uid, { bank_details_completed: 0, updated_at: now });
+  if (user.fcm_token) {
+    try {
+      await sendFcm(c.env, {
+        token: user.fcm_token,
+        title: 'Bank Details Action Required — Dhankund',
+        body: 'Your Bank details were sent back by Admin: ' + reason + '. Please upload correct bank details & proof.',
+        data: { type: 'bank_send_back', reason: reason },
+      });
+    } catch (_) {}
+  }
+  if (user.email && isEmailConfigured(c.env)) {
+    try {
+      await sendEmail(c.env, {
+        to: user.email,
+        subject: 'Action Required: Please Re-upload Your Bank Account Details & Proof - Dhankund',
+        html: `<p>Dear ${escapeHtml(user.name || 'Partner')},</p><p>Your Bank Account submission requires correction and has been sent back by Dhankund Admin.</p><p><strong>Admin Remark:</strong> ${escapeHtml(reason)}</p><p>Please open the Dhankund mobile app and upload the correct bank details and clear passbook/cheque proof.</p><p>Regards,<br/>Dhankund Global Private Limited</p>`,
+      });
+    } catch (_) {}
+  }
+  const fresh = await first(c.env, 'SELECT * FROM users WHERE id = ?', [uid]);
+  return c.json({ success: true, user: fresh ? rowToUser(fresh) : null });
 });
 app.delete('/api/v1/users/:uid', requireAdmin, requirePrimaryAdmin, async function (c) { const uid = c.req.param('uid'); const body = await readJson(c); await run(c.env, 'DELETE FROM users WHERE id = ?', [uid]); if (body.docId) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [String(body.docId)]); } return c.json({ success: true }); });
 app.get('/api/v1/loans', requireAdmin, async function (c) {
