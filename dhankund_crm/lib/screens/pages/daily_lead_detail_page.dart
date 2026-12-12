@@ -5,6 +5,7 @@ import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../daily_leads_helpers.dart';
+import '../../utils/indian_currency.dart';
 import '../../theme/app_theme.dart';
 import '../../whatsapp_service.dart';
 import '../../widgets/document_actions.dart';
@@ -19,7 +20,7 @@ String buildFirstTimeGreetingMessage({
 }) {
   final name = customerName.trim().isEmpty ? 'Sir/Ma\'am' : customerName.trim();
   final type = loanType.trim().isEmpty ? 'Loan' : loanType.trim();
-  final amtPart = loanAmount.trim().isNotEmpty ? ' of ₹${loanAmount.trim()}' : '';
+  final amtPart = loanAmount.trim().isNotEmpty ? ' of ${formatIndianAmount(loanAmount.trim())}' : '';
   final exec = executiveName.trim().isEmpty ? 'Dhankund Loan Team' : executiveName.trim();
   return 'Namaste $name ji,\n\n'
       'Greetings from *Dhankund Global Private Limited*! '
@@ -402,7 +403,7 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
                         children: [
                           _detailBlock('Mobile Number', mobile.isEmpty ? 'Not provided' : mobile, Icons.phone),
                           _detailBlock('Loan Type', loanType, Icons.category_outlined),
-                          _detailBlock('Loan Amount', loanAmount.isEmpty ? 'Not specified' : '₹$loanAmount', Icons.currency_rupee),
+                          _detailBlock('Loan Amount', loanAmount.isEmpty ? 'Not specified' : formatIndianAmount(loanAmount), Icons.currency_rupee),
                           _detailBlock('Referred By / Source', referredBy.isEmpty ? 'Direct' : referredBy, Icons.group_outlined),
                           _detailBlock('Next Follow-up', formatDateTimeShort(_lead['next_followup_at']), Icons.schedule),
                           _detailBlock('Assigned Employee', assignee.isEmpty ? 'Unassigned' : assignee, Icons.assignment_ind_outlined),

@@ -3,6 +3,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
+import '../../utils/indian_currency.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
 class LeadsReportPage extends StatefulWidget {
@@ -180,8 +181,8 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
           'type': 'PASS',
           'title': isBusiness ? 'Turnover Declared' : 'Salary Declared',
           'desc': isBusiness
-              ? 'Declared turnover of ₹$income is recorded. GST/ITR figures are not verified by the CRM.'
-              : 'Declared salary of ₹$income is recorded. Bank credits are not verified by the CRM.',
+              ? 'Declared turnover of ${formatIndianAmount(income)} (₹) is recorded. GST/ITR figures are not verified by the CRM.'
+              : 'Declared salary of ${formatIndianAmount(income)} (₹) is recorded. Bank credits are not verified by the CRM.',
           'icon': Icons.money,
           'color': AppTheme.emeraldGreen,
         });
@@ -299,7 +300,7 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('You are about to route applicant ${lead['full_name']} (Loan Amount: ₹${lead['loan_amount']}) directly to partner banker:', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+            Text('You are about to route applicant ${lead['full_name']} (Loan Amount: ${formatIndianAmount(lead['loan_amount'])}) directly to partner banker:', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(12),
@@ -495,7 +496,7 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
                                               runSpacing: 4,
                                               crossAxisAlignment: WrapCrossAlignment.center,
                                               children: [
-                                                Text('Amount: ₹${lead['loan_amount'] ?? '0'}', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+                                                Text('Amount: ${formatIndianAmount(lead['loan_amount'] ?? '0')}', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
                                                 if ((lead['referrer_name'] ?? '').toString().isNotEmpty)
                                                   Row(
                                                     mainAxisSize: MainAxisSize.min,

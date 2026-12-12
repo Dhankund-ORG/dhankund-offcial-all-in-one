@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
-import '../../daily_leads_helpers.dart';
+import '../../utils/indian_currency.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/partner_id_badge.dart';
@@ -332,7 +332,7 @@ class _OverviewPageState extends State<OverviewPage> {
                           MapEntry('Total Loan Applications', '$totalLoans'),
                           MapEntry('Active Pipeline Files (excl. Disbursed/Rejected)', '$activeLoans'),
                           MapEntry('Disbursed Loan Files', '$disbursedLoansCount'),
-                          MapEntry('Total Disbursed Loan Volume', formatRupeeCompact(disbursedLoanVolume)),
+                          MapEntry('Total Disbursed Loan Volume', formatIndianAmount(disbursedLoanVolume)),
                           MapEntry('Total Referrals Submitted', '$totalReferrals'),
                         ],
                         actionLabel: 'Open Loan Pipelines',
@@ -341,8 +341,8 @@ class _OverviewPageState extends State<OverviewPage> {
                     ),
                     StatCard(
                       title: 'TOTAL DISBURSED PAYOUT',
-                      value: '₹${disbursedVal.toStringAsFixed(0)}',
-                      subtitle: '₹${pendingVal.toStringAsFixed(0)} Processing • $disbursedLoansCount Disbursed',
+                      value: formatIndianAmount(disbursedVal),
+                      subtitle: '${formatIndianAmount(pendingVal)} Processing • $disbursedLoansCount Disbursed',
                       icon: Icons.account_balance_wallet,
                       iconColor: Colors.lightBlue.shade600,
                       trendText: 'Payout',
@@ -351,10 +351,10 @@ class _OverviewPageState extends State<OverviewPage> {
                         icon: Icons.account_balance_wallet,
                         color: Colors.lightBlue.shade600,
                         rows: [
-                          MapEntry('Total Disbursed Referral Payout', '₹${disbursedVal.toStringAsFixed(0)}'),
-                          MapEntry('Processing / Approved Payout', '₹${pendingVal.toStringAsFixed(0)}'),
+                          MapEntry('Total Disbursed Referral Payout', formatIndianAmount(disbursedVal)),
+                          MapEntry('Processing / Approved Payout', formatIndianAmount(pendingVal)),
                           MapEntry('Total Disbursed Loan Cases', '$disbursedLoansCount'),
-                          MapEntry('Total Disbursed Loan Volume', formatRupeeCompact(disbursedLoanVolume)),
+                          MapEntry('Total Disbursed Loan Volume', formatIndianAmount(disbursedLoanVolume)),
                         ],
                         actionLabel: 'Open Payouts & Referrals',
                         targetTab: 4,

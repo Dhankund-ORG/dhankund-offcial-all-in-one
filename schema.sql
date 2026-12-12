@@ -116,6 +116,11 @@ CREATE TABLE IF NOT EXISTS loan_applications (
   bank_executive_name TEXT,
   gender TEXT,
   applicant_cibil INTEGER,
+  salary_slip_3m_available TEXT,
+  itr_3y_available TEXT,
+  mode_of_salary TEXT,
+  mode_of_income TEXT,
+  financial_verifications TEXT,
   submitted_at TEXT,
   updated_at TEXT
 );

@@ -4,6 +4,7 @@ import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../daily_leads_helpers.dart';
+import '../../utils/indian_currency.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/document_actions.dart';
@@ -199,7 +200,7 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
       _customerMobileController.text = (loan['mobile_number'] ?? loan['mobile'] ?? '').toString();
       _customerEmailController.text = (loan['email'] ?? '').toString();
       final amt = loan['loan_amount'] ?? '';
-      _loanAmountController.text = amt.toString().replaceAll(RegExp(r'[^0-9.]'), '');
+      _loanAmountController.text = formatIndianInput(amt);
       _cibilController.text = (loan['applicant_cibil'] ?? '').toString();
       _incomeController.text = (loan['salary'] ?? loan['turnover'] ?? '').toString();
       _cityController.text = (loan['current_address'] ?? '').toString();
@@ -487,20 +488,7 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
   }
 
   String _formatCurrency(dynamic amount) {
-    if (amount == null) return '₹0/-';
-    final num val = (amount is num) ? amount : (num.tryParse(amount.toString().replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0);
-    final int intVal = val.round();
-    final String s = intVal.abs().toString();
-    if (s.length <= 3) return '₹$s/-';
-    final String lastThree = s.substring(s.length - 3);
-    String otherNumbers = s.substring(0, s.length - 3);
-    final List<String> parts = [];
-    while (otherNumbers.length > 2) {
-      parts.insert(0, otherNumbers.substring(otherNumbers.length - 2));
-      otherNumbers = otherNumbers.substring(0, otherNumbers.length - 2);
-    }
-    if (otherNumbers.isNotEmpty) parts.insert(0, otherNumbers);
-    return '₹${parts.join(',')},$lastThree/-';
+    return formatIndianAmount(amount, emptyFallback: '₹0/-');
   }
 
   List<Map<String, dynamic>> get _filteredLoans {
@@ -876,7 +864,8 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
                   child: TextFormField(
                     controller: _loanAmountController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Loan Amount (₹) *', hintText: 'e.g. 1500000'),
+                    inputFormatters: const [IndianNumberInputFormatter()],
+                    decoration: const InputDecoration(labelText: 'Loan Amount (₹) *', hintText: 'e.g. 15,00,000'),
                     onChanged: (_) => _fetchMatchingBankers(),
                     validator: (v) => v == null || v.trim().isEmpty ? 'Amount required' : null,
                   ),

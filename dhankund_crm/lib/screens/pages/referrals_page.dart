@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../referral_payout.dart';
+import '../../utils/indian_currency.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/glass_card.dart';
@@ -188,10 +189,10 @@ class _ReferralsPageState extends State<ReferralsPage> {
 
     final amountController = TextEditingController(
       text: (ref['estimated_amount'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '').isNotEmpty
-          ? (ref['estimated_amount'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '')
-          : '500000',
+          ? formatIndianInput((ref['estimated_amount'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), ''))
+          : formatIndianInput(500000),
     );
-    final salaryController = TextEditingController(text: '50000');
+    final salaryController = TextEditingController(text: formatIndianInput(50000));
     final turnoverController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
@@ -249,6 +250,8 @@ class _ReferralsPageState extends State<ReferralsPage> {
                         Expanded(
                           child: TextFormField(
                             controller: amountController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: const [IndianNumberInputFormatter()],
                             decoration: const InputDecoration(labelText: 'Requested Loan Amount (₹) *'),
                             validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
                           ),
@@ -277,10 +280,14 @@ class _ReferralsPageState extends State<ReferralsPage> {
                           child: selectedLoanType == 'Business Loan'
                               ? TextFormField(
                                   controller: turnoverController,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: const [IndianNumberInputFormatter()],
                                   decoration: const InputDecoration(labelText: 'Annual Turnover (₹)'),
                                 )
                               : TextFormField(
                                   controller: salaryController,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: const [IndianNumberInputFormatter()],
                                   decoration: const InputDecoration(labelText: 'Monthly Income / Salary (₹)'),
                                 ),
                         ),
@@ -522,9 +529,9 @@ class _ReferralsPageState extends State<ReferralsPage> {
                     'personal_email': emailController.text.trim(),
                     'official_email': officialEmailController.text.trim(),
                     'loan_type': selectedLoanType,
-                    'loan_amount': amountController.text.trim(),
-                    'salary': salaryController.text.trim(),
-                    'turnover': turnoverController.text.trim(),
+                    'loan_amount': stripIndianCommas(amountController.text.trim()),
+                    'salary': stripIndianCommas(salaryController.text.trim()),
+                    'turnover': stripIndianCommas(turnoverController.text.trim()),
                     'occupation': occupation,
                     'gender': gender,
                     'marital_status': maritalStatus,
@@ -749,6 +756,8 @@ class _ReferralsPageState extends State<ReferralsPage> {
                             Expanded(
                               child: TextFormField(
                                 controller: amountController,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: const [IndianNumberInputFormatter()],
                                 decoration: const InputDecoration(labelText: 'Estimated Amount (₹)'),
                               ),
                             ),
@@ -817,7 +826,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                         friendEmail: emailController.text.trim(),
                         relationship: relationship,
                         loanType: loanType,
-                        estimatedAmount: amountController.text.trim(),
+                        estimatedAmount: stripIndianCommas(amountController.text.trim()),
                         consentGiven: consentGiven,
                         status: initialStatus,
                       );
@@ -897,7 +906,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                             const Text('₹', style: TextStyle(fontSize: 20, color: AppTheme.emeraldGreen, fontWeight: FontWeight.bold)),
                             const SizedBox(width: 4),
                             Text(
-                              _totalDisbursed.toStringAsFixed(0),
+                              formatIndianAmount(_totalDisbursed, showSymbol: false),
                               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                             ),
                           ],
@@ -922,7 +931,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                             const Text('₹', style: TextStyle(fontSize: 20, color: Colors.amber, fontWeight: FontWeight.bold)),
                             const SizedBox(width: 4),
                             Text(
-                              _totalProcessing.toStringAsFixed(0),
+                              formatIndianAmount(_totalProcessing, showSymbol: false),
                               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                             ),
                           ],
@@ -1080,7 +1089,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                         const Text('LOAN TARGET', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
                                         const SizedBox(height: 2),
                                         Text(ref['loan_type'] ?? 'Personal Loan', style: const TextStyle(fontWeight: FontWeight.w600)),
-                                        Text('Est. ₹${ref['estimated_amount'] ?? '0'}', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                                        Text('Est. ${formatIndianAmount(ref['estimated_amount'] ?? '0')}', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
                                       ],
                                     ),
                                   ),
@@ -1090,7 +1099,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                       crossAxisAlignment: CrossAxisAlignment.end,
                                       children: [
                                         Text(
-                                          payoutReward > 0 ? '+₹ ${payoutReward.toStringAsFixed(0)}' : '₹ 0',
+                                          payoutReward > 0 ? '+${formatIndianAmount(payoutReward)}' : '₹0/-',
                                           style: TextStyle(
                                             fontSize: 18,
                                             fontWeight: FontWeight.bold,

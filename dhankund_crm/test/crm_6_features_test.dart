@@ -29,7 +29,7 @@ void main() {
       );
       expect(msg.contains('Ramesh Verma'), isTrue);
       expect(msg.contains('Home Loan'), isTrue);
-      expect(msg.contains('2500000'), isTrue);
+      expect(msg.contains('₹25,00,000/-'), isTrue);
       expect(msg.contains('Mayank'), isTrue);
       expect(msg.contains('Dhankund Global Private Limited'), isTrue);
     });

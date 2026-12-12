@@ -16,7 +16,7 @@ const List<({double min, double rate})> kReferralPayoutSlabs = [
 double referralPayout(Object? amount) {
   final value = amount is num
       ? amount.toDouble()
-      : double.tryParse((amount ?? '').toString().replaceAll(RegExp(r'[\s,₹]'), '')) ?? 0;
+      : double.tryParse((amount ?? '').toString().replaceAll('/-', '').replaceAll(RegExp(r'[\s,₹]'), '')) ?? 0;
   if (value <= 0) return 0;
   for (final slab in kReferralPayoutSlabs) {
     if (value >= slab.min) return value * slab.rate;

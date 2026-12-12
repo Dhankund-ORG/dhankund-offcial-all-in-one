@@ -7,6 +7,7 @@ import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../daily_leads_helpers.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/indian_currency.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/secure_delete_dialog.dart';
@@ -25,12 +26,14 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
   final ApiService _apiService = ApiService();
   final CloudflareR2Service _r2Service = CloudflareR2Service();
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
 
   List<Map<String, dynamic>> _leads = [];
   List<Map<String, dynamic>> _employees = [];
   bool _isLoading = true;
   bool _isAssigning = false;
   bool _filtersExpanded = true;
+  bool _showBackToFiltersBtn = false;
   final Set<String> _convertingIds = {};
   final Set<String> _selectedLeadIds = {};
 
@@ -46,8 +49,17 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScrollChanged);
     _loadEmployees();
     _loadLeads();
+  }
+
+  void _onScrollChanged() {
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.offset > 220;
+    if (shouldShow != _showBackToFiltersBtn) {
+      setState(() => _showBackToFiltersBtn = shouldShow);
+    }
   }
 
   Future<void> _loadEmployees() async {
@@ -73,6 +85,8 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScrollChanged);
+    _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -228,7 +242,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController(text: (existing?['name'] ?? '').toString());
     final mobileCtrl = TextEditingController(text: (existing?['mobile_no'] ?? '').toString());
-    final amountCtrl = TextEditingController(text: (existing?['loan_amount'] ?? '').toString());
+    final amountCtrl = TextEditingController(text: formatIndianInput(existing?['loan_amount']));
     final referredByCtrl = TextEditingController(text: (existing?['referred_by'] ?? '').toString());
     final descCtrl = TextEditingController(text: (existing?['description'] ?? '').toString());
 
@@ -386,8 +400,10 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                             child: TextFormField(
                               controller: amountCtrl,
                               keyboardType: TextInputType.number,
+                              inputFormatters: const [IndianNumberInputFormatter()],
                               decoration: const InputDecoration(
                                 labelText: 'Loan Amount (₹)',
+                                hintText: 'e.g. 3,00,000',
                                 prefixIcon: Icon(Icons.currency_rupee, size: 18),
                               ),
                             ),
@@ -663,7 +679,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                           final payload = {
                             'name': nameCtrl.text.trim(),
                             'mobile_no': mobileCtrl.text.trim(),
-                            'loan_amount': amountCtrl.text.trim(),
+                            'loan_amount': stripIndianCommas(amountCtrl.text.trim()),
                             'loan_type': selectedLoanType,
                             'referred_by': referredByCtrl.text.trim(),
                             'description': descCtrl.text.trim(),
@@ -1578,372 +1594,416 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
   Widget build(BuildContext context) {
     final filtered = _filteredLeads;
 
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header + Add button
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    ApiClient.isPrimaryAdmin
-                        ? 'Daily Leads Intake & Calling Distribution Desk'
-                        : 'My Assigned Daily Calling Leads',
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    ApiClient.isPrimaryAdmin
-                        ? 'Capture daily enquiries, import Excel sheets, assign & split multiple leads across all employees, and convert to Loan Pipeline.'
-                        : 'Call your assigned leads, update follow-ups & call recordings, and convert interested customers to Loan Pipeline.',
-                    style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => setState(() => _filtersExpanded = !_filtersExpanded),
-                    icon: Icon(_filtersExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 18),
-                    label: Text(_filtersExpanded ? 'Hide Filters' : 'Show Filters'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      _loadEmployees();
-                      _loadLeads();
-                    },
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('Refresh'),
-                  ),
-                  if (ApiClient.isPrimaryAdmin)
-                    OutlinedButton.icon(
-                      onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'round_robin'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: PolicyPalette.primaryFg,
-                        side: const BorderSide(color: PolicyPalette.primaryBorder),
-                      ),
-                      icon: const Icon(Icons.assignment_ind_outlined, size: 18),
-                      label: Text(
-                        _selectedLeadIds.isEmpty
-                            ? 'Assign / Split Leads'
-                            : 'Assign ${_selectedLeadIds.length} Selected',
-                      ),
-                    ),
-                  ElevatedButton.icon(
-                    onPressed: _showExcelImportDialog,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.emeraldGreen,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.upload_file, size: 18),
-                    label: const Text('Import Excel / CSV'),
-                  ),
-                  ElevatedButton.icon(
-                    onPressed: () => _showLeadFormDialog(),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add Daily Lead'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          if (_filtersExpanded) ...[
-            // Summary stat cards
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                _miniStat('Total Daily Leads', '${_leads.length}', Icons.people_outline, AppTheme.royalGold),
-                _miniStat('Due Today / Overdue', '$_dueTodayOrOverdueCount', Icons.notifications_active_outlined, Colors.orange),
-                _miniStat('Converted to Pipeline', '$_convertedCount', Icons.check_circle_outline, AppTheme.emeraldGreen),
-                _miniStat('Call Recordings', '$_recordingsCount', Icons.mic_none, AppTheme.brightGold),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Filter card
-            GlassCard(
-            padding: 16.0,
-            color: Colors.white,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+    return Stack(
+      children: [
+        CustomScrollView(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            // Header, Summary Stats, Filters & Selection bar scroll up automatically
+            // as the user scrolls through the leads list, maximizing visible leads.
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: 260,
-                      child: TextField(
-                        controller: _searchController,
-                        decoration: const InputDecoration(
-                          hintText: 'Search name, mobile, referrer...',
-                          prefixIcon: Icon(Icons.search, size: 18),
-                          isDense: true,
-                        ),
-                        onChanged: (v) => setState(() => _searchQuery = v),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 170,
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        value: _selectedLoanType,
-                        decoration: const InputDecoration(labelText: 'Loan Type', isDense: true),
-                        items: ['All', ...dailyLeadLoanTypes]
-                            .map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis)))
-                            .toList(),
-                        onChanged: (v) => setState(() => _selectedLoanType = v ?? 'All'),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 155,
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        value: _selectedFollowup,
-                        decoration: const InputDecoration(labelText: 'Follow-up', isDense: true),
-                        items: const ['All', 'Overdue', 'Today', 'Upcoming', 'No Follow-up']
-                            .map((f) => DropdownMenuItem(value: f, child: Text(f)))
-                            .toList(),
-                        onChanged: (v) => setState(() => _selectedFollowup = v ?? 'All'),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 145,
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        value: _selectedAmountRange,
-                        decoration: const InputDecoration(labelText: 'Loan Amount', isDense: true),
-                        items: const ['All', '< 5L', '5L - 15L', '15L - 50L', '> 50L']
-                            .map((r) => DropdownMenuItem(value: r, child: Text(r)))
-                            .toList(),
-                        onChanged: (v) => setState(() => _selectedAmountRange = v ?? 'All'),
-                      ),
-                    ),
-                    if (ApiClient.isPrimaryAdmin && _employees.isNotEmpty)
-                      SizedBox(
-                        width: 185,
-                        child: DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          value: (_selectedAssignedTo == 'All' ||
-                                  _selectedAssignedTo == 'Unassigned' ||
-                                  _employees.any((e) => e['id'].toString() == _selectedAssignedTo))
-                              ? _selectedAssignedTo
-                              : 'All',
-                          decoration: const InputDecoration(labelText: 'Assigned Employee', isDense: true),
-                          items: [
-                            const DropdownMenuItem(value: 'All', child: Text('All Employees')),
-                            const DropdownMenuItem(value: 'Unassigned', child: Text('Unassigned Only')),
-                            ..._employees.map((e) => DropdownMenuItem(
-                                  value: e['id'].toString(),
-                                  child: Text((e['name'] ?? '').toString(), overflow: TextOverflow.ellipsis),
-                                )),
-                          ],
-                          onChanged: (v) => setState(() => _selectedAssignedTo = v ?? 'All'),
-                        ),
-                      ),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDateRangePicker(
-                          context: context,
-                          firstDate: DateTime(2024),
-                          lastDate: DateTime.now().add(const Duration(days: 365)),
-                          initialDateRange: _selectedDateRange,
-                        );
-                        if (picked != null) setState(() => _selectedDateRange = picked);
-                      },
-                      icon: const Icon(Icons.date_range, size: 16),
-                      label: Text(
-                        _selectedDateRange == null
-                            ? 'Date Range'
-                            : '${_selectedDateRange!.start.day}/${_selectedDateRange!.start.month} - ${_selectedDateRange!.end.day}/${_selectedDateRange!.end.month}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    FilterChip(
-                      label: const Text('With Attachments', style: TextStyle(fontSize: 12)),
-                      selected: _onlyWithAttachments,
-                      onSelected: (v) => setState(() => _onlyWithAttachments = v),
-                    ),
-                    TextButton.icon(
-                      onPressed: _resetFilters,
-                      icon: const Icon(Icons.clear_all, size: 16),
-                      label: const Text('Reset'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: ['All', ...dailyLeadStatuses].map((status) {
-                    final selected = _selectedStatus == status;
-                    return ChoiceChip(
-                      label: Text(status, style: const TextStyle(fontSize: 12)),
-                      selected: selected,
-                      onSelected: (_) => setState(() => _selectedStatus = status),
-                    );
-                  }).toList(),
-                ),
-                if (ApiClient.isPrimaryAdmin && _employees.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text('Calling Queue:', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.textSecondary)),
-                      ChoiceChip(
-                        label: Text(
-                          'Unassigned (${_leads.where((l) => (l['assigned_to'] ?? '').toString().trim().isEmpty).length})',
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        selected: _selectedAssignedTo == 'Unassigned',
-                        onSelected: (v) => setState(() => _selectedAssignedTo = v ? 'Unassigned' : 'All'),
-                      ),
-                      ..._employees.map((emp) {
-                        final empId = emp['id'].toString();
-                        final count = _leads
-                            .where((l) => (l['assigned_to'] ?? '').toString().trim() == empId)
-                            .length;
-                        return ChoiceChip(
-                          label: Text('${emp['name']} ($count)', style: const TextStyle(fontSize: 11.5)),
-                          selected: _selectedAssignedTo == empId,
-                          onSelected: (v) => setState(() => _selectedAssignedTo = v ? empId : 'All'),
-                        );
-                      }),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-            ),
-          ],
-          if (ApiClient.isPrimaryAdmin && filtered.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: _selectedLeadIds.isNotEmpty ? PolicyPalette.primaryBg : Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: _selectedLeadIds.isNotEmpty ? PolicyPalette.primaryBorder : PolicyPalette.cardBorder,
-                ),
-              ),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Checkbox(
-                        value: filtered.isNotEmpty &&
-                            filtered.every((l) => _selectedLeadIds.contains((l['id'] ?? '').toString())),
-                        onChanged: (checked) {
-                          setState(() {
-                            if (checked == true) {
-                              for (final l in filtered) {
-                                final lid = (l['id'] ?? '').toString();
-                                if (lid.isNotEmpty) _selectedLeadIds.add(lid);
-                              }
-                            } else {
-                              for (final l in filtered) {
-                                _selectedLeadIds.remove((l['id'] ?? '').toString());
-                              }
-                            }
-                          });
-                        },
-                      ),
-                      Text(
-                        _selectedLeadIds.isEmpty
-                            ? 'Select Leads for Multi-Employee Assignment (${filtered.length} shown)'
-                            : '${_selectedLeadIds.length} Lead(s) Selected',
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                      ),
-                    ],
-                  ),
-                  if (_selectedLeadIds.isNotEmpty) ...[
-                    ElevatedButton.icon(
-                      onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'single'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: PolicyPalette.primaryFg,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      ),
-                      icon: const Icon(Icons.person_add_alt, size: 15),
-                      label: const Text('Assign to One', style: TextStyle(fontSize: 12)),
-                    ),
-                    ElevatedButton.icon(
-                      onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'round_robin'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.emeraldGreen,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      ),
-                      icon: const Icon(Icons.call_split, size: 15),
-                      label: const Text('Split Across Employees', style: TextStyle(fontSize: 12)),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'custom_counts'),
-                      icon: const Icon(Icons.tune, size: 15),
-                      label: const Text('Custom Split', style: TextStyle(fontSize: 12)),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(() => _selectedLeadIds.clear()),
-                      child: const Text('Clear', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-
-          // Leads list
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : filtered.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                    // Header + Add button
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.contact_phone_outlined, size: 54, color: AppTheme.textSecondary.withOpacity(0.4)),
-                            const SizedBox(height: 12),
-                            const Text('No daily leads match the current filters.', style: TextStyle(color: AppTheme.textSecondary)),
-                            const SizedBox(height: 12),
-                            ElevatedButton.icon(
-                              onPressed: () => _showLeadFormDialog(),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Add First Daily Lead'),
+                            Text(
+                              ApiClient.isPrimaryAdmin
+                                  ? 'Daily Leads Intake & Calling Distribution Desk'
+                                  : 'My Assigned Daily Calling Leads',
+                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              ApiClient.isPrimaryAdmin
+                                  ? 'Capture daily enquiries, import Excel sheets, assign & split multiple leads across all employees, and convert to Loan Pipeline.'
+                                  : 'Call your assigned leads, update follow-ups & call recordings, and convert interested customers to Loan Pipeline.',
+                              style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
                             ),
                           ],
                         ),
-                      )
-                    : ListView.separated(
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 12),
-                        itemBuilder: (context, index) => _buildLeadCard(filtered[index]),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => setState(() => _filtersExpanded = !_filtersExpanded),
+                              icon: Icon(_filtersExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 18),
+                              label: Text(_filtersExpanded ? 'Hide Filters' : 'Show Filters'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                _loadEmployees();
+                                _loadLeads();
+                              },
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: const Text('Refresh'),
+                            ),
+                            if (ApiClient.isPrimaryAdmin)
+                              OutlinedButton.icon(
+                                onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'round_robin'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: PolicyPalette.primaryFg,
+                                  side: const BorderSide(color: PolicyPalette.primaryBorder),
+                                ),
+                                icon: const Icon(Icons.assignment_ind_outlined, size: 18),
+                                label: Text(
+                                  _selectedLeadIds.isEmpty
+                                      ? 'Assign / Split Leads'
+                                      : 'Assign ${_selectedLeadIds.length} Selected',
+                                ),
+                              ),
+                            ElevatedButton.icon(
+                              onPressed: _showExcelImportDialog,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.emeraldGreen,
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(Icons.upload_file, size: 18),
+                              label: const Text('Import Excel / CSV'),
+                            ),
+                            ElevatedButton.icon(
+                              onPressed: () => _showLeadFormDialog(),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('Add Daily Lead'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    if (_filtersExpanded) ...[
+                      // Summary stat cards
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          _miniStat('Total Daily Leads', '${_leads.length}', Icons.people_outline, AppTheme.royalGold),
+                          _miniStat('Due Today / Overdue', '$_dueTodayOrOverdueCount', Icons.notifications_active_outlined, Colors.orange),
+                          _miniStat('Converted to Pipeline', '$_convertedCount', Icons.check_circle_outline, AppTheme.emeraldGreen),
+                          _miniStat('Call Recordings', '$_recordingsCount', Icons.mic_none, AppTheme.brightGold),
+                        ],
                       ),
+                      const SizedBox(height: 14),
+
+                      // Filter card
+                      GlassCard(
+                        padding: 16.0,
+                        color: Colors.white,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 260,
+                                  child: TextField(
+                                    controller: _searchController,
+                                    decoration: const InputDecoration(
+                                      hintText: 'Search name, mobile, referrer...',
+                                      prefixIcon: Icon(Icons.search, size: 18),
+                                      isDense: true,
+                                    ),
+                                    onChanged: (v) => setState(() => _searchQuery = v),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 170,
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    value: _selectedLoanType,
+                                    decoration: const InputDecoration(labelText: 'Loan Type', isDense: true),
+                                    items: ['All', ...dailyLeadLoanTypes]
+                                        .map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis)))
+                                        .toList(),
+                                    onChanged: (v) => setState(() => _selectedLoanType = v ?? 'All'),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 155,
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    value: _selectedFollowup,
+                                    decoration: const InputDecoration(labelText: 'Follow-up', isDense: true),
+                                    items: const ['All', 'Overdue', 'Today', 'Upcoming', 'No Follow-up']
+                                        .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                                        .toList(),
+                                    onChanged: (v) => setState(() => _selectedFollowup = v ?? 'All'),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 145,
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    value: _selectedAmountRange,
+                                    decoration: const InputDecoration(labelText: 'Loan Amount', isDense: true),
+                                    items: const ['All', '< 5L', '5L - 15L', '15L - 50L', '> 50L']
+                                        .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                                        .toList(),
+                                    onChanged: (v) => setState(() => _selectedAmountRange = v ?? 'All'),
+                                  ),
+                                ),
+                                if (ApiClient.isPrimaryAdmin && _employees.isNotEmpty)
+                                  SizedBox(
+                                    width: 185,
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      value: (_selectedAssignedTo == 'All' ||
+                                              _selectedAssignedTo == 'Unassigned' ||
+                                              _employees.any((e) => e['id'].toString() == _selectedAssignedTo))
+                                          ? _selectedAssignedTo
+                                          : 'All',
+                                      decoration: const InputDecoration(labelText: 'Assigned Employee', isDense: true),
+                                      items: [
+                                        const DropdownMenuItem(value: 'All', child: Text('All Employees')),
+                                        const DropdownMenuItem(value: 'Unassigned', child: Text('Unassigned Only')),
+                                        ..._employees.map((e) => DropdownMenuItem(
+                                              value: e['id'].toString(),
+                                              child: Text((e['name'] ?? '').toString(), overflow: TextOverflow.ellipsis),
+                                            )),
+                                      ],
+                                      onChanged: (v) => setState(() => _selectedAssignedTo = v ?? 'All'),
+                                    ),
+                                  ),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final picked = await showDateRangePicker(
+                                      context: context,
+                                      firstDate: DateTime(2024),
+                                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                                      initialDateRange: _selectedDateRange,
+                                    );
+                                    if (picked != null) setState(() => _selectedDateRange = picked);
+                                  },
+                                  icon: const Icon(Icons.date_range, size: 16),
+                                  label: Text(
+                                    _selectedDateRange == null
+                                        ? 'Date Range'
+                                        : '${_selectedDateRange!.start.day}/${_selectedDateRange!.start.month} - ${_selectedDateRange!.end.day}/${_selectedDateRange!.end.month}',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                FilterChip(
+                                  label: const Text('With Attachments', style: TextStyle(fontSize: 12)),
+                                  selected: _onlyWithAttachments,
+                                  onSelected: (v) => setState(() => _onlyWithAttachments = v),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _resetFilters,
+                                  icon: const Icon(Icons.clear_all, size: 16),
+                                  label: const Text('Reset'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: ['All', ...dailyLeadStatuses].map((status) {
+                                final selected = _selectedStatus == status;
+                                return ChoiceChip(
+                                  label: Text(status, style: const TextStyle(fontSize: 12)),
+                                  selected: selected,
+                                  onSelected: (_) => setState(() => _selectedStatus = status),
+                                );
+                              }).toList(),
+                            ),
+                            if (ApiClient.isPrimaryAdmin && _employees.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  const Text('Calling Queue:', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.textSecondary)),
+                                  ChoiceChip(
+                                    label: Text(
+                                      'Unassigned (${_leads.where((l) => (l['assigned_to'] ?? '').toString().trim().isEmpty).length})',
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    selected: _selectedAssignedTo == 'Unassigned',
+                                    onSelected: (v) => setState(() => _selectedAssignedTo = v ? 'Unassigned' : 'All'),
+                                  ),
+                                  ..._employees.map((emp) {
+                                    final empId = emp['id'].toString();
+                                    final count = _leads
+                                        .where((l) => (l['assigned_to'] ?? '').toString().trim() == empId)
+                                        .length;
+                                    return ChoiceChip(
+                                      label: Text('${emp['name']} ($count)', style: const TextStyle(fontSize: 11.5)),
+                                      selected: _selectedAssignedTo == empId,
+                                      onSelected: (v) => setState(() => _selectedAssignedTo = v ? empId : 'All'),
+                                    );
+                                  }),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (ApiClient.isPrimaryAdmin && filtered.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _selectedLeadIds.isNotEmpty ? PolicyPalette.primaryBg : Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _selectedLeadIds.isNotEmpty ? PolicyPalette.primaryBorder : PolicyPalette.cardBorder,
+                          ),
+                        ),
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Checkbox(
+                                  value: filtered.isNotEmpty &&
+                                      filtered.every((l) => _selectedLeadIds.contains((l['id'] ?? '').toString())),
+                                  onChanged: (checked) {
+                                    setState(() {
+                                      if (checked == true) {
+                                        for (final l in filtered) {
+                                          final lid = (l['id'] ?? '').toString();
+                                          if (lid.isNotEmpty) _selectedLeadIds.add(lid);
+                                        }
+                                      } else {
+                                        for (final l in filtered) {
+                                          _selectedLeadIds.remove((l['id'] ?? '').toString());
+                                        }
+                                      }
+                                    });
+                                  },
+                                ),
+                                Text(
+                                  _selectedLeadIds.isEmpty
+                                      ? 'Select Leads for Multi-Employee Assignment (${filtered.length} shown)'
+                                      : '${_selectedLeadIds.length} Lead(s) Selected',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                                ),
+                              ],
+                            ),
+                            if (_selectedLeadIds.isNotEmpty) ...[
+                              ElevatedButton.icon(
+                                onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'single'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: PolicyPalette.primaryFg,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                ),
+                                icon: const Icon(Icons.person_add_alt, size: 15),
+                                label: const Text('Assign to One', style: TextStyle(fontSize: 12)),
+                              ),
+                              ElevatedButton.icon(
+                                onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'round_robin'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.emeraldGreen,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                ),
+                                icon: const Icon(Icons.call_split, size: 15),
+                                label: const Text('Split Across Employees', style: TextStyle(fontSize: 12)),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'custom_counts'),
+                                icon: const Icon(Icons.tune, size: 15),
+                                label: const Text('Custom Split', style: TextStyle(fontSize: 12)),
+                              ),
+                              TextButton(
+                                onPressed: () => setState(() => _selectedLeadIds.clear()),
+                                child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+
+            // Leads Sliver List
+            if (_isLoading)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (filtered.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.contact_phone_outlined, size: 54, color: AppTheme.textSecondary.withOpacity(0.4)),
+                      const SizedBox(height: 12),
+                      const Text('No daily leads match the current filters.', style: TextStyle(color: AppTheme.textSecondary)),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        onPressed: () => _showLeadFormDialog(),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add First Daily Lead'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _buildLeadCard(filtered[index]),
+                    ),
+                    childCount: filtered.length,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        if (_showBackToFiltersBtn)
+          Positioned(
+            right: 24,
+            bottom: 24,
+            child: FloatingActionButton.extended(
+              heroTag: 'daily_leads_back_to_filters',
+              onPressed: () {
+                _scrollController.animateTo(
+                  0,
+                  duration: const Duration(milliseconds: 350),
+                  curve: Curves.easeOutCubic,
+                );
+              },
+              backgroundColor: AppTheme.royalGold,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.filter_list, size: 18),
+              label: const Text('Filters & Top', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -2103,7 +2163,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                       runSpacing: 6,
                       children: [
                         _infoPill(Icons.phone, (lead['mobile_no'] ?? '-').toString()),
-                        _infoPill(Icons.currency_rupee, (lead['loan_amount'] ?? '').toString().isEmpty ? 'Not specified' : '₹${lead['loan_amount']}'),
+                        _infoPill(Icons.currency_rupee, formatIndianAmount(lead['loan_amount'], emptyFallback: 'Not specified')),
                         _infoPill(Icons.category_outlined, (lead['loan_type'] ?? 'Personal Loan').toString()),
                         _infoPill(Icons.person_pin_outlined, 'Ref: ${(lead['referred_by'] ?? '').toString().isEmpty ? 'Direct' : lead['referred_by']}'),
                         Row(

@@ -205,7 +205,13 @@ function rowToUser(row) {
   });
 }
 
-function rowToLoan(row) { return Object.assign({}, row, { applicant_documents: safeJson(row.applicant_documents, null), co_applicants: safeJson(row.co_applicants, null) }); }
+function rowToLoan(row) {
+  return Object.assign({}, row, {
+    applicant_documents: safeJson(row.applicant_documents, null),
+    co_applicants: safeJson(row.co_applicants, null),
+    financial_verifications: safeJson(row.financial_verifications, {}),
+  });
+}
 function boolify(rows, fields) { return rows.map(function (r) { const o = Object.assign({}, r); for (const f of fields) { if (f in o) o[f] = !!o[f]; } return o; }); }
 function parseJsonList(rows, field) { return rows.map(function (r) { const o = Object.assign({}, r); o[field] = safeJson(r[field], []); return o; }); }
 
@@ -325,7 +331,50 @@ function loanColumns(b) {
 }
 
 function loanColumnsRaw(b) {
-  return { lead_id: b.lead_id || null, referral_id: b.referral_id || null, referrer_id: b.referrer_id || null, referrer_name: b.referrer_name || null, loan_type: b.loan_type || null, full_name: b.full_name || null, pan_number: b.pan_number || null, aadhaar_number: b.aadhaar_number || null, mobile_number: b.mobile_number || null, email: b.email || null, loan_amount: b.loan_amount || null, salary: b.salary || null, turnover: b.turnover || null, father_name: b.father_name || null, mother_name: b.mother_name || null, marital_status: b.marital_status || null, spouse_name: b.spouse_name || null, occupation: b.occupation || null, personal_email: b.personal_email || null, official_email: b.official_email || null, current_address: b.current_address || null, office_address: b.office_address || null, ref1_name: b.ref1_name || null, ref1_mobile: b.ref1_mobile || null, ref1_address: b.ref1_address || null, ref2_name: b.ref2_name || null, ref2_mobile: b.ref2_mobile || null, ref2_address: b.ref2_address || null, applicant_documents: b.applicant_documents ? JSON.stringify(b.applicant_documents) : null, co_applicants: b.co_applicants ? JSON.stringify(b.co_applicants) : null, status: b.status || 'Pending', login_company_name: b.login_company_name || null, bank_executive_name: b.bank_executive_name || null, gender: b.gender || null, applicant_cibil: (b.applicant_cibil != null) ? b.applicant_cibil : null };
+  return {
+    lead_id: b.lead_id || null,
+    referral_id: b.referral_id || null,
+    referrer_id: b.referrer_id || null,
+    referrer_name: b.referrer_name || null,
+    loan_type: b.loan_type || null,
+    full_name: b.full_name || null,
+    pan_number: b.pan_number || null,
+    aadhaar_number: b.aadhaar_number || null,
+    mobile_number: b.mobile_number || null,
+    email: b.email || null,
+    loan_amount: b.loan_amount || null,
+    salary: b.salary || null,
+    turnover: b.turnover || null,
+    father_name: b.father_name || null,
+    mother_name: b.mother_name || null,
+    marital_status: b.marital_status || null,
+    spouse_name: b.spouse_name || null,
+    occupation: b.occupation || null,
+    personal_email: b.personal_email || null,
+    official_email: b.official_email || null,
+    current_address: b.current_address || null,
+    office_address: b.office_address || null,
+    ref1_name: b.ref1_name || null,
+    ref1_mobile: b.ref1_mobile || null,
+    ref1_address: b.ref1_address || null,
+    ref2_name: b.ref2_name || null,
+    ref2_mobile: b.ref2_mobile || null,
+    ref2_address: b.ref2_address || null,
+    applicant_documents: b.applicant_documents ? JSON.stringify(b.applicant_documents) : null,
+    co_applicants: b.co_applicants ? JSON.stringify(b.co_applicants) : null,
+    status: b.status || 'Pending',
+    login_company_name: b.login_company_name || null,
+    bank_executive_name: b.bank_executive_name || null,
+    gender: b.gender || null,
+    applicant_cibil: (b.applicant_cibil != null) ? b.applicant_cibil : null,
+    salary_slip_3m_available: b.salary_slip_3m_available || null,
+    itr_3y_available: b.itr_3y_available || null,
+    mode_of_salary: b.mode_of_salary || null,
+    mode_of_income: b.mode_of_income || null,
+    financial_verifications: b.financial_verifications
+      ? (typeof b.financial_verifications === 'string' ? b.financial_verifications : JSON.stringify(b.financial_verifications))
+      : null,
+  };
 }
 
 let bankPolicySchemaEnsured = false;
@@ -424,6 +473,11 @@ async function ensureLoanSchema(env) {
       if (!colNames.has('referral_id')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN referral_id TEXT');
       if (!colNames.has('referrer_id')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN referrer_id TEXT');
       if (!colNames.has('referrer_name')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN referrer_name TEXT');
+      if (!colNames.has('salary_slip_3m_available')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN salary_slip_3m_available TEXT');
+      if (!colNames.has('itr_3y_available')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN itr_3y_available TEXT');
+      if (!colNames.has('mode_of_salary')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN mode_of_salary TEXT');
+      if (!colNames.has('mode_of_income')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN mode_of_income TEXT');
+      if (!colNames.has('financial_verifications')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN financial_verifications TEXT');
       await run(env, 'CREATE INDEX IF NOT EXISTS idx_loans_lead_id ON loan_applications (lead_id)');
       await run(env, 'CREATE INDEX IF NOT EXISTS idx_loans_referrer ON loan_applications (referrer_id)');
     }
@@ -1954,26 +2008,37 @@ app.post('/api/v1/insurance-applications', auth, async function (c) {
   const me = c.get('user');
   const b = await readJson(c);
   const id = randomId();
-  await insertRow(c.env, 'insurance_applications', {
-    id: id,
-    insurance_type: b.insurance_type || b.insuranceType || 'General Insurance',
-    name: b.name || me.name || '',
-    dob: b.dob || '',
-    mobile_number: b.mobile_number || b.mobileNumber || me.mobile || '',
-    email: b.email || b.mailId || me.email || '',
-    address: b.address || '',
-    yearly_income: b.yearly_income || b.yearlyIncome || '',
-    dependents: b.dependents || '',
-    occupation: b.occupation || '',
-    status: 'Pending',
-    user_id: me.sub,
-    created_at: nowIso(),
-    updated_at: nowIso()
-  });
-  if (c.executionCtx && c.executionCtx.waitUntil) {
-    c.executionCtx.waitUntil(notifyAdmins(c.env, 'New Insurance Application', `${b.name || me.name || 'A customer'} applied for ${b.insurance_type || 'Insurance'}.`));
+  const isAdmin = isAdminRole(me.role);
+  const requestedStatus = (b.status || '').toString().trim();
+  const initialStatus = (isAdmin && INSURANCE_STATUSES.indexOf(requestedStatus) >= 0) ? requestedStatus : 'Pending';
+  const nameVal = (b.name || (isAdmin ? '' : (me.name || ''))).toString().trim();
+  const mobileVal = (b.mobile_number || b.mobileNumber || (isAdmin ? '' : (me.mobile || ''))).toString().trim();
+  const emailVal = (b.email || b.mailId || (isAdmin ? '' : (me.email || ''))).toString().trim();
+  if (isAdmin && !nameVal) {
+    return c.json({ error: 'Customer name is required.' }, 400);
   }
-  return c.json({ success: true, id: id, message: 'Insurance application submitted successfully.' });
+  const now = nowIso();
+  const row = {
+    id: id,
+    insurance_type: (b.insurance_type || b.insuranceType || 'General Insurance').toString().trim(),
+    name: nameVal,
+    dob: (b.dob || '').toString().trim(),
+    mobile_number: mobileVal,
+    email: emailVal,
+    address: (b.address || '').toString().trim(),
+    yearly_income: (b.yearly_income || b.yearlyIncome || '').toString().trim(),
+    dependents: (b.dependents || '').toString().trim(),
+    occupation: (b.occupation || '').toString().trim(),
+    status: initialStatus,
+    user_id: me.sub,
+    created_at: now,
+    updated_at: now
+  };
+  await insertRow(c.env, 'insurance_applications', row);
+  if (!isAdmin && c.executionCtx && c.executionCtx.waitUntil) {
+    c.executionCtx.waitUntil(notifyAdmins(c.env, 'New Insurance Application', `${nameVal || 'A customer'} applied for ${row.insurance_type || 'Insurance'}.`));
+  }
+  return c.json({ success: true, id: id, application: row, message: 'Insurance application submitted successfully.' });
 });
 
 app.get('/api/v1/insurance-applications', auth, async function (c) {
@@ -2549,17 +2614,201 @@ app.put('/api/v1/loans/:id', requireAdmin, async function (c) {
   await ensureLoanSchema(c.env);
   const id = c.req.param('id');
   const b = await readJson(c);
-  const existing = await first(c.env, 'SELECT lead_id, referral_id, referrer_id, referrer_name FROM loan_applications WHERE id = ?', [id]);
+  const existing = await first(c.env, 'SELECT lead_id, referral_id, referrer_id, referrer_name, financial_verifications FROM loan_applications WHERE id = ?', [id]);
   const cols = loanColumns(b);
   if (existing) {
     if (!cols.lead_id && existing.lead_id) cols.lead_id = existing.lead_id;
     if (!cols.referral_id && existing.referral_id) cols.referral_id = existing.referral_id;
     if (!cols.referrer_id && existing.referrer_id) cols.referrer_id = existing.referrer_id;
     if (!cols.referrer_name && existing.referrer_name) cols.referrer_name = existing.referrer_name;
+    if (b.financial_verifications === undefined && existing.financial_verifications) {
+      cols.financial_verifications = existing.financial_verifications;
+    }
   }
   cols.updated_at = nowIso();
   await updateRow(c.env, 'loan_applications', 'id', id, cols);
   return c.json({ success: true });
+});
+
+app.put('/api/v1/loans/:id/financial-verifications', requireAdmin, async function (c) {
+  await ensureLoanSchema(c.env);
+  const id = c.req.param('id');
+  const b = await readJson(c);
+  const existing = await first(c.env, 'SELECT * FROM loan_applications WHERE id = ?', [id]);
+  if (!existing) return c.json({ error: 'Loan application not found' }, 404);
+
+  const existingFv = safeJson(existing.financial_verifications, {});
+  const nextFv = (b.financial_verifications && typeof b.financial_verifications === 'object')
+    ? Object.assign({}, existingFv, b.financial_verifications)
+    : existingFv;
+
+  const updates = {
+    financial_verifications: JSON.stringify(nextFv),
+    updated_at: nowIso(),
+  };
+
+  if (b.applicant_cibil !== undefined) {
+    const parsed = b.applicant_cibil === null || b.applicant_cibil === '' ? null : Number(b.applicant_cibil);
+    updates.applicant_cibil = Number.isFinite(parsed) ? Math.round(parsed) : null;
+  } else if (nextFv && nextFv.applicant && nextFv.applicant.cibil && nextFv.applicant.cibil.score != null) {
+    const parsed = Number(nextFv.applicant.cibil.score);
+    if (Number.isFinite(parsed) && parsed >= 300 && parsed <= 900) {
+      updates.applicant_cibil = Math.round(parsed);
+    }
+  }
+
+  if (Array.isArray(b.co_applicants)) {
+    updates.co_applicants = JSON.stringify(b.co_applicants);
+  } else if (nextFv && Array.isArray(nextFv.co_applicants)) {
+    const existingCoApps = safeJson(existing.co_applicants, []);
+    if (Array.isArray(existingCoApps) && existingCoApps.length > 0) {
+      const mergedCoApps = existingCoApps.map(function (co, idx) {
+        const coFv = nextFv.co_applicants[idx];
+        const copy = Object.assign({}, co);
+        if (coFv && coFv.cibil && coFv.cibil.score != null) {
+          const parsed = Number(coFv.cibil.score);
+          if (Number.isFinite(parsed) && parsed >= 300 && parsed <= 900) {
+            copy.cibil = Math.round(parsed);
+          }
+        }
+        return copy;
+      });
+      updates.co_applicants = JSON.stringify(mergedCoApps);
+    }
+  }
+
+  await updateRow(c.env, 'loan_applications', 'id', id, updates);
+  const fresh = await first(c.env, 'SELECT * FROM loan_applications WHERE id = ?', [id]);
+  return c.json({
+    success: true,
+    loan: fresh ? rowToLoan(fresh) : null,
+    financial_verifications: nextFv,
+  });
+});
+
+app.post('/api/v1/loans/:id/financial-fetch', requireAdmin, async function (c) {
+  await ensureLoanSchema(c.env);
+  const id = c.req.param('id');
+  const b = await readJson(c);
+  const existing = await first(c.env, 'SELECT * FROM loan_applications WHERE id = ?', [id]);
+  if (!existing) return c.json({ error: 'Loan application not found' }, 404);
+
+  const fetchType = (b.type || '').toString().trim().toLowerCase();
+  const target = (b.target || 'applicant').toString().trim().toLowerCase();
+  const coIndex = Number.isInteger(Number(b.co_applicant_index)) ? Number(b.co_applicant_index) : 0;
+
+  if (['cibil', 'bank_statement', 'itr'].indexOf(fetchType) < 0) {
+    return c.json({ error: 'type must be one of cibil, bank_statement, itr' }, 400);
+  }
+
+  const secretMap = {
+    cibil: { urlKey: 'CIBIL_API_URL', keyKey: 'CIBIL_API_KEY', label: 'CIBIL Bureau API' },
+    bank_statement: { urlKey: 'BANK_STATEMENT_API_URL', keyKey: 'BANK_STATEMENT_API_KEY', label: 'Bank Statement / Account Aggregator API' },
+    itr: { urlKey: 'ITR_API_URL', keyKey: 'ITR_API_KEY', label: 'ITR Verification API' },
+  };
+  const cfg = secretMap[fetchType];
+  const providerUrl = (c.env[cfg.urlKey] || '').toString().trim();
+  const providerKey = (c.env[cfg.keyKey] || '').toString().trim();
+
+  if (!providerUrl || !providerKey) {
+    return c.json({
+      success: false,
+      configured: false,
+      type: fetchType,
+      target: target,
+      co_applicant_index: target === 'co_applicant' ? coIndex : null,
+      missing_secrets: [cfg.urlKey, cfg.keyKey],
+      error: `${cfg.label} credentials are not configured yet. Add ${cfg.urlKey} and ${cfg.keyKey} in GitHub Secrets to enable live one-click fetch, or record/upload the verified report manually below.`,
+    }, 503);
+  }
+
+  try {
+    const providerRes = await fetch(providerUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + providerKey,
+        'x-api-key': providerKey,
+      },
+      body: JSON.stringify({
+        loan_id: id,
+        target: target,
+        co_applicant_index: target === 'co_applicant' ? coIndex : null,
+        type: fetchType,
+        full_name: b.full_name || '',
+        pan_number: b.pan_number || '',
+        mobile_number: b.mobile_number || '',
+        consent: b.consent !== false,
+        bank_name: b.bank_name || '',
+        months: b.months || 6,
+        assessment_year: b.assessment_year || '',
+      }),
+    });
+    const rawText = await providerRes.text();
+    let providerData = {};
+    try { providerData = JSON.parse(rawText); } catch (_) { providerData = { raw: rawText }; }
+    if (!providerRes.ok) {
+      return c.json({
+        success: false,
+        configured: true,
+        error: (providerData && (providerData.error || providerData.message)) || `${cfg.label} returned HTTP ${providerRes.status}`,
+        detail: providerData,
+      }, 502);
+    }
+
+    const existingFv = safeJson(existing.financial_verifications, {});
+    const now = nowIso();
+    const record = {
+      status: 'Fetched',
+      fetched_at: now,
+      source: 'live_api',
+      reference_id: providerData.reference_id || providerData.request_id || providerData.id || null,
+      score: providerData.score || providerData.cibil_score || null,
+      report_url: providerData.report_url || providerData.pdf_url || null,
+      summary: providerData.summary || null,
+      bank_name: b.bank_name || providerData.bank_name || null,
+      assessment_year: b.assessment_year || providerData.assessment_year || null,
+    };
+
+    const nextFv = Object.assign({}, existingFv);
+    const updates = { updated_at: now };
+
+    if (target === 'co_applicant') {
+      const coList = Array.isArray(nextFv.co_applicants) ? nextFv.co_applicants.slice() : [];
+      while (coList.length <= coIndex) coList.push({});
+      coList[coIndex] = Object.assign({}, coList[coIndex], { [fetchType]: record });
+      nextFv.co_applicants = coList;
+      if (fetchType === 'cibil' && record.score != null && Number.isFinite(Number(record.score))) {
+        const coApps = safeJson(existing.co_applicants, []);
+        if (Array.isArray(coApps) && coApps[coIndex]) {
+          coApps[coIndex] = Object.assign({}, coApps[coIndex], { cibil: Math.round(Number(record.score)) });
+          updates.co_applicants = JSON.stringify(coApps);
+        }
+      }
+    } else {
+      nextFv.applicant = Object.assign({}, nextFv.applicant || {}, { [fetchType]: record });
+      if (fetchType === 'cibil' && record.score != null && Number.isFinite(Number(record.score))) {
+        updates.applicant_cibil = Math.round(Number(record.score));
+      }
+    }
+
+    updates.financial_verifications = JSON.stringify(nextFv);
+    await updateRow(c.env, 'loan_applications', 'id', id, updates);
+
+    return c.json({
+      success: true,
+      configured: true,
+      result: record,
+      financial_verifications: nextFv,
+    });
+  } catch (err) {
+    return c.json({
+      success: false,
+      configured: true,
+      error: `${cfg.label} request failed`,
+      detail: err && err.message ? err.message : String(err),
+    }, 502);
+  }
 });
 app.patch('/api/v1/loans/:id/status', requireAdmin, async function (c) { const id = c.req.param('id'); const b = await readJson(c); await updateRow(c.env, 'loan_applications', 'id', id, { status: (b.status || 'Pending').toString(), updated_at: nowIso() }); return c.json({ success: true }); });
 app.delete('/api/v1/loans/:id', requireAdmin, requirePrimaryAdmin, async function (c) {
