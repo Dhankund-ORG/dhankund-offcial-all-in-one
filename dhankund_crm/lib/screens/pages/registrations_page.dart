@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
@@ -524,13 +525,16 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
                             ),
                             child: ListTile(
                               contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                              title: Row(
+                              title: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
                                     reg['name'] ?? 'No Name Provided',
                                     style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textPrimary, fontSize: 16),
                                   ),
-                                  const SizedBox(width: 12),
+                                  PartnerIdBadge(partnerId: extractPartnerId(reg)),
                                   if (_currentRoleType == 'Partner' && reg['role'] != null)
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),

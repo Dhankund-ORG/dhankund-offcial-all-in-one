@@ -19,6 +19,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
 
   bool _isLoading = true;
   bool _isPrimaryAdmin = ApiClient.isPrimaryAdmin;
+  bool _filtersExpanded = true;
   Map<String, dynamic> _summary = {};
   List<Map<String, dynamic>> _employees = [];
   List<Map<String, dynamic>> _targets = [];
@@ -171,6 +172,11 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
       text: existing != null && (existing['target_loan_amount'] as num? ?? 0) > 0
           ? '${(existing['target_loan_amount'] as num).round()}'
           : '2500000',
+    );
+    final salaryCtrl = TextEditingController(
+      text: existing != null && (existing['target_salary'] as num? ?? 0) > 0
+          ? '${(existing['target_salary'] as num).round()}'
+          : '25000',
     );
     final notesCtrl = TextEditingController(text: (existing?['notes'] ?? '').toString());
     bool saving = false;
@@ -362,6 +368,16 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: salaryCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Salary on Target Achievement (₹)',
+                          hintText: 'e.g. 25000 (shown to employee for motivation)',
+                          prefixIcon: Icon(Icons.payments_outlined, size: 18),
+                        ),
+                      ),
                       if (isEdit) ...[
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
@@ -407,6 +423,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                         final leads = int.tryParse(leadsCtrl.text.trim()) ?? 0;
                         final convs = int.tryParse(convCtrl.text.trim()) ?? 0;
                         final amt = double.tryParse(amountCtrl.text.replaceAll(',', '').trim()) ?? 0;
+                        final salary = double.tryParse(salaryCtrl.text.replaceAll(',', '').trim()) ?? 0;
                         if (calls <= 0 && leads <= 0 && convs <= 0 && amt <= 0) {
                           _toast('Enter at least one target metric greater than 0.', error: true);
                           return;
@@ -423,6 +440,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                             'target_leads': leads,
                             'target_conversions': convs,
                             'target_loan_amount': amt,
+                            'target_salary': salary,
                             'notes': notesCtrl.text.trim(),
                             'status': status,
                           };
@@ -459,6 +477,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
     leadsCtrl.dispose();
     convCtrl.dispose();
     amountCtrl.dispose();
+    salaryCtrl.dispose();
     notesCtrl.dispose();
   }
 
@@ -478,12 +497,14 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
     final quickLeadsCtrl = TextEditingController(text: '150');
     final quickConvCtrl = TextEditingController(text: '12');
     final quickAmtCtrl = TextEditingController(text: '2500000');
+    final quickSalaryCtrl = TextEditingController(text: '25000');
 
     final Map<String, bool> selectedMap = {};
     final Map<String, TextEditingController> callsCtrls = {};
     final Map<String, TextEditingController> leadsCtrls = {};
     final Map<String, TextEditingController> convCtrls = {};
     final Map<String, TextEditingController> amtCtrls = {};
+    final Map<String, TextEditingController> salaryCtrls = {};
 
     for (final emp in _employees) {
       final id = emp['id'].toString();
@@ -492,6 +513,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
       leadsCtrls[id] = TextEditingController(text: '150');
       convCtrls[id] = TextEditingController(text: '12');
       amtCtrls[id] = TextEditingController(text: '2500000');
+      salaryCtrls[id] = TextEditingController(text: '25000');
     }
 
     bool saving = false;
@@ -508,6 +530,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
               leadsCtrls[id]!.text = quickLeadsCtrl.text.trim();
               convCtrls[id]!.text = quickConvCtrl.text.trim();
               amtCtrls[id]!.text = quickAmtCtrl.text.trim();
+              salaryCtrls[id]!.text = quickSalaryCtrl.text.trim();
             }
             setDialogState(() {});
           }
@@ -651,6 +674,14 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                                 ),
                               ),
                               const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: quickSalaryCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(labelText: 'Salary ₹', isDense: true, filled: true, fillColor: Colors.white),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
                               ElevatedButton(
                                 onPressed: applySameToAll,
                                 child: const Text('Apply All', style: TextStyle(fontSize: 12)),
@@ -731,6 +762,16 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                                 decoration: const InputDecoration(labelText: 'Loan ₹', isDense: true),
                               ),
                             ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: salaryCtrls[id],
+                                enabled: checked,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Salary ₹', isDense: true),
+                              ),
+                            ),
                           ],
                         ),
                       );
@@ -764,6 +805,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                           final leads = int.tryParse(leadsCtrls[id]!.text.trim()) ?? 0;
                           final convs = int.tryParse(convCtrls[id]!.text.trim()) ?? 0;
                           final amt = double.tryParse(amtCtrls[id]!.text.replaceAll(',', '').trim()) ?? 0;
+                          final sal = double.tryParse(salaryCtrls[id]!.text.replaceAll(',', '').trim()) ?? 0;
                           if (calls <= 0 && leads <= 0 && convs <= 0 && amt <= 0) continue;
                           batch.add({
                             'employee_id': id,
@@ -775,6 +817,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                             'target_leads': leads,
                             'target_conversions': convs,
                             'target_loan_amount': amt,
+                            'target_salary': sal,
                             'notes': notesCtrl.text.trim(),
                             'status': 'active',
                           });
@@ -820,6 +863,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
     quickLeadsCtrl.dispose();
     quickConvCtrl.dispose();
     quickAmtCtrl.dispose();
+    quickSalaryCtrl.dispose();
     for (final c in callsCtrls.values) {
       c.dispose();
     }
@@ -830,6 +874,9 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
       c.dispose();
     }
     for (final c in amtCtrls.values) {
+      c.dispose();
+    }
+    for (final c in salaryCtrls.values) {
       c.dispose();
     }
   }
@@ -900,6 +947,11 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton.icon(
+                    onPressed: () => setState(() => _filtersExpanded = !_filtersExpanded),
+                    icon: Icon(_filtersExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 18),
+                    label: Text(_filtersExpanded ? 'Hide Filters' : 'Show Filters'),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: _loadData,
                     icon: const Icon(Icons.refresh, size: 18),
                     label: const Text('Refresh'),
@@ -924,10 +976,11 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
-          // KPI summary cards
-          Wrap(
+          if (_filtersExpanded) ...[
+            // KPI summary cards
+            Wrap(
             spacing: 12,
             runSpacing: 12,
             children: [
@@ -1131,8 +1184,9 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 14),
+            ),
+            const SizedBox(height: 14),
+          ],
 
           // Target cards list
           Expanded(
@@ -1231,6 +1285,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
     final achievedConv = (t['achieved_conversions'] as num?)?.toInt() ?? 0;
     final targetAmt = (t['target_loan_amount'] as num?)?.toDouble() ?? 0;
     final achievedAmt = (t['achieved_loan_amount'] as num?)?.toDouble() ?? 0;
+    final targetSalary = (t['target_salary'] as num?)?.toDouble() ?? 0;
 
     final Color pctColor = overallPct >= 80
         ? AppTheme.emeraldGreen
@@ -1293,6 +1348,21 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pctColor),
                 ),
               ),
+              if (targetSalary > 0) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: PolicyPalette.positiveBg,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: PolicyPalette.positiveBorder),
+                  ),
+                  child: Text(
+                    'Target Salary: ₹${targetSalary.round()}',
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: PolicyPalette.positiveFg),
+                  ),
+                ),
+              ],
               if (_isPrimaryAdmin) ...[
                 const SizedBox(width: 6),
                 IconButton(

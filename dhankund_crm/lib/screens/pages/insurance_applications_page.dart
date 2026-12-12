@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 
 /// Admin view for insurance applications submitted from the DSA app.
 ///
@@ -56,6 +57,8 @@ class _InsuranceApplicationsPageState extends State<InsuranceApplicationsPage> {
       if (query.isEmpty) return true;
       final haystack = [
         app['name'],
+        app['partner_id'],
+        app['custom_id'],
         app['mobile_number'],
         app['email'],
         app['insurance_type'],
@@ -225,7 +228,15 @@ class _InsuranceApplicationsPageState extends State<InsuranceApplicationsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                        PartnerIdBadge(partnerId: extractPartnerId(app)),
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     Text(type, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                   ],

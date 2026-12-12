@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../cloudflare_r2_service.dart';
@@ -2302,19 +2303,27 @@ class _LoansPageState extends State<LoansPage> {
                                           children: [
                                             const Text('APPLICANT NAME', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
                                             const SizedBox(height: 4),
-                                            Text(app['full_name'] ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 4,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
+                                              children: [
+                                                Text(app['full_name'] ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                                PartnerIdBadge(partnerId: (app['applicant_partner_id'] ?? '').toString()),
+                                              ],
+                                            ),
                                             const SizedBox(height: 6),
-                                            Row(
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 4,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
                                               children: [
                                                 const Icon(Icons.person_pin_outlined, size: 15, color: AppTheme.royalGold),
-                                                const SizedBox(width: 6),
-                                                Flexible(
-                                                  child: Text(
-                                                    'Referrer: $referrerName',
-                                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.royalGold),
-                                                    overflow: TextOverflow.ellipsis,
-                                                  ),
+                                                Text(
+                                                  'Referrer: $referrerName',
+                                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.royalGold),
                                                 ),
+                                                PartnerIdBadge(partnerId: (app['referrer_partner_id'] ?? '').toString()),
                                               ],
                                             ),
                                             const SizedBox(height: 6),

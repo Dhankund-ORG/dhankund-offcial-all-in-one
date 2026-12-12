@@ -105,6 +105,54 @@ function rowToRegistration(row) {
   return merged;
 }
 
+function resolveUserPartnerId(row) {
+  if (!row) return null;
+  const data = safeJson(row.data, {});
+  const role = String(row.role || data.role || '').trim().toLowerCase();
+  if (role === 'admin' || role === 'staff') return null;
+  const explicit = row.custom_id || data.customId || data.partnerId || data.customerId;
+  if (explicit && String(explicit).trim()) return String(explicit).trim();
+  const rawSeed = String(row.mobile || data.mobile || row.email || data.email || row.id || '').replace(/\D/g, '');
+  const suffix = (rawSeed.length >= 6)
+    ? rawSeed.slice(-6)
+    : String(row.id || '000000').replace(/[^a-zA-Z0-9]/g, '').slice(-6).padStart(6, '0').toUpperCase();
+  return role.includes('customer') ? ('CUST-' + suffix) : ('DK-PTR-' + suffix);
+}
+
+async function buildUserPartnerIdIndex(env) {
+  const rows = await all(env, 'SELECT id, email, mobile, role, custom_id, id_card_url, data FROM users');
+  const byId = new Map();
+  const byEmail = new Map();
+  const byMobile = new Map();
+  for (const u of rows || []) {
+    const pid = resolveUserPartnerId(u);
+    const info = {
+      id: u.id,
+      partnerId: pid,
+      idCardUrl: u.id_card_url || safeJson(u.data, {}).idCardUrl || null,
+    };
+    if (u.id) byId.set(String(u.id), info);
+    if (u.email) byEmail.set(String(u.email).trim().toLowerCase(), info);
+    const mob = String(u.mobile || '').replace(/\D/g, '').slice(-10);
+    if (mob.length === 10) byMobile.set(mob, info);
+  }
+  return { byId, byEmail, byMobile };
+}
+
+function lookupPartnerId(idx, { uid, email, mobile }) {
+  if (!idx) return null;
+  if (uid && idx.byId.has(String(uid))) return idx.byId.get(String(uid)).partnerId;
+  if (email) {
+    const em = String(email).trim().toLowerCase();
+    if (idx.byEmail.has(em)) return idx.byEmail.get(em).partnerId;
+  }
+  if (mobile) {
+    const mob = String(mobile).replace(/\D/g, '').slice(-10);
+    if (mob.length === 10 && idx.byMobile.has(mob)) return idx.byMobile.get(mob).partnerId;
+  }
+  return null;
+}
+
 function rowToUser(row) {
   const data = safeJson(row.data, {});
   function pick(col, key) { return (row[col] != null && row[col] !== '') ? row[col] : (data[key] != null ? data[key] : null); }
@@ -133,41 +181,22 @@ function rowToUser(row) {
     companyAddress: pick('company_address', 'companyAddress') || pick('office_address', 'officeAddress'),
     companyName: pick('company', 'companyName') || pick('company', 'company'),
     customId: (function() {
+      const cid = resolveUserPartnerId(row);
+      if (cid) return cid;
       const isCust = (row.role || data.role || '').toString().toLowerCase().includes('customer');
-      let cid = row.custom_id || data.customId || data.customerId || data.partnerId;
-      if (!cid) {
-        const rawSeed = (row.mobile || data.mobile || row.email || data.email || row.id || '').toString().replace(/\D/g, '');
-        const suffix = (rawSeed.length >= 6) ? rawSeed.slice(-6) : Math.floor(100000 + Math.random() * 900000).toString();
-        cid = isCust ? ('CUST-' + suffix) : ('DK-PTR-' + suffix);
-      }
-      return cid;
+      const rawSeed = (row.mobile || data.mobile || row.email || data.email || row.id || '').toString().replace(/\D/g, '');
+      const suffix = (rawSeed.length >= 6) ? rawSeed.slice(-6) : String(row.id || '000000').replace(/[^a-zA-Z0-9]/g, '').slice(-6).padStart(6, '0').toUpperCase();
+      return isCust ? ('CUST-' + suffix) : ('DK-PTR-' + suffix);
     })(),
     customerId: (function() {
       const isCust = (row.role || data.role || '').toString().toLowerCase().includes('customer');
-      if (isCust) {
-        let cid = row.custom_id || data.customId || data.customerId;
-        if (!cid) {
-          const rawSeed = (row.mobile || data.mobile || row.email || data.email || row.id || '').toString().replace(/\D/g, '');
-          const suffix = (rawSeed.length >= 6) ? rawSeed.slice(-6) : Math.floor(100000 + Math.random() * 900000).toString();
-          cid = 'CUST-' + suffix;
-        }
-        return cid;
-      }
-      return null;
+      return isCust ? resolveUserPartnerId(row) : null;
     })(),
     partnerId: (function() {
       const isCust = (row.role || data.role || '').toString().toLowerCase().includes('customer');
-      if (!isCust) {
-        let pid = row.custom_id || data.customId || data.partnerId;
-        if (!pid) {
-          const rawSeed = (row.mobile || data.mobile || row.email || data.email || row.id || '').toString().replace(/\D/g, '');
-          const suffix = (rawSeed.length >= 6) ? rawSeed.slice(-6) : Math.floor(100000 + Math.random() * 900000).toString();
-          pid = 'DK-PTR-' + suffix;
-        }
-        return pid;
-      }
-      return null;
+      return isCust ? null : resolveUserPartnerId(row);
     })(),
+    designation: row.designation || data.designation || (String(row.role || '').toLowerCase() === 'admin' ? 'Administrator' : (String(row.role || '').toLowerCase() === 'staff' ? 'Relationship Executive' : null)),
     sinceDate: row.created_at || data.createdAt || data.sinceDate || nowIso(),
     createdAt: row.created_at || data.createdAt || nowIso(),
     updatedAt: row.updated_at || data.updatedAt || row.created_at || nowIso(),
@@ -317,7 +346,8 @@ async function ensureBankPolicySchema(env) {
         'business_ownership_type', 'is_gst_required', 'is_itr_required',
         'is_udyam_required', 'is_current_account_required', 'bankings_considered',
         'approved_pincodes', 'one_pager_policy_url', 'status',
-        'uploaded_by_uid', 'uploaded_by_name', 'uploaded_by_mobile', 'rejection_reason'
+        'uploaded_by_uid', 'uploaded_by_name', 'uploaded_by_mobile', 'rejection_reason',
+        'banker_official_email', 'banker_id_card_url'
       ];
       for (const col of newCols) {
         if (!colNames.has(col)) {
@@ -404,11 +434,18 @@ async function ensureLoanSchema(env) {
 async function enrichLoans(env, rows) {
   if (!rows || !rows.length) return [];
   const [usersRows, refRows] = await Promise.all([
-    all(env, 'SELECT id, name, role, email FROM users'),
+    all(env, 'SELECT id, name, role, email, mobile, custom_id, data FROM users'),
     all(env, 'SELECT id, lead_id, referrer_id FROM referrals'),
   ]);
   const usersById = new Map();
-  for (const u of usersRows) usersById.set(u.id, u);
+  const usersByEmail = new Map();
+  const usersByMobile = new Map();
+  for (const u of usersRows) {
+    usersById.set(u.id, u);
+    if (u.email) usersByEmail.set(String(u.email).trim().toLowerCase(), u);
+    const mob = String(u.mobile || '').replace(/\D/g, '').slice(-10);
+    if (mob.length === 10) usersByMobile.set(mob, u);
+  }
   const refById = new Map();
   for (const r of refRows) refById.set(r.id, r);
 
@@ -425,6 +462,13 @@ async function enrichLoans(env, rows) {
     if (!o.referrer_name || o.referrer_name === effectiveReferrerId) {
       o.referrer_name = resolveReferrerName(effectiveReferrerId, usersById, o.referrer_name);
     }
+    const refUser = effectiveReferrerId ? usersById.get(effectiveReferrerId) : null;
+    o.referrer_partner_id = refUser ? resolveUserPartnerId(refUser) : null;
+    const appEmail = String(o.email || o.personal_email || '').trim().toLowerCase();
+    const appMob = String(o.mobile_number || '').replace(/\D/g, '').slice(-10);
+    const appUser = (appEmail && usersByEmail.get(appEmail)) || (appMob.length === 10 && usersByMobile.get(appMob)) || null;
+    o.applicant_partner_id = appUser ? resolveUserPartnerId(appUser) : null;
+    o.partner_id = o.applicant_partner_id || o.referrer_partner_id || null;
     return o;
   });
 }
@@ -464,6 +508,7 @@ async function ensureUserSchema(env) {
       if (!colNames.has('custom_id')) await run(env, 'ALTER TABLE users ADD COLUMN custom_id TEXT');
       if (!colNames.has('mpin_hash')) await run(env, 'ALTER TABLE users ADD COLUMN mpin_hash TEXT');
       if (!colNames.has('is_active')) await run(env, 'ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+      if (!colNames.has('designation')) await run(env, 'ALTER TABLE users ADD COLUMN designation TEXT');
     }
     userSchemaEnsured = true;
   } catch (err) {
@@ -556,6 +601,8 @@ function policyColumns(b) {
     bank_name: b.bank_name || null,
     banker_name: b.banker_name || null,
     banker_mobile: b.banker_mobile || null,
+    banker_official_email: b.banker_official_email || b.official_email || null,
+    banker_id_card_url: b.banker_id_card_url || b.id_card_url || null,
     office_address: b.office_address || null,
     l1_manager_name: b.l1_manager_name || null,
     l1_manager_mobile: b.l1_manager_mobile || null,
@@ -741,12 +788,14 @@ app.post('/api/v1/auth/login', async function (c) {
   }
   const token = await signSession({ sub: user.id, email: user.email, role: user.role, name: user.name, exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
   const refreshToken = await signSession({ sub: user.id, purpose: 'refresh', exp: Math.floor(Date.now() / 1000) + (90 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
-  return c.json({ token: token, refreshToken: refreshToken, user: { id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile || '' } });
+  const userDesignation = (user.designation && String(user.designation).trim()) || (String(user.role || '').toLowerCase() === 'admin' ? 'Administrator' : 'Relationship Executive');
+  return c.json({ token: token, refreshToken: refreshToken, user: { id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile || '', designation: userDesignation } });
 });
 
-app.get('/api/v1/auth/me', auth, async function (c) { const me = c.get('user'); const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]); if (!user) return c.json({ error: 'Not found' }, 404); if (user.is_active === 0 || user.is_active === false || user.is_active === '0') return c.json({ error: 'Account is deactivated' }, 403); return c.json({ id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile }); });
+app.get('/api/v1/auth/me', auth, async function (c) { await ensureUserSchema(c.env); const me = c.get('user'); const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]); if (!user) return c.json({ error: 'Not found' }, 404); if (user.is_active === 0 || user.is_active === false || user.is_active === '0') return c.json({ error: 'Account is deactivated' }, 403); const userDesignation = (user.designation && String(user.designation).trim()) || (String(user.role || '').toLowerCase() === 'admin' ? 'Administrator' : 'Relationship Executive'); return c.json({ id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile, designation: userDesignation }); });
 app.post('/api/v1/auth/logout', auth, function (c) { return c.json({ success: true }); });
 app.post('/api/v1/auth/refresh', async function (c) {
+  await ensureUserSchema(c.env);
   const b = await readJson(c);
   const rawRefresh = (b.refreshToken || b.refresh_token || '').toString().trim();
   if (!rawRefresh) return c.json({ error: 'Refresh token is required' }, 400);
@@ -761,7 +810,8 @@ app.post('/api/v1/auth/refresh', async function (c) {
   }
   const token = await signSession({ sub: user.id, email: user.email, role: user.role, name: user.name, exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
   const refreshToken = await signSession({ sub: user.id, purpose: 'refresh', exp: Math.floor(Date.now() / 1000) + (90 * 24 * 60 * 60) }, c.env.SESSION_SECRET || '');
-  return c.json({ token: token, refreshToken: refreshToken, user: { id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile || '' } });
+  const userDesignation = (user.designation && String(user.designation).trim()) || (String(user.role || '').toLowerCase() === 'admin' ? 'Administrator' : 'Relationship Executive');
+  return c.json({ token: token, refreshToken: refreshToken, user: { id: user.id, email: user.email, role: user.role, name: user.name, mobile: user.mobile || '', designation: userDesignation } });
 });
 
 function extractCount(row) {
@@ -1187,6 +1237,11 @@ app.post('/api/v1/registrations', auth, async function (c) {
   await ensureUserSchema(c.env);
   const me = c.get('user'); const b = await readJson(c); const role = roleKey(b.role || 'customer'); const now = nowIso();
   const details = b.details || {};
+  const existingUserForReg = await first(c.env, 'SELECT id_card_url FROM users WHERE id = ?', [me.sub]);
+  const effectiveIdCardUrl = String(details.idCardUrl || details.id_card_url || (existingUserForReg && existingUserForReg.id_card_url) || '').trim();
+  if (role === 'banker' && !effectiveIdCardUrl) {
+    return c.json({ error: 'Banker Identity Card upload is required for Banker registration.' }, 400);
+  }
   const data = Object.assign({}, details, { uid: me.sub, email: me.email, role: role, timestamp: now, signupOnly: false }); delete data.id; delete data.status;
   const regCols = { uid: me.sub, role: role, status: 'pending', data: JSON.stringify(data),
     name: details.name || null, mobile: details.mobile || null, email: details.email || me.email || null,
@@ -1272,8 +1327,14 @@ app.post('/api/v1/referrals', auth, async function (c) {
 app.get('/api/v1/statuses', auth, async function (c) {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   try { await run(c.env, 'DELETE FROM statuses WHERE timestamp < ?', [cutoff]); } catch (_) {}
-  const rows = await all(c.env, 'SELECT * FROM statuses WHERE timestamp >= ? ORDER BY timestamp DESC', [cutoff]);
-  return c.json(rows);
+  const [rows, pidIdx] = await Promise.all([
+    all(c.env, 'SELECT * FROM statuses WHERE timestamp >= ? ORDER BY timestamp DESC', [cutoff]),
+    buildUserPartnerIdIndex(c.env),
+  ]);
+  return c.json((rows || []).map(function (r) {
+    const pid = lookupPartnerId(pidIdx, { uid: r.uid, mobile: r.mobile });
+    return Object.assign({}, r, { partnerId: pid, customId: pid });
+  }));
 });
 app.post('/api/v1/statuses', auth, async function (c) {
   const me = c.get('user'); const b = await readJson(c); const user = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]); const data = user ? safeJson(user.data, {}) : {}; const id = randomId();
@@ -1292,9 +1353,16 @@ app.delete('/api/v1/statuses/:id', auth, async function (c) {
 
 app.get('/api/v1/news-feed', auth, async function (c) {
   await ensureNewsFeedSchema(c.env);
-  const rows = await all(c.env, 'SELECT * FROM news_feed ORDER BY timestamp DESC');
+  const [rows, pidIdx] = await Promise.all([
+    all(c.env, 'SELECT * FROM news_feed ORDER BY timestamp DESC'),
+    buildUserPartnerIdIndex(c.env),
+  ]);
   const withLikes = parseJsonList(rows, 'likes');
-  return c.json(parseJsonList(withLikes, 'comments'));
+  const parsed = parseJsonList(withLikes, 'comments');
+  return c.json(parsed.map(function (r) {
+    const pid = lookupPartnerId(pidIdx, { uid: r.uid, mobile: r.mobile });
+    return Object.assign({}, r, { partnerId: pid, customId: pid });
+  }));
 });
 app.post('/api/v1/news-feed', auth, async function (c) {
   await ensureNewsFeedSchema(c.env);
@@ -1431,8 +1499,18 @@ app.post('/api/v1/crm/share-file-banker', auth, async function (c) {
 
 app.get('/api/v1/crm/banker-shared-files', auth, async function (c) {
   await ensureBankerSharedFilesSchema(c.env);
-  const rows = await all(c.env, 'SELECT * FROM banker_shared_files ORDER BY created_at DESC');
-  return c.json(rows || []);
+  const [rows, pidIdx] = await Promise.all([
+    all(c.env, 'SELECT * FROM banker_shared_files ORDER BY created_at DESC'),
+    buildUserPartnerIdIndex(c.env),
+  ]);
+  return c.json((rows || []).map(function (r) {
+    const bankerPid = lookupPartnerId(pidIdx, { uid: r.banker_id, email: r.banker_email, mobile: r.banker_mobile });
+    const customerPid = lookupPartnerId(pidIdx, { email: r.customer_email, mobile: r.customer_mobile });
+    return Object.assign({}, r, {
+      banker_partner_id: bankerPid,
+      customer_partner_id: customerPid,
+    });
+  }));
 });
 
 function parsePolicyRupeeAmount(raw) {
@@ -1459,7 +1537,7 @@ app.get('/api/v1/crm/bankers-matching-policy', auth, async function (c) {
 
   const bankers = await all(
     c.env,
-    "SELECT id, name, mobile, email, company, bank_name, data FROM users WHERE lower(trim(coalesce(role, ''))) = 'banker' ORDER BY coalesce(updated_at, created_at) DESC"
+    "SELECT id, name, mobile, email, company, bank_name, role, custom_id, data FROM users WHERE lower(trim(coalesce(role, ''))) = 'banker' ORDER BY coalesce(updated_at, created_at) DESC"
   );
   const policies = await all(
     c.env,
@@ -1497,6 +1575,8 @@ app.get('/api/v1/crm/bankers-matching-policy', auth, async function (c) {
 
     return {
       banker_id: b.id,
+      partner_id: resolveUserPartnerId(b),
+      custom_id: resolveUserPartnerId(b),
       banker_name: b.name || bData.name || 'Banker',
       banker_mobile: b.mobile || bData.mobile || '',
       banker_email: b.email || '',
@@ -1897,7 +1977,14 @@ app.get('/api/v1/insurance-applications', auth, async function (c) {
   const me = c.get('user');
   let rows;
   if (isAdminRole(me.role)) {
-    rows = await all(c.env, 'SELECT * FROM insurance_applications ORDER BY created_at DESC');
+    const [allRows, pidIdx] = await Promise.all([
+      all(c.env, 'SELECT * FROM insurance_applications ORDER BY created_at DESC'),
+      buildUserPartnerIdIndex(c.env),
+    ]);
+    rows = (allRows || []).map(function (r) {
+      const pid = lookupPartnerId(pidIdx, { uid: r.user_id, email: r.email, mobile: r.mobile_number });
+      return Object.assign({}, r, { partner_id: pid, custom_id: pid });
+    });
   } else {
     rows = await all(c.env, 'SELECT * FROM insurance_applications WHERE user_id = ? ORDER BY created_at DESC', [me.sub]);
   }
@@ -2065,8 +2152,17 @@ app.get('/api/v1/registrations', requireAdmin, async function (c) {
   await syncMissingB2bRegistrations(c.env, { all, insertRow, safeJson, nowIso, randomId });
   const roles = expandRegistrationQueryRoles(c.req.query('role') || '');
   const placeholders = roles.map(function () { return '?'; }).join(', ');
-  const rows = await all(c.env, `SELECT * FROM registrations WHERE lower(trim(coalesce(role, ''))) IN (${placeholders}) ORDER BY created_at DESC`, roles);
-  return c.json(rows.map(rowToRegistration));
+  const [rows, pidIdx] = await Promise.all([
+    all(c.env, `SELECT * FROM registrations WHERE lower(trim(coalesce(role, ''))) IN (${placeholders}) ORDER BY created_at DESC`, roles),
+    buildUserPartnerIdIndex(c.env),
+  ]);
+  return c.json(rows.map(function (r) {
+    const reg = rowToRegistration(r);
+    const pid = lookupPartnerId(pidIdx, { uid: reg.uid, email: reg.email, mobile: reg.mobile }) || resolveUserPartnerId(r);
+    reg.partnerId = pid;
+    reg.customId = pid;
+    return reg;
+  }));
 });
 app.patch('/api/v1/registrations/:id', requireAdmin, async function (c) { const id = c.req.param('id'); const body = await readJson(c); const status = (body.status || 'pending').toString(); const uid = (body.uid || '').toString(); const role = (body.role || '').toString(); await updateRow(c.env, 'registrations', 'id', id, { status: status }); if (status.toLowerCase() === 'approved' && uid) { await upsertUserFromRegistration(c.env, uid, role, (body.userDetails && typeof body.userDetails === 'object') ? body.userDetails : {}); } return c.json({ success: true }); });
 app.delete('/api/v1/registrations/:id', requireAdmin, requirePrimaryAdmin, async function (c) { await run(c.env, 'DELETE FROM registrations WHERE id = ?', [c.req.param('id')]); return c.json({ success: true }); });
@@ -2176,7 +2272,7 @@ app.get('/api/v1/referrals', requireAdmin, async function (c) {
   await ensureReferralSchema(c.env);
   const [rows, usersRows] = await Promise.all([
     all(c.env, 'SELECT * FROM referrals ORDER BY created_at DESC'),
-    all(c.env, 'SELECT id, name, role, email FROM users'),
+    all(c.env, 'SELECT id, name, role, email, mobile, custom_id, data FROM users'),
   ]);
   const usersById = new Map();
   for (const u of usersRows) usersById.set(u.id, u);
@@ -2186,6 +2282,8 @@ app.get('/api/v1/referrals', requireAdmin, async function (c) {
       o.lead_id = formatLeadId(r.created_at ? new Date(r.created_at) : new Date(), rows.length - idx);
     }
     o.referrer_name = resolveReferrerName(o.referrer_id, usersById, null);
+    const refUser = o.referrer_id ? usersById.get(o.referrer_id) : null;
+    o.referrer_partner_id = refUser ? resolveUserPartnerId(refUser) : null;
     return o;
   });
   return c.json(boolify(mapped, ['consent_given']));
@@ -2295,8 +2393,18 @@ app.post('/api/v1/parse-pincodes', auth, async function (c) {
 // ---------- App Uploaded Policies (Review & Approval by Admin) ----------
 app.get('/api/v1/admin/app-uploaded-policies', requireAdmin, async function (c) {
   await ensureBankPolicySchema(c.env);
-  const rows = await all(c.env, "SELECT * FROM bank_policies WHERE status = 'pending_approval' ORDER BY updated_at DESC");
-  return c.json(rows);
+  const [rows, pidIdx] = await Promise.all([
+    all(c.env, "SELECT * FROM bank_policies WHERE status = 'pending_approval' ORDER BY updated_at DESC"),
+    buildUserPartnerIdIndex(c.env),
+  ]);
+  return c.json((rows || []).map(function (r) {
+    const pid = lookupPartnerId(pidIdx, { uid: r.uploaded_by_uid, mobile: r.uploaded_by_mobile || r.banker_mobile });
+    const uInfo = r.uploaded_by_uid ? pidIdx.byId.get(String(r.uploaded_by_uid)) : null;
+    return Object.assign({}, r, {
+      uploaded_by_partner_id: pid,
+      banker_id_card_url: r.banker_id_card_url || (uInfo && uInfo.idCardUrl) || null,
+    });
+  }));
 });
 
 app.patch('/api/v1/admin/bank-policies/:id/approve', requireAdmin, async function (c) {
@@ -2374,6 +2482,8 @@ app.get('/api/v1/banker/my-policy', auth, async function (c) {
     bank_name: bankName || (row && row.bank_name) || '',
     banker_name: (userRow && userRow.name) || (regRow && regRow.name) || me.name || '',
     banker_mobile: mobile,
+    banker_official_email: (row && row.banker_official_email) || (userRow && userRow.email) || (regRow && regRow.email) || me.email || '',
+    banker_id_card_url: (row && row.banker_id_card_url) || (userRow && userRow.id_card_url) || (regRow && regRow.id_card_url) || '',
     office_address: (userRow && (userRow.office_address || userRow.company_address)) || (regRow && regRow.office_address) || '',
     l1_manager_name: (userRow && userRow.manager_name) || (regRow && regRow.manager_name) || '',
     l1_manager_mobile: (userRow && userRow.manager_mobile) || (regRow && regRow.manager_mobile) || '',
@@ -2423,6 +2533,25 @@ app.post('/api/v1/banker/policy', auth, async function (c) {
 
   const merged = Object.assign({}, baseline || {}, existing || {}, b || {});
   if (lockedBankName) merged.bank_name = lockedBankName;
+  const officialEmail = String(
+    merged.banker_official_email || merged.official_email || ''
+  ).trim().toLowerCase();
+  if (!officialEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(officialEmail)) {
+    return c.json({ error: 'Valid Official Bank Email ID is required to update bank policy.' }, 400);
+  }
+  const bankerIdCardUrl = String(
+    merged.banker_id_card_url ||
+    merged.id_card_url ||
+    (userRow && userRow.id_card_url) ||
+    (regRow && regRow.id_card_url) ||
+    ''
+  ).trim();
+  if (!bankerIdCardUrl) {
+    return c.json({ error: 'Banker Identity Card upload is required to update bank policy.' }, 400);
+  }
+  merged.banker_official_email = officialEmail;
+  merged.banker_id_card_url = bankerIdCardUrl;
+
   const cols = policyColumns(merged);
   cols.status = 'pending_approval';
   cols.uploaded_by_uid = me.sub;
@@ -2430,12 +2559,24 @@ app.post('/api/v1/banker/policy', auth, async function (c) {
   cols.uploaded_by_mobile = b.banker_mobile || (userRow && userRow.mobile) || me.mobile || null;
   cols.rejection_reason = null;
 
-  // If the banker's profile didn't have company/bank_name set yet, save it to their profile too
-  if (b.bank_name && (!userRow || (!userRow.company && !userRow.bank_name))) {
-    try {
-      await mergeUserData(c.env, me.sub, { company: String(b.bank_name).trim(), companyName: String(b.bank_name).trim() });
-    } catch (_) {}
-  }
+  // Sync banker bank name & ID card back to their profile/registration if newly provided.
+  try {
+    const profilePatch = {};
+    if (b.bank_name && (!userRow || (!userRow.company && !userRow.bank_name))) {
+      profilePatch.company = String(b.bank_name).trim();
+      profilePatch.companyName = String(b.bank_name).trim();
+    }
+    if (bankerIdCardUrl && (!userRow || !userRow.id_card_url)) {
+      profilePatch.idCardUrl = bankerIdCardUrl;
+      await updateRow(c.env, 'users', 'id', me.sub, { id_card_url: bankerIdCardUrl, updated_at: nowIso() });
+      if (regRow && regRow.id) {
+        await updateRow(c.env, 'registrations', 'id', regRow.id, { id_card_url: bankerIdCardUrl });
+      }
+    }
+    if (Object.keys(profilePatch).length > 0) {
+      await mergeUserData(c.env, me.sub, profilePatch);
+    }
+  } catch (_) {}
 
   if (existing) {
     await updateRow(c.env, 'bank_policies', 'id', existing.id, cols);

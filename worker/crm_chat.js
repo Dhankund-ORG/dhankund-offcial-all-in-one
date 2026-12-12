@@ -246,15 +246,17 @@ export function registerCrmChatRoutes(app, deps) {
   app.get('/api/v1/crm-staff', requireAdmin, requireActiveStaff, requireSuperAdmin, async function (c) {
     const rows = await all(
       c.env,
-      "SELECT id, email, name, mobile, role, is_active, created_at, updated_at FROM users WHERE lower(role) IN ('admin', 'staff') ORDER BY created_at ASC"
+      "SELECT id, email, name, mobile, role, designation, is_active, created_at, updated_at FROM users WHERE lower(role) IN ('admin', 'staff') ORDER BY created_at ASC"
     );
     return c.json(rows.map(function (r) {
+      const roleLower = (r.role || 'staff').toLowerCase();
       return {
         id: r.id,
         email: r.email || '',
         name: r.name || '',
         mobile: r.mobile || '',
-        role: (r.role || 'staff').toLowerCase(),
+        role: roleLower,
+        designation: (r.designation && String(r.designation).trim()) || (roleLower === 'admin' ? 'Administrator' : 'Relationship Executive'),
         is_active: isUserActiveRow(r),
         created_at: r.created_at || null,
         updated_at: r.updated_at || null,
@@ -327,6 +329,9 @@ export function registerCrmChatRoutes(app, deps) {
     if (b.mobile !== undefined) {
       patch.mobile = String(b.mobile || '').trim().slice(0, 32) || null;
     }
+    if (b.designation !== undefined) {
+      patch.designation = String(b.designation || '').trim().slice(0, 120) || null;
+    }
     if (b.role !== undefined) {
       const newRole = String(b.role || '').trim().toLowerCase() === 'admin' ? 'admin' : 'staff';
       if (String(targetId) === String(me.id) && newRole !== 'admin') {
@@ -351,7 +356,8 @@ export function registerCrmChatRoutes(app, deps) {
     if (patch.is_active === 0) {
       await disconnectUserSockets(c.env, targetId);
     }
-    const fresh = await first(c.env, 'SELECT id, email, name, mobile, role, is_active, created_at, updated_at FROM users WHERE id = ?', [targetId]);
+    const fresh = await first(c.env, 'SELECT id, email, name, mobile, role, designation, is_active, created_at, updated_at FROM users WHERE id = ?', [targetId]);
+    const freshRole = (fresh.role || 'staff').toLowerCase();
     return c.json({
       success: true,
       employee: {
@@ -359,7 +365,8 @@ export function registerCrmChatRoutes(app, deps) {
         email: fresh.email || '',
         name: fresh.name || '',
         mobile: fresh.mobile || '',
-        role: (fresh.role || 'staff').toLowerCase(),
+        role: freshRole,
+        designation: (fresh.designation && String(fresh.designation).trim()) || (freshRole === 'admin' ? 'Administrator' : 'Relationship Executive'),
         is_active: isUserActiveRow(fresh),
         created_at: fresh.created_at || null,
         updated_at: fresh.updated_at || null,

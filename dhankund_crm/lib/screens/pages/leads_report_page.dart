@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../widgets/secure_delete_dialog.dart';
@@ -485,16 +486,27 @@ class _LeadsReportPageState extends State<LeadsReportPage> {
                                                     child: Text('LEAD ID: ${lead['lead_id']}', style: const TextStyle(fontSize: 11, color: Color(0xFF4A3AFF), fontWeight: FontWeight.bold)),
                                                   ),
                                                 Text(lead['full_name'] ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textPrimary)),
+                                                PartnerIdBadge(partnerId: (lead['applicant_partner_id'] ?? '').toString()),
                                               ],
                                             ),
                                             const SizedBox(height: 8),
                                             Wrap(
                                               spacing: 12,
                                               runSpacing: 4,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
                                               children: [
                                                 Text('Amount: ₹${lead['loan_amount'] ?? '0'}', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
                                                 if ((lead['referrer_name'] ?? '').toString().isNotEmpty)
-                                                  Text('Referrer: ${lead['referrer_name']}', style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.w600, fontSize: 13)),
+                                                  Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      Text('Referrer: ${lead['referrer_name']}', style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.w600, fontSize: 13)),
+                                                      if ((lead['referrer_partner_id'] ?? '').toString().isNotEmpty) ...[
+                                                        const SizedBox(width: 6),
+                                                        PartnerIdBadge(partnerId: lead['referrer_partner_id'].toString()),
+                                                      ],
+                                                    ],
+                                                  ),
                                                 Text('CIBIL: ${lead['applicant_cibil']}', style: TextStyle(color: (lead['applicant_cibil'] ?? 0) >= 700 ? AppTheme.emeraldGreen : Colors.orange, fontWeight: FontWeight.bold, fontSize: 13)),
                                                 if (lead['pan_number'] != null)
                                                   Text('PAN: ${lead['pan_number']}', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),

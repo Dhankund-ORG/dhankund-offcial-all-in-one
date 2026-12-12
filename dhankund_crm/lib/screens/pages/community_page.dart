@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import '../../widgets/glass_card.dart';
 
 class CommunityPage extends StatefulWidget {
@@ -423,7 +424,15 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
                       style: const TextStyle(color: AppTheme.royalGold, fontWeight: FontWeight.bold),
                     ),
                   ),
-                  title: Text(feed['name'] ?? 'User Post', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  title: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(feed['name'] ?? 'User Post', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      PartnerIdBadge(partnerId: extractPartnerId(feed)),
+                    ],
+                  ),
                   subtitle: Text('${feed['role'] ?? 'DSA'} | ${feed['company'] ?? 'N/A'}'),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -525,10 +534,18 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      status['name'] ?? 'User',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                      overflow: TextOverflow.ellipsis,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          status['name'] ?? 'User',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        PartnerIdBadge(partnerId: extractPartnerId(status), fontSize: 9.5),
+                      ],
                     ),
                   ),
                   IconButton(

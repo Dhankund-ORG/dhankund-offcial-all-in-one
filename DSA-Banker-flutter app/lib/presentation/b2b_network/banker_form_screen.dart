@@ -60,6 +60,15 @@ class _BankerFormScreenState extends State<BankerFormScreen> {
 
   Future<void> _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_idCardUrl == null || _idCardUrl!.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please upload your Banker Identity Card (Required).'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     setState(() => _isLoading = true);
     try {
       final details = {
@@ -88,13 +97,13 @@ class _BankerFormScreenState extends State<BankerFormScreen> {
       appBar: AppBar(title: const Text('Banker Registration', style: TextStyle(fontWeight: FontWeight.bold)), centerTitle: true, backgroundColor: Colors.transparent, elevation: 0),
       body: SingleChildScrollView(padding: const EdgeInsets.all(20.0), child: Form(key: _formKey, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _buildSectionTitle('Personal Details'),
-        _buildFieldLabel('Name *'), _buildTextField(_nameController, 'Enter full name', Icons.person),
-        _buildFieldLabel('Mobile No. *'), _buildTextField(_mobileController, 'Enter mobile number', Icons.phone, keyboardType: TextInputType.phone),
-        _buildFieldLabel('Mail ID *'), _buildTextField(_emailController, 'Enter email address', Icons.email, keyboardType: TextInputType.emailAddress),
+        _buildFieldLabel('Name *'), _buildTextField(_nameController, 'Enter full name', Icons.person, isRequired: true),
+        _buildFieldLabel('Mobile No. *'), _buildTextField(_mobileController, 'Enter mobile number', Icons.phone, keyboardType: TextInputType.phone, isRequired: true),
+        _buildFieldLabel('Official Mail ID *'), _buildTextField(_emailController, 'Enter official email address', Icons.email, keyboardType: TextInputType.emailAddress, isRequired: true, isEmail: true),
         _buildFieldLabel('Gender *'), _buildDropdownField(_selectedGender, _genders, 'Select Gender', (val) => setState(() => _selectedGender = val)),
         _buildFieldLabel('Nominee Name'), _buildTextField(_nomineeNameController, 'Enter nominee name', Icons.person_outline),
         const SizedBox(height: 16),
-        FileUploadWidget(label: 'Upload Banker ID Card (Optional)', storagePath: 'banker_ids', onUploadComplete: (url) => setState(() => _idCardUrl = url)),
+        FileUploadWidget(label: 'Upload Banker ID Card * (Required)', storagePath: 'banker_ids', onUploadComplete: (url) => setState(() => _idCardUrl = url)),
         const SizedBox(height: 24),
         _buildSectionTitle('Professional Info'),
         _buildFieldLabel('Company Name'), _buildTextField(_companyController, 'Enter company name', Icons.business),
@@ -124,8 +133,8 @@ class _BankerFormScreenState extends State<BankerFormScreen> {
 
   Widget _buildSectionTitle(String title) => Padding(padding: const EdgeInsets.symmetric(vertical: 12.0), child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF4A3AFF))));
   Widget _buildFieldLabel(String label) => Padding(padding: const EdgeInsets.only(bottom: 8.0, top: 8.0), child: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.black87)));
-  Widget _buildTextField(TextEditingController controller, String hint, IconData icon, {TextInputType keyboardType = TextInputType.text, int maxLines = 1}) {
-    return Container(margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5, offset: const Offset(0, 2))]), child: TextFormField(controller: controller, keyboardType: keyboardType, maxLines: maxLines, decoration: InputDecoration(hintText: hint, prefixIcon: Icon(icon, color: const Color(0xFF4A3AFF), size: 20), border: InputBorder.none, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16)), validator: (value) => (hint.contains('*') && (value == null || value.isEmpty)) ? 'This field is required' : null));
+  Widget _buildTextField(TextEditingController controller, String hint, IconData icon, {TextInputType keyboardType = TextInputType.text, int maxLines = 1, bool isRequired = false, bool isEmail = false}) {
+    return Container(margin: const EdgeInsets.only(bottom: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5, offset: const Offset(0, 2))]), child: TextFormField(controller: controller, keyboardType: keyboardType, maxLines: maxLines, decoration: InputDecoration(hintText: hint, prefixIcon: Icon(icon, color: const Color(0xFF4A3AFF), size: 20), border: InputBorder.none, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16)), validator: (value) { final v = (value ?? '').trim(); if ((isRequired || hint.contains('*')) && v.isEmpty) return 'This field is required'; if (isEmail && v.isNotEmpty && !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v)) return 'Enter a valid email address'; return null; }));
   }
   Widget _buildDropdownField(String? value, List<String> items, String hint, Function(String?) onChanged) {
     return Container(margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5, offset: const Offset(0, 2))]), child: DropdownButtonHideUnderline(child: DropdownButtonFormField<String>(value: value, hint: Text(hint), items: items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(), onChanged: onChanged, decoration: const InputDecoration(border: InputBorder.none), validator: (val) => val == null ? 'Please select an option' : null)));

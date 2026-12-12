@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../widgets/loan_category_multi_select.dart';
+import '../../widgets/document_actions.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
 class AppUploadedPoliciesPage extends StatefulWidget {
@@ -1316,10 +1318,50 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                               ],
                                             ),
                                             const SizedBox(height: 6),
-                                            Text(
-                                              'Uploaded by Banker: $bankerName ($bankerMobile)${officeAddress.toString().isNotEmpty ? " • Branch: $officeAddress" : ""}',
-                                              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 4,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
+                                              children: [
+                                                Text(
+                                                  'Uploaded by Banker: $bankerName ($bankerMobile)${officeAddress.toString().isNotEmpty ? " • Branch: $officeAddress" : ""}',
+                                                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
+                                                ),
+                                                PartnerIdBadge(partnerId: extractPartnerId(p, extraKeys: ['uploaded_by_partner_id'])),
+                                              ],
                                             ),
+                                            if ((p['banker_official_email'] ?? '').toString().trim().isNotEmpty ||
+                                                (p['banker_id_card_url'] ?? '').toString().trim().isNotEmpty) ...[
+                                              const SizedBox(height: 6),
+                                              Wrap(
+                                                spacing: 10,
+                                                runSpacing: 6,
+                                                crossAxisAlignment: WrapCrossAlignment.center,
+                                                children: [
+                                                  if ((p['banker_official_email'] ?? '').toString().trim().isNotEmpty)
+                                                    _buildBadge(
+                                                      'Official Mail: ${p['banker_official_email']}',
+                                                      fg: PolicyPalette.infoFg,
+                                                      bg: PolicyPalette.infoBg,
+                                                      border: PolicyPalette.infoBorder,
+                                                    ),
+                                                  if ((p['banker_id_card_url'] ?? '').toString().trim().isNotEmpty)
+                                                    InkWell(
+                                                      onTap: () => openDocumentLink(
+                                                        context,
+                                                        ApiClient.resolveMediaUrl(p['banker_id_card_url']) ??
+                                                            p['banker_id_card_url'].toString(),
+                                                      ),
+                                                      child: _buildBadge(
+                                                        'View Banker ID Card ↗',
+                                                        fg: PolicyPalette.positiveFg,
+                                                        bg: PolicyPalette.positiveBg,
+                                                        border: PolicyPalette.positiveBorder,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ],
                                             if (l1Name.toString().isNotEmpty || l2Name.toString().isNotEmpty) ...[
                                               const SizedBox(height: 2),
                                               Text(
