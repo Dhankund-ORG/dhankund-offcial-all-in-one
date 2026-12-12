@@ -586,6 +586,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                   );
                 }
 
+                final url = result.url;
                 final hasImageBytes = result.isImage && result.bytes != null && result.bytes!.isNotEmpty;
 
                 return SingleChildScrollView(
@@ -610,7 +611,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                                 result.bytes!,
                                 fit: BoxFit.contain,
                                 errorBuilder: (_, __, ___) => Image.network(
-                                  result.url,
+                                  url,
                                   fit: BoxFit.contain,
                                   errorBuilder: (_, __, ___) => const Padding(
                                     padding: EdgeInsets.all(24),
@@ -630,7 +631,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Image.network(
-                            result.url,
+                            url,
                             fit: BoxFit.contain,
                             errorBuilder: (_, __, ___) => const Padding(
                               padding: EdgeInsets.all(24),
@@ -675,7 +676,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                         alignment: WrapAlignment.center,
                         children: [
                           ElevatedButton.icon(
-                            onPressed: () => openDocumentLink(context, result.url),
+                            onPressed: () => openDocumentLink(context, url),
                             icon: const Icon(Icons.open_in_new, size: 16),
                             label: const Text('Open / Download Proof'),
                             style: ElevatedButton.styleFrom(
@@ -684,7 +685,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                             ),
                           ),
                           OutlinedButton.icon(
-                            onPressed: () => copyDocumentLink(context, result.url),
+                            onPressed: () => copyDocumentLink(context, url),
                             icon: const Icon(Icons.copy, size: 16),
                             label: const Text('Copy Link'),
                           ),
