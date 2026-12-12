@@ -29,6 +29,7 @@ export async function ensureEmployeeTargetsSchema(env) {
       target_leads INTEGER NOT NULL DEFAULT 0,
       target_conversions INTEGER NOT NULL DEFAULT 0,
       target_loan_amount REAL NOT NULL DEFAULT 0,
+      target_salary REAL NOT NULL DEFAULT 0,
       notes TEXT,
       status TEXT NOT NULL DEFAULT 'active',
       assigned_by TEXT,
@@ -36,6 +37,15 @@ export async function ensureEmployeeTargetsSchema(env) {
       created_at TEXT,
       updated_at TEXT
     )`);
+    try {
+      const cols = await all(env, 'PRAGMA table_info(employee_targets)');
+      const colNames = new Set((cols || []).map(function (c) { return String(c.name || '').toLowerCase(); }));
+      if (colNames.size > 0 && !colNames.has('target_salary')) {
+        await run(env, 'ALTER TABLE employee_targets ADD COLUMN target_salary REAL NOT NULL DEFAULT 0');
+      }
+    } catch (migErr) {
+      console.error('ensureEmployeeTargetsSchema column migration warning:', migErr && migErr.message);
+    }
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_employee_targets_employee ON employee_targets (employee_id, start_date, end_date)');
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_employee_targets_period ON employee_targets (period_type, status)');
     employeeTargetsSchemaEnsured = true;
@@ -170,6 +180,12 @@ export function normalizeEmployeeTargetInput(body, options) {
     out.target_loan_amount = v;
   }
 
+  if (!opts.partial || b.target_salary !== undefined) {
+    const v = parseNonNegativeNumber(b.target_salary, true);
+    if (v === null) return { error: 'target_salary must be a non-negative number' };
+    out.target_salary = v;
+  }
+
   if (!opts.partial) {
     if (
       (out.target_calls || 0) === 0 &&
@@ -267,6 +283,7 @@ export function computeTargetProgress(targetRow, allLeads) {
     target_leads: Number(targetRow.target_leads) || 0,
     target_conversions: Number(targetRow.target_conversions) || 0,
     target_loan_amount: Number(targetRow.target_loan_amount) || 0,
+    target_salary: Number(targetRow.target_salary) || 0,
     achieved_calls: workedCalls,
     achieved_leads: assignedLeads,
     achieved_conversions: convertedLeads,
@@ -289,6 +306,80 @@ function isUserActive(row) {
   if (!row) return false;
   if (row.is_active === 0 || row.is_active === false || row.is_active === '0') return false;
   return true;
+}
+
+function defaultDesignationForRole(role) {
+  return String(role || '').trim().toLowerCase() === 'admin' ? 'Administrator' : 'Relationship Executive';
+}
+
+export function computeCurrentMonthSnapshot(enrichedTargets, refDate) {
+  const now = refDate instanceof Date ? refDate : new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const lastDay = new Date(Date.UTC(y, now.getUTCMonth() + 1, 0)).getUTCDate();
+  const monthStart = y + '-' + m + '-01';
+  const monthEnd = y + '-' + m + '-' + String(lastDay).padStart(2, '0');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthLabel = months[now.getUTCMonth()] + ' ' + y;
+
+  const list = (Array.isArray(enrichedTargets) ? enrichedTargets : []).filter(function (t) {
+    if (!t || String(t.status || '').toLowerCase() === 'archived') return false;
+    const s = String(t.start_date || '');
+    const e = String(t.end_date || '');
+    if (!s || !e) return false;
+    return s <= monthEnd && e >= monthStart;
+  });
+
+  let targetCalls = 0;
+  let achievedCalls = 0;
+  let targetLeads = 0;
+  let achievedLeads = 0;
+  let targetConversions = 0;
+  let achievedConversions = 0;
+  let targetLoanAmount = 0;
+  let achievedLoanAmount = 0;
+  let targetSalary = 0;
+
+  for (const t of list) {
+    targetCalls += Number(t.target_calls) || 0;
+    achievedCalls += Number(t.achieved_calls) || 0;
+    targetLeads += Number(t.target_leads) || 0;
+    achievedLeads += Number(t.achieved_leads) || 0;
+    targetConversions += Number(t.target_conversions) || 0;
+    achievedConversions += Number(t.achieved_conversions) || 0;
+    targetLoanAmount += Number(t.target_loan_amount) || 0;
+    achievedLoanAmount += Number(t.achieved_loan_amount) || 0;
+    targetSalary += Number(t.target_salary) || 0;
+  }
+
+  const pcts = [
+    calcPct(achievedCalls, targetCalls),
+    calcPct(achievedLeads, targetLeads),
+    calcPct(achievedConversions, targetConversions),
+    calcPct(achievedLoanAmount, targetLoanAmount),
+  ].filter(function (v) { return v !== null; });
+
+  const overallPct = pcts.length > 0
+    ? Math.round((pcts.reduce(function (acc, v) { return acc + Math.min(v, 100); }, 0) / pcts.length) * 10) / 10
+    : 0;
+
+  return {
+    month_label: monthLabel,
+    month_start: monthStart,
+    month_end: monthEnd,
+    has_target: list.length > 0,
+    targets_count: list.length,
+    target_calls: targetCalls,
+    achieved_calls: achievedCalls,
+    target_leads: targetLeads,
+    achieved_leads: achievedLeads,
+    target_conversions: targetConversions,
+    achieved_conversions: achievedConversions,
+    target_loan_amount: Math.round(targetLoanAmount * 100) / 100,
+    achieved_loan_amount: Math.round(achievedLoanAmount * 100) / 100,
+    target_salary: Math.round(targetSalary * 100) / 100,
+    overall_pct: overallPct,
+  };
 }
 
 export function registerEmployeeTargetsRoutes(app, deps) {
@@ -314,7 +405,7 @@ export function registerEmployeeTargetsRoutes(app, deps) {
     const includeAdmin = (c.req.query('include_admin') || '').trim() === '1';
     const userRows = await all(
       c.env,
-      "SELECT id, email, name, mobile, role, is_active, created_at FROM users WHERE lower(role) IN ('staff', 'admin') ORDER BY created_at ASC, name ASC"
+      "SELECT id, email, name, mobile, role, designation, is_active, created_at FROM users WHERE lower(role) IN ('staff', 'admin') ORDER BY created_at ASC, name ASC"
     );
     const leadRows = await all(
       c.env,
@@ -348,12 +439,64 @@ export function registerEmployeeTargetsRoutes(app, deps) {
         email: r.email || '',
         mobile: r.mobile || '',
         role: roleLower,
+        designation: (r.designation && String(r.designation).trim()) || defaultDesignationForRole(roleLower),
         assigned_leads_count: sameKey ? byId.total : (byId.total + byEmail.total),
         pending_calling_count: sameKey ? byId.pending : (byId.pending + byEmail.pending),
         converted_leads_count: sameKey ? byId.converted : (byId.converted + byEmail.converted),
       });
     }
     return c.json(employees);
+  });
+
+  // Allow main Administrator (dhankundloans@gmail.com) to update any employee's name and designation.
+  app.patch('/api/v1/crm-employees/:id', requireAdmin, requirePrimaryAdminForTargets, async function (c) {
+    await ensureUserSchema(c.env);
+    const id = c.req.param('id');
+    const existing = await first(
+      c.env,
+      "SELECT id, name, email, mobile, role, designation, is_active FROM users WHERE id = ? AND lower(role) IN ('staff', 'admin')",
+      [id]
+    );
+    if (!existing) return c.json({ error: 'Employee not found' }, 404);
+
+    const b = await readJson(c);
+    const patch = { updated_at: nowIso() };
+    if (b.name !== undefined) {
+      const name = String(b.name || '').trim().slice(0, 120);
+      if (!name) return c.json({ error: 'Employee name cannot be empty' }, 400);
+      patch.name = name;
+    }
+    if (b.designation !== undefined) {
+      patch.designation = String(b.designation || '').trim().slice(0, 120) || null;
+    }
+    if (b.mobile !== undefined) {
+      patch.mobile = String(b.mobile || '').trim().slice(0, 32) || null;
+    }
+
+    await updateRow(c.env, 'users', 'id', id, patch);
+    if (patch.name) {
+      try {
+        await run(c.env, 'UPDATE employee_targets SET employee_name = ? WHERE employee_id = ?', [patch.name, id]);
+        await run(c.env, 'UPDATE daily_leads SET assigned_to_name = ? WHERE assigned_to = ?', [patch.name, id]);
+      } catch (_) {}
+    }
+
+    const fresh = await first(
+      c.env,
+      'SELECT id, name, email, mobile, role, designation, is_active FROM users WHERE id = ?',
+      [id]
+    );
+    return c.json({
+      success: true,
+      employee: {
+        id: fresh.id,
+        name: fresh.name || fresh.email || 'Employee',
+        email: fresh.email || '',
+        mobile: fresh.mobile || '',
+        role: String(fresh.role || 'staff').toLowerCase(),
+        designation: (fresh.designation && String(fresh.designation).trim()) || defaultDesignationForRole(fresh.role),
+      },
+    });
   });
 
   // Get employee targets + live progress.
@@ -414,6 +557,7 @@ export function registerEmployeeTargetsRoutes(app, deps) {
       total_achieved_conversions: 0,
       total_target_loan_amount: 0,
       total_achieved_loan_amount: 0,
+      total_target_salary: 0,
     };
 
     for (const item of enriched) {
@@ -426,34 +570,41 @@ export function registerEmployeeTargetsRoutes(app, deps) {
       summary.total_achieved_conversions += item.achieved_conversions;
       summary.total_target_loan_amount += item.target_loan_amount;
       summary.total_achieved_loan_amount += item.achieved_loan_amount;
+      summary.total_target_salary += item.target_salary;
     }
 
     let employees = [];
     if (isPrimary) {
       const staffRows = await all(
         c.env,
-        "SELECT id, email, name, mobile, role, is_active FROM users WHERE lower(role) = 'staff' ORDER BY created_at ASC, name ASC"
+        "SELECT id, email, name, mobile, role, designation, is_active FROM users WHERE lower(role) = 'staff' ORDER BY created_at ASC, name ASC"
       );
       employees = (staffRows || []).filter(isUserActive).map(function (u) {
         const empTargets = enriched.filter(function (t) { return t.employee_id === u.id; });
         const empAssignedLeads = (leadRows || []).filter(function (l) {
           return leadMatchesEmployee(l, u.id, u.email);
         });
+        const empMonth = computeCurrentMonthSnapshot(empTargets);
         return {
           id: u.id,
           name: u.name || u.email || 'Employee',
           email: u.email || '',
           mobile: u.mobile || '',
+          designation: (u.designation && String(u.designation).trim()) || defaultDesignationForRole(u.role),
           active_targets_count: empTargets.filter(function (t) { return t.status === 'active'; }).length,
           total_assigned_leads: empAssignedLeads.length,
+          current_month: empMonth,
         };
       });
     }
+
+    const currentMonth = computeCurrentMonthSnapshot(enriched);
 
     return c.json({
       is_primary_admin: isPrimary,
       viewer_email: me.email || '',
       summary: summary,
+      current_month: currentMonth,
       employees: employees,
       targets: enriched,
     });
@@ -510,6 +661,7 @@ export function registerEmployeeTargetsRoutes(app, deps) {
         target_leads: parsed.data.target_leads,
         target_conversions: parsed.data.target_conversions,
         target_loan_amount: parsed.data.target_loan_amount,
+        target_salary: parsed.data.target_salary || 0,
         notes: parsed.data.notes || null,
         status: parsed.data.status || 'active',
         assigned_by: me.sub || 'primary_admin',

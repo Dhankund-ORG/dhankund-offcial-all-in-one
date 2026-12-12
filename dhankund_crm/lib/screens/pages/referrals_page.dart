@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../referral_payout.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
@@ -1056,9 +1057,17 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                         ],
                                         Text('Candidate: ${ref['friend_email'] ?? 'N/A'} | ${ref['friend_mobile'] ?? 'N/A'}'),
                                         const SizedBox(height: 4),
-                                        Text(
-                                          'Referrer: $referrerName',
-                                          style: const TextStyle(color: AppTheme.goldAccent, fontWeight: FontWeight.w500),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              'Referrer: $referrerName',
+                                              style: const TextStyle(color: AppTheme.goldAccent, fontWeight: FontWeight.w500),
+                                            ),
+                                            PartnerIdBadge(partnerId: (ref['referrer_partner_id'] ?? '').toString()),
+                                          ],
                                         ),
                                       ],
                                     ),

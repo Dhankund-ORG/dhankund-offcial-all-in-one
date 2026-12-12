@@ -20,6 +20,7 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
   bool _isUploadingDoc = false;
+  bool _isUploadingIdCard = false;
   bool _isExistingPolicy = false;
   bool _isBankNameLocked = false;
   String? _existingPolicyId;
@@ -27,11 +28,14 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
   String? _rejectionReason;
   String? _onePagerDocUrl;
   String? _onePagerDocName;
+  String? _bankerIdCardUrl;
+  String? _bankerIdCardName;
   List<Map<String, dynamic>> _allMyPolicies = [];
 
   late final TextEditingController _bankNameController;
   late final TextEditingController _bankerNameController;
   late final TextEditingController _bankerMobileController;
+  late final TextEditingController _bankerOfficialEmailController;
   late final TextEditingController _officeAddressController;
   late final TextEditingController _l1NameController;
   late final TextEditingController _l1MobileController;
@@ -121,12 +125,19 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
     final bankName = (profile['company'] ?? profile['companyName'] ?? profile['bank_name'] ?? '').toString().trim();
     final bankerName = (profile['name'] ?? ApiClient.currentUserName ?? '').toString();
     final bankerMobile = (profile['mobile'] ?? ApiClient.currentUserMobile ?? '').toString();
+    final bankerEmail = (profile['officialEmail'] ?? profile['official_email'] ?? profile['email'] ?? '').toString().trim();
+    final existingIdCard = (profile['idCardUrl'] ?? profile['id_card_url'] ?? '').toString().trim();
     final officeAddr = (profile['officeAddress'] ?? profile['office_address'] ?? profile['companyAddress'] ?? '').toString();
 
     _isBankNameLocked = bankName.isNotEmpty && bankName != 'Partner Bank' && bankName != 'Not provided';
     _bankNameController = TextEditingController(text: _isBankNameLocked ? bankName : '');
     _bankerNameController = TextEditingController(text: bankerName);
     _bankerMobileController = TextEditingController(text: bankerMobile);
+    _bankerOfficialEmailController = TextEditingController(text: bankerEmail);
+    if (existingIdCard.isNotEmpty) {
+      _bankerIdCardUrl = existingIdCard;
+      _bankerIdCardName = existingIdCard.split('/').last;
+    }
     _officeAddressController = TextEditingController(text: officeAddr);
     _l1NameController = TextEditingController(text: (profile['managerName'] ?? profile['manager_name'] ?? '').toString());
     _l1MobileController = TextEditingController(text: (profile['managerMobile'] ?? profile['manager_mobile'] ?? '').toString());
@@ -172,6 +183,13 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
     }
     _bankerNameController.text = existing['banker_name'] ?? _bankerNameController.text;
     _bankerMobileController.text = existing['banker_mobile'] ?? _bankerMobileController.text;
+    if ((existing['banker_official_email'] ?? '').toString().trim().isNotEmpty) {
+      _bankerOfficialEmailController.text = existing['banker_official_email'].toString().trim();
+    }
+    if ((existing['banker_id_card_url'] ?? '').toString().trim().isNotEmpty) {
+      _bankerIdCardUrl = existing['banker_id_card_url'].toString().trim();
+      _bankerIdCardName = _bankerIdCardUrl!.split('/').last;
+    }
     _officeAddressController.text = existing['office_address'] ?? _officeAddressController.text;
     _l1NameController.text = existing['l1_manager_name'] ?? _l1NameController.text;
     _l1MobileController.text = existing['l1_manager_mobile'] ?? _l1MobileController.text;
@@ -292,6 +310,14 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
         }
         if (_bankerMobileController.text.isEmpty && (bankerInfo['banker_mobile'] ?? '').toString().isNotEmpty) {
           _bankerMobileController.text = bankerInfo['banker_mobile'].toString();
+        }
+        if (_bankerOfficialEmailController.text.isEmpty && (bankerInfo['banker_official_email'] ?? '').toString().isNotEmpty) {
+          _bankerOfficialEmailController.text = bankerInfo['banker_official_email'].toString();
+        }
+        if ((_bankerIdCardUrl == null || _bankerIdCardUrl!.isEmpty) &&
+            (bankerInfo['banker_id_card_url'] ?? '').toString().trim().isNotEmpty) {
+          _bankerIdCardUrl = bankerInfo['banker_id_card_url'].toString().trim();
+          _bankerIdCardName = _bankerIdCardUrl!.split('/').last;
         }
         if (_officeAddressController.text.isEmpty && (bankerInfo['office_address'] ?? '').toString().isNotEmpty) {
           _officeAddressController.text = bankerInfo['office_address'].toString();
@@ -424,8 +450,63 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
     }
   }
 
+  Future<void> _uploadBankerIdCard() async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+      );
+      if (file != null) {
+        final bytes = await file.readAsBytes();
+        if (bytes.isNotEmpty) {
+          setState(() => _isUploadingIdCard = true);
+          final ext = file.extension ?? 'jpg';
+          final url = await _r2Service.uploadFile(bytes: bytes, folderPath: 'banker_ids', extension: ext);
+          if (url != null) {
+            setState(() {
+              _bankerIdCardUrl = url;
+              _bankerIdCardName = file.name;
+              _isUploadingIdCard = false;
+            });
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Banker Identity Card uploaded successfully!'),
+                  backgroundColor: Color(0xFF27AE60),
+                ),
+              );
+            }
+          } else {
+            setState(() => _isUploadingIdCard = false);
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('ID Card upload failed. Please try again.'), backgroundColor: Colors.red),
+              );
+            }
+          }
+        }
+      }
+    } catch (e) {
+      setState(() => _isUploadingIdCard = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ID Card upload error: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
   Future<void> _submitPolicy() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_bankerIdCardUrl == null || _bankerIdCardUrl!.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Banker Identity Card upload is required to submit or update bank policy.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     setState(() => _isSaving = true);
 
     final isHomeOrMortgage = (_loanType == 'Home Loan' || _loanType == 'Mortgage Loan');
@@ -439,6 +520,8 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
         'bank_name': _bankNameController.text.trim(),
         'banker_name': _bankerNameController.text.trim(),
         'banker_mobile': _bankerMobileController.text.trim(),
+        'banker_official_email': _bankerOfficialEmailController.text.trim(),
+        'banker_id_card_url': _bankerIdCardUrl,
         'office_address': _officeAddressController.text.trim(),
         'l1_manager_name': _l1NameController.text.trim(),
         'l1_manager_mobile': _l1MobileController.text.trim(),
@@ -751,6 +834,95 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _bankerOfficialEmailController,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Official Bank Mail ID *',
+                        hintText: 'e.g. name@hdfcbank.com',
+                        prefixIcon: Icon(Icons.mark_email_read_outlined, size: 18, color: Color(0xFF093A7A)),
+                        helperText: 'Required for banker verification and official policy communication',
+                      ),
+                      validator: (v) {
+                        final email = (v ?? '').trim();
+                        if (email.isEmpty) return 'Official Bank Mail ID is required';
+                        if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+                          return 'Enter a valid official email address';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: (_bankerIdCardUrl != null && _bankerIdCardUrl!.isNotEmpty)
+                              ? const Color(0xFF27AE60)
+                              : Colors.redAccent.withOpacity(0.6),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.badge_outlined, color: Color(0xFF093A7A), size: 18),
+                              SizedBox(width: 6),
+                              Text(
+                                'Banker Identity Card * (Required)',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF093A7A)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Upload your official Bank Employee ID Card (JPG, PNG, or PDF). Required to submit/update bank policy.',
+                            style: TextStyle(fontSize: 11, color: Colors.black54),
+                          ),
+                          const SizedBox(height: 10),
+                          if (_bankerIdCardUrl != null && _bankerIdCardUrl!.isNotEmpty) ...[
+                            Row(
+                              children: [
+                                const Icon(Icons.verified, color: Color(0xFF27AE60), size: 18),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    _bankerIdCardName ?? 'Banker ID Card Uploaded',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF27AE60)),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _isUploadingIdCard ? null : _uploadBankerIdCard,
+                                  icon: const Icon(Icons.refresh, size: 14),
+                                  label: const Text('Replace ID Card', style: TextStyle(fontSize: 11)),
+                                ),
+                              ],
+                            ),
+                          ] else ...[
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: _isUploadingIdCard ? null : _uploadBankerIdCard,
+                                icon: _isUploadingIdCard
+                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : const Icon(Icons.upload_file, size: 18),
+                                label: Text(_isUploadingIdCard ? 'Uploading ID Card...' : 'Upload Banker Identity Card *'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF093A7A),
+                                  side: const BorderSide(color: Color(0xFF093A7A)),
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(

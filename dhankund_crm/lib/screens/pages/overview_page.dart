@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/stat_card.dart';
 import '../../widgets/custom_chart.dart';
@@ -255,20 +256,26 @@ class _OverviewPageState extends State<OverviewPage> {
               ),
             ),
           ] else ...[
-            ..._recentDsa.map((dsa) => _buildAlertItem(
-                  context: context,
-                  title: 'New DSA Register Request',
-                  subtitle: '${dsa['name']} (${dsa['company'] ?? 'Individual'})',
-                  icon: Icons.person_add,
-                  onTap: () => widget.onNavigateToTab(1), // Navigates to registrations
-                )),
-            ..._recentBankers.map((banker) => _buildAlertItem(
-                  context: context,
-                  title: 'New Banker Register Request',
-                  subtitle: '${banker['name']} (${banker['company']})',
-                  icon: Icons.business,
-                  onTap: () => widget.onNavigateToTab(1), // Navigates to registrations
-                )),
+            ..._recentDsa.map((dsa) {
+              final pid = extractPartnerId(dsa);
+              return _buildAlertItem(
+                context: context,
+                title: 'New DSA Register Request',
+                subtitle: '${dsa['name']}${pid.isNotEmpty ? ' [$pid]' : ''} (${dsa['company'] ?? 'Individual'})',
+                icon: Icons.person_add,
+                onTap: () => widget.onNavigateToTab(1), // Navigates to registrations
+              );
+            }),
+            ..._recentBankers.map((banker) {
+              final pid = extractPartnerId(banker);
+              return _buildAlertItem(
+                context: context,
+                title: 'New Banker Register Request',
+                subtitle: '${banker['name']}${pid.isNotEmpty ? ' [$pid]' : ''} (${banker['company']})',
+                icon: Icons.business,
+                onTap: () => widget.onNavigateToTab(1), // Navigates to registrations
+              );
+            }),
           ],
           const Divider(color: Colors.white10, height: 24),
           Material(

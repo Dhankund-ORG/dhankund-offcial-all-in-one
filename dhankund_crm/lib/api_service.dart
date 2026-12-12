@@ -959,6 +959,19 @@ class ApiService {
     return _asList(data);
   }
 
+  Future<Map<String, dynamic>> updateCrmEmployee(
+    String id, {
+    String? name,
+    String? designation,
+  }) async {
+    final body = <String, dynamic>{};
+    if (name != null) body['name'] = name;
+    if (designation != null) body['designation'] = designation;
+    final res = await ApiClient.patch('/api/v1/crm-employees/' + id, body);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
   Future<Map<String, dynamic>> fetchEmployeeTargets({
     String? employeeId,
     String? periodType,

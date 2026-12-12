@@ -5,6 +5,7 @@ import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../daily_leads_helpers.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/glass_card.dart';
 
@@ -1177,6 +1178,7 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
                                         (banker['banker_name'] ?? 'Banker').toString(),
                                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimary),
                                       ),
+                                      PartnerIdBadge(partnerId: extractPartnerId(banker)),
                                       if (isMatched)
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -1363,8 +1365,24 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(custName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary)),
-                                        Text('Customer Mobile: $custMobile', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
+                                            Text(custName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary)),
+                                            PartnerIdBadge(partnerId: extractPartnerId(item, extraKeys: ['customer_partner_id'])),
+                                          ],
+                                        ),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 2,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
+                                            Text('Customer Mobile: $custMobile  •  Banker: $bankerName ($bankName)', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                                            PartnerIdBadge(partnerId: extractPartnerId(item, extraKeys: ['banker_partner_id']), fontSize: 9.5),
+                                          ],
+                                        ),
                                       ],
                                     ),
                                   ),

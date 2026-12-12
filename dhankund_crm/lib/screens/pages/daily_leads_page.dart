@@ -10,6 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/secure_delete_dialog.dart';
+import 'daily_lead_detail_page.dart';
 
 class DailyLeadsPage extends StatefulWidget {
   final VoidCallback? onConvertedToLoanPipeline;
@@ -29,6 +30,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
   List<Map<String, dynamic>> _employees = [];
   bool _isLoading = true;
   bool _isAssigning = false;
+  bool _filtersExpanded = true;
   final Set<String> _convertingIds = {};
   final Set<String> _selectedLeadIds = {};
 
@@ -718,6 +720,22 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
       _selectedDateRange = null;
       _onlyWithAttachments = false;
     });
+  }
+
+  Future<void> _openLeadDetail(Map<String, dynamic> lead) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => DailyLeadDetailPage(
+          lead: lead,
+          assignedEmployeeName: _employeeDisplayName(lead),
+          onConvertedToLoanPipeline: widget.onConvertedToLoanPipeline,
+        ),
+      ),
+    );
+    if (changed == true && mounted) {
+      await _loadLeads();
+      await _loadEmployees();
+    }
   }
 
   Future<void> _quickAssignSingleLead(Map<String, dynamic> lead, String employeeId) async {
@@ -1596,6 +1614,11 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton.icon(
+                    onPressed: () => setState(() => _filtersExpanded = !_filtersExpanded),
+                    icon: Icon(_filtersExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 18),
+                    label: Text(_filtersExpanded ? 'Hide Filters' : 'Show Filters'),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: () {
                       _loadEmployees();
                       _loadLeads();
@@ -1635,23 +1658,24 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
 
-          // Summary stat cards
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              _miniStat('Total Daily Leads', '${_leads.length}', Icons.people_outline, AppTheme.royalGold),
-              _miniStat('Due Today / Overdue', '$_dueTodayOrOverdueCount', Icons.notifications_active_outlined, Colors.orange),
-              _miniStat('Converted to Pipeline', '$_convertedCount', Icons.check_circle_outline, AppTheme.emeraldGreen),
-              _miniStat('Call Recordings', '$_recordingsCount', Icons.mic_none, AppTheme.brightGold),
-            ],
-          ),
-          const SizedBox(height: 16),
+          if (_filtersExpanded) ...[
+            // Summary stat cards
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                _miniStat('Total Daily Leads', '${_leads.length}', Icons.people_outline, AppTheme.royalGold),
+                _miniStat('Due Today / Overdue', '$_dueTodayOrOverdueCount', Icons.notifications_active_outlined, Colors.orange),
+                _miniStat('Converted to Pipeline', '$_convertedCount', Icons.check_circle_outline, AppTheme.emeraldGreen),
+                _miniStat('Call Recordings', '$_recordingsCount', Icons.mic_none, AppTheme.brightGold),
+              ],
+            ),
+            const SizedBox(height: 14),
 
-          // Filter card
-          GlassCard(
+            // Filter card
+            GlassCard(
             padding: 16.0,
             color: Colors.white,
             child: Column(
@@ -1807,7 +1831,8 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                 ],
               ],
             ),
-          ),
+            ),
+          ],
           if (ApiClient.isPrimaryAdmin && filtered.isNotEmpty) ...[
             const SizedBox(height: 10),
             Container(
@@ -1968,10 +1993,13 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
     if (bucket == 'today' && !isConverted) followupColor = Colors.orange.shade800;
     if (bucket == 'upcoming' && !isConverted) followupColor = AppTheme.emeraldGreen;
 
-    return GlassCard(
-      padding: 16.0,
-      color: Colors.white,
-      child: Column(
+    return InkWell(
+      onTap: () => _openLeadDetail(lead),
+      borderRadius: BorderRadius.circular(16),
+      child: GlassCard(
+        padding: 16.0,
+        color: Colors.white,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -2243,6 +2271,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
             ),
           ],
         ],
+      ),
       ),
     );
   }

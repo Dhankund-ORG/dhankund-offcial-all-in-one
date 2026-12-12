@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../api_service.dart';
+import '../bank_policy_helpers.dart';
+import '../daily_leads_helpers.dart';
 import '../theme/app_theme.dart';
 import 'pages/overview_page.dart';
 import 'pages/registrations_page.dart';
@@ -31,8 +33,14 @@ class DashboardLayout extends StatefulWidget {
 }
 
 class _DashboardLayoutState extends State<DashboardLayout> {
+  final ApiService _apiService = ApiService();
   int _activeTabIndex = 0;
   int _loansRefreshVersion = 0;
+  List<Map<String, dynamic>> _crmEmployees = [];
+  Map<String, dynamic>? _currentMonthTarget;
+  List<Map<String, dynamic>> _teamTargetSnapshots = [];
+  bool _showTargetPopup = true;
+  bool _teamPanelExpanded = true;
 
   final List<String> _tabsTitles = [
     'Overview Metrics',
@@ -84,6 +92,151 @@ class _DashboardLayoutState extends State<DashboardLayout> {
   void initState() {
     super.initState();
     _pages[0] = _buildPage(0);
+    _loadHeaderAndTeamContext();
+  }
+
+  Future<void> _loadHeaderAndTeamContext() async {
+    try {
+      final results = await Future.wait<dynamic>([
+        _apiService.fetchCrmEmployees(includeAdmin: false).catchError((_) => <Map<String, dynamic>>[]),
+        _apiService.fetchEmployeeTargets(status: 'active').catchError((_) => <String, dynamic>{}),
+      ]);
+      if (!mounted) return;
+      final emps = (results[0] is List<Map<String, dynamic>>)
+          ? results[0] as List<Map<String, dynamic>>
+          : <Map<String, dynamic>>[];
+      final targetData = (results[1] is Map<String, dynamic>)
+          ? results[1] as Map<String, dynamic>
+          : <String, dynamic>{};
+      final curMonth = (targetData['current_month'] is Map)
+          ? (targetData['current_month'] as Map).cast<String, dynamic>()
+          : null;
+      final teamEmps = (targetData['employees'] is List)
+          ? (targetData['employees'] as List)
+              .whereType<Map>()
+              .map((e) => e.cast<String, dynamic>())
+              .toList()
+          : <Map<String, dynamic>>[];
+      setState(() {
+        _crmEmployees = emps;
+        _currentMonthTarget = curMonth;
+        _teamTargetSnapshots = teamEmps;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _showEditEmployeeDialog(Map<String, dynamic> emp) async {
+    if (!ApiClient.isPrimaryAdmin) return;
+    final nameCtrl = TextEditingController(text: (emp['name'] ?? '').toString());
+    final desigCtrl = TextEditingController(text: (emp['designation'] ?? 'Relationship Executive').toString());
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppTheme.obsidianMedium,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.manage_accounts, color: AppTheme.royalGold),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Edit Employee Name & Designation',
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+              ),
+              IconButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Email: ${emp['email'] ?? ''}',
+                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Employee Name *',
+                    prefixIcon: Icon(Icons.person_outline, size: 18),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: desigCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Designation *',
+                    hintText: 'e.g. Senior Loan Advisor, Telecaller, Team Lead',
+                    prefixIcon: Icon(Icons.work_outline, size: 18),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final newName = nameCtrl.text.trim();
+                      final newDesig = desigCtrl.text.trim();
+                      if (newName.isEmpty) return;
+                      setDialogState(() => saving = true);
+                      try {
+                        await _apiService.updateCrmEmployee(
+                          emp['id'].toString(),
+                          name: newName,
+                          designation: newDesig.isEmpty ? 'Relationship Executive' : newDesig,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadHeaderAndTeamContext();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Updated $newName ($newDesig) successfully!'),
+                              backgroundColor: AppTheme.emeraldGreen,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Update failed: $e'),
+                              backgroundColor: AppTheme.rubyRed,
+                            ),
+                          );
+                        }
+                        if (ctx.mounted) setDialogState(() => saving = false);
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.save, size: 16),
+              label: const Text('Save Changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    nameCtrl.dispose();
+    desigCtrl.dispose();
   }
 
   void _selectTab(int index) {
@@ -170,6 +323,10 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                     // Top App Header bar
                     _buildHeader(),
 
+                    // Top Motivational Current Month Target, Till-Date Achievement & Salary Popup
+                    if (_showTargetPopup && _currentMonthTarget != null)
+                      _buildTopTargetPopup(),
+
                     // Current page panel
                     Expanded(
                       child: IndexedStack(
@@ -249,7 +406,11 @@ class _DashboardLayoutState extends State<DashboardLayout> {
             ),
           ),
           const Divider(color: Color(0xFFE2E8F0), height: 1),
-          const SizedBox(height: 16),
+
+          // Employees Name & Designation panel directly below DHANKUND CRM CONTROL CENTER
+          _buildSidebarTeamPanel(),
+          const Divider(color: Color(0xFFE2E8F0), height: 1),
+          const SizedBox(height: 10),
 
           // Sidebar Tab items
           Expanded(
@@ -416,9 +577,41 @@ class _DashboardLayoutState extends State<DashboardLayout> {
             ],
           ),
           
-          // Clock & Status badges
+          // Clock, Target Motivation Pill & Status badges
           Row(
             children: [
+              if (_currentMonthTarget != null) ...[
+                InkWell(
+                  onTap: () => setState(() => _showTargetPopup = !_showTargetPopup),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: PolicyPalette.positiveBg,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: PolicyPalette.positiveBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.emoji_events_outlined, color: PolicyPalette.positiveFg, size: 15),
+                        const SizedBox(width: 6),
+                        Text(
+                          _headerTargetPillText,
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: PolicyPalette.positiveFg),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          _showTargetPopup ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                          size: 16,
+                          color: PolicyPalette.positiveFg,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
@@ -446,6 +639,300 @@ class _DashboardLayoutState extends State<DashboardLayout> {
           ),
         ],
       ),
+    );
+  }
+
+  String get _headerTargetPillText {
+    final cm = _currentMonthTarget;
+    if (cm == null) return 'Monthly Target';
+    final month = (cm['month_label'] ?? 'This Month').toString();
+    final pct = ((cm['overall_pct'] as num?)?.toDouble() ?? 0).toStringAsFixed(0);
+    final salary = (cm['target_salary'] as num?)?.toDouble() ?? 0;
+    final salPart = salary > 0 ? ' • ₹${salary.round()} Salary' : '';
+    return ApiClient.isPrimaryAdmin
+        ? 'Team $month: $pct%$salPart'
+        : '$month Target: $pct%$salPart';
+  }
+
+  Widget _buildSidebarTeamPanel() {
+    final myEmail = _displayEmail.toLowerCase();
+    return Container(
+      color: PolicyPalette.subtleSurface,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _teamPanelExpanded = !_teamPanelExpanded),
+            child: Row(
+              children: [
+                const Icon(Icons.groups_outlined, size: 15, color: PolicyPalette.primaryFg),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'CRM TEAM (${_crmEmployees.length})',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                      color: PolicyPalette.primaryFg,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ),
+                Icon(
+                  _teamPanelExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                  size: 16,
+                  color: AppTheme.textSecondary,
+                ),
+              ],
+            ),
+          ),
+          if (_teamPanelExpanded) ...[
+            const SizedBox(height: 6),
+            if (_crmEmployees.isEmpty)
+              Text(
+                '$_displayName • ${(widget.user?['designation'] ?? 'Administrator').toString()}',
+                style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                overflow: TextOverflow.ellipsis,
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 155),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _crmEmployees.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 4),
+                  itemBuilder: (_, i) {
+                    final emp = _crmEmployees[i];
+                    final name = (emp['name'] ?? 'Employee').toString();
+                    final desig = (emp['designation'] ?? 'Relationship Executive').toString();
+                    final isMe = (emp['email'] ?? '').toString().toLowerCase() == myEmail;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: isMe ? PolicyPalette.primaryBg : Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: isMe ? PolicyPalette.primaryBorder : PolicyPalette.cardBorder,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 11,
+                            backgroundColor: AppTheme.royalGold.withOpacity(0.14),
+                            child: Text(
+                              name.isNotEmpty ? name[0].toUpperCase() : 'E',
+                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.royalGold),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name,
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  desig,
+                                  style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (ApiClient.isPrimaryAdmin)
+                            IconButton(
+                              tooltip: 'Edit Name & Designation',
+                              constraints: const BoxConstraints(),
+                              padding: const EdgeInsets.all(2),
+                              icon: const Icon(Icons.edit_outlined, size: 14, color: PolicyPalette.primaryFg),
+                              onPressed: () => _showEditEmployeeDialog(emp),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTopTargetPopup() {
+    final cm = _currentMonthTarget!;
+    final monthLabel = (cm['month_label'] ?? 'Current Month').toString();
+    final hasTarget = cm['has_target'] == true;
+    final overallPct = (cm['overall_pct'] as num?)?.toDouble() ?? 0.0;
+    final tCalls = (cm['target_calls'] as num?)?.toInt() ?? 0;
+    final aCalls = (cm['achieved_calls'] as num?)?.toInt() ?? 0;
+    final tLeads = (cm['target_leads'] as num?)?.toInt() ?? 0;
+    final aLeads = (cm['achieved_leads'] as num?)?.toInt() ?? 0;
+    final tConv = (cm['target_conversions'] as num?)?.toInt() ?? 0;
+    final aConv = (cm['achieved_conversions'] as num?)?.toInt() ?? 0;
+    final tAmt = (cm['target_loan_amount'] as num?)?.toDouble() ?? 0;
+    final aAmt = (cm['achieved_loan_amount'] as num?)?.toDouble() ?? 0;
+    final targetSalary = (cm['target_salary'] as num?)?.toDouble() ?? 0;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFEEF2FF), Color(0xFFECFDF5)],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PolicyPalette.primaryBorder, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.emoji_events, color: Color(0xFFD97706), size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      ApiClient.isPrimaryAdmin
+                          ? '$monthLabel Team Target & Till-Date Achievement'
+                          : '$monthLabel Target & Till-Date Achievement — $_displayName',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    ),
+                    if (hasTarget)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: PolicyPalette.primaryFg,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          '${overallPct.toStringAsFixed(1)}% Achieved Till Date',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
+                      ),
+                    if (targetSalary > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppTheme.emeraldGreen,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          'Target Achievement Salary: ₹${targetSalary.round()}',
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh Target Progress',
+                constraints: const BoxConstraints(),
+                padding: const EdgeInsets.all(4),
+                icon: const Icon(Icons.refresh, size: 17, color: AppTheme.textSecondary),
+                onPressed: _loadHeaderAndTeamContext,
+              ),
+              TextButton(
+                onPressed: () => _selectTab(17),
+                child: const Text('Open Targets', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+              ),
+              IconButton(
+                tooltip: 'Hide Popup',
+                constraints: const BoxConstraints(),
+                padding: const EdgeInsets.all(4),
+                icon: const Icon(Icons.close, size: 17, color: AppTheme.textSecondary),
+                onPressed: () => setState(() => _showTargetPopup = false),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (!hasTarget)
+            const Text(
+              'No target assigned for the current month yet. Admin can assign monthly targets & salary rewards in Employee Targets.',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+            )
+          else ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: (overallPct / 100.0).clamp(0.0, 1.0),
+                minHeight: 7,
+                backgroundColor: Colors.white,
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  overallPct >= 80 ? AppTheme.emeraldGreen : AppTheme.royalGold,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 14,
+              runSpacing: 6,
+              children: [
+                _popupMetricChip(Icons.call_outlined, 'Calls: $aCalls / $tCalls'),
+                _popupMetricChip(Icons.people_outline, 'Leads: $aLeads / $tLeads'),
+                _popupMetricChip(Icons.check_circle_outline, 'Conversions: $aConv / $tConv'),
+                _popupMetricChip(Icons.currency_rupee, 'Volume: ${formatRupeeCompact(aAmt)} / ${formatRupeeCompact(tAmt)}'),
+              ],
+            ),
+            if (ApiClient.isPrimaryAdmin && _teamTargetSnapshots.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _teamTargetSnapshots.map((emp) {
+                  final empMonth = (emp['current_month'] is Map)
+                      ? (emp['current_month'] as Map).cast<String, dynamic>()
+                      : const <String, dynamic>{};
+                  final pct = ((empMonth['overall_pct'] as num?)?.toDouble() ?? 0).toStringAsFixed(0);
+                  final sal = (empMonth['target_salary'] as num?)?.toDouble() ?? 0;
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: PolicyPalette.cardBorder),
+                    ),
+                    child: Text(
+                      '${emp['name']}: $pct%${sal > 0 ? ' (₹${sal.round()})' : ''}',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _popupMetricChip(IconData icon, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: PolicyPalette.primaryFg),
+        const SizedBox(width: 4),
+        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+      ],
     );
   }
 }

@@ -3,6 +3,7 @@ import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../daily_leads_helpers.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/partner_id_badge.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
@@ -63,6 +64,8 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
     if (q.isEmpty) return true;
     final hay = [
       u['name'],
+      u['customId'],
+      u['partnerId'],
       u['mobile'],
       u['email'],
       u['role'],
@@ -694,6 +697,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                             (u['name'] ?? '').toString().trim().isNotEmpty ? u['name'].toString() : 'No Name',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
                           ),
+                          PartnerIdBadge(partnerId: extractPartnerId(u)),
                           _statusPill(
                             isVerified ? 'KYC Verified' : 'Pending Review',
                             isVerified ? const Color(0xFF047857) : const Color(0xFFB45309),
@@ -817,6 +821,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                             (u['name'] ?? '').toString().trim().isNotEmpty ? u['name'].toString() : 'No Name',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
                           ),
+                          PartnerIdBadge(partnerId: extractPartnerId(u)),
                           _statusPill(
                             isVerified ? 'Bank Verified' : 'Pending Review',
                             isVerified ? const Color(0xFF047857) : const Color(0xFFB45309),
