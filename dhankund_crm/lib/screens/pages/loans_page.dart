@@ -83,7 +83,8 @@ class _LoansPageState extends State<LoansPage> {
       if (_selectedFilter != 'All') {
         final normStatus = _normalizeStatus(app['status']?.toString());
         if (_selectedFilter == 'All Active') {
-          if (normStatus.toLowerCase() == 'rejected') return false;
+          final lower = normStatus.toLowerCase();
+          if (lower == 'rejected' || lower == 'disbursed') return false;
         } else {
           if (normStatus.toLowerCase() != _selectedFilter.toLowerCase()) return false;
         }

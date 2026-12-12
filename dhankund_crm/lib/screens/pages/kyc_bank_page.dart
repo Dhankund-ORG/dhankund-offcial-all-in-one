@@ -409,72 +409,293 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
     }
   }
 
+  Future<void> _showSendBackDialog(Map<String, dynamic> u, {required bool isKyc}) async {
+    final uid = _userId(u);
+    if (uid.isEmpty) return;
+    final name = (u['name'] ?? 'Partner').toString();
+    final reasonCtrl = TextEditingController();
+    bool sending = false;
+
+    final presets = isKyc
+        ? const [
+            'Uploaded KYC proof photo is blurry / unreadable. Please upload a clear document.',
+            'PAN / Aadhaar number does not match the uploaded KYC proof.',
+            'Please upload both clear front/back proof document for KYC verification.',
+          ]
+        : const [
+            'Bank passbook / cancelled cheque proof is blurry or missing. Please re-upload.',
+            'Account holder name, account number, or IFSC does not match the uploaded proof.',
+            'Please upload a clear passbook front page or cancelled cheque with IFSC visible.',
+          ];
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppTheme.obsidianMedium,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.reply_outlined, color: Colors.deepOrange),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isKyc ? 'Send Back KYC to $name' : 'Send Back Bank Details to $name',
+                  style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+              ),
+              IconButton(
+                onPressed: sending ? null : () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 520,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Notify the user to upload corrected ${isKyc ? 'KYC details & proof' : 'Bank details & passbook/cheque proof'}.',
+                  style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: presets.map((p) {
+                    return ActionChip(
+                      label: Text(p, style: const TextStyle(fontSize: 11)),
+                      onPressed: () => setDialogState(() => reasonCtrl.text = p),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason / Correction Instructions *',
+                    hintText: 'Specify what details or proof the user needs to re-upload...',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: sending ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton.icon(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      final reason = reasonCtrl.text.trim();
+                      if (reason.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Please enter a reason before sending back.'),
+                            backgroundColor: AppTheme.rubyRed,
+                          ),
+                        );
+                        return;
+                      }
+                      setDialogState(() => sending = true);
+                      try {
+                        if (isKyc) {
+                          await _apiService.sendBackKyc(uid, reason);
+                        } else {
+                          await _apiService.sendBackBank(uid, reason);
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadUsers();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('${isKyc ? 'KYC' : 'Bank details'} sent back to $name for re-upload!'),
+                              backgroundColor: Colors.deepOrange,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Send Back failed: $e'), backgroundColor: AppTheme.rubyRed),
+                          );
+                        }
+                        if (ctx.mounted) setDialogState(() => sending = false);
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.deepOrange,
+                foregroundColor: Colors.white,
+              ),
+              icon: sending
+                  ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.send_and_archive, size: 16),
+              label: Text(sending ? 'Sending...' : 'Send Back to User'),
+            ),
+          ],
+        ),
+      ),
+    );
+    reasonCtrl.dispose();
+  }
+
   void _showDocumentPreview(String docKey, String docTitle) {
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
           backgroundColor: AppTheme.obsidianMedium,
-          title: Text(docTitle, style: const TextStyle(color: AppTheme.textPrimary)),
-          content: FutureBuilder<String?>(
-            future: _r2Service.getBankerDocumentUrl(docKey),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const SizedBox(
-                  height: 100,
-                  child: Center(child: CircularProgressIndicator(color: AppTheme.royalGold)),
-                );
-              }
-              final url = snapshot.data;
-              if (url == null) {
-                return const Text('Could not load this document (missing file, expired session or access denied).');
-              }
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.description_outlined, color: AppTheme.royalGold),
+              const SizedBox(width: 8),
+              Expanded(child: Text(docTitle, style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold))),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 560,
+            child: FutureBuilder<DocumentPreviewResult>(
+              future: _r2Service.loadDocumentPreview(docKey),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const SizedBox(
+                    height: 160,
+                    child: Center(child: CircularProgressIndicator(color: AppTheme.royalGold)),
+                  );
+                }
+                final result = snapshot.data;
+                if (result == null || result.url.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Text(
+                      result?.error ?? 'Could not load this document (missing file, expired session or access denied).',
+                      style: const TextStyle(color: AppTheme.rubyRed),
+                    ),
+                  );
+                }
 
-              final lower = docKey.toLowerCase();
-              final isImage = lower.endsWith('.png') ||
-                  lower.endsWith('.jpg') ||
-                  lower.endsWith('.jpeg') ||
-                  lower.endsWith('.webp');
+                final url = result.url;
+                final hasImageBytes = result.isImage && result.bytes != null && result.bytes!.isNotEmpty;
 
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (isImage)
-                    Image.network(
-                      url,
-                      height: 250,
-                      fit: BoxFit.contain,
-                      errorBuilder: (c, e, s) => const Text('Preview unavailable. Use Open Document.'),
-                    )
-                  else
-                    const Icon(Icons.description, size: 64, color: AppTheme.royalGold),
-                  const SizedBox(height: 16),
-                  Text('Document key: $docKey', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
+                return SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      ElevatedButton.icon(
-                        onPressed: () => openDocumentLink(context, url),
-                        icon: const Icon(Icons.open_in_new, size: 16),
-                        label: const Text('Open Document'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.royalGold,
-                          foregroundColor: Colors.white,
+                      if (hasImageBytes)
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 380),
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: AppTheme.obsidianLight,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: InteractiveViewer(
+                              minScale: 0.5,
+                              maxScale: 4.0,
+                              child: Image.memory(
+                                result.bytes!,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => Image.network(
+                                  url,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Padding(
+                                    padding: EdgeInsets.all(24),
+                                    child: Text('Preview unavailable. Click Open Document below.'),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (result.isImage)
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 340),
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: AppTheme.obsidianLight,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Image.network(
+                            url,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text('Preview unavailable. Click Open Document below.'),
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(
+                            color: AppTheme.obsidianLight,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Column(
+                            children: [
+                              const Icon(Icons.picture_as_pdf_outlined, size: 56, color: AppTheme.royalGold),
+                              const SizedBox(height: 8),
+                              Text(
+                                result.contentType.isNotEmpty ? 'File Type: ${result.contentType}' : 'Uploaded Proof Document',
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Click "Open Document" below to view or download this proof file.',
+                                style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => copyDocumentLink(context, url),
-                        icon: const Icon(Icons.copy, size: 16),
-                        label: const Text('Copy Link'),
+                      if (result.error != null) ...[
+                        const SizedBox(height: 10),
+                        Text(result.error!, style: const TextStyle(fontSize: 11.5, color: Colors.orange)),
+                      ],
+                      const SizedBox(height: 12),
+                      Text('Document: $docKey', style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary), overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: () => openDocumentLink(context, url),
+                            icon: const Icon(Icons.open_in_new, size: 16),
+                            label: const Text('Open / Download Proof'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.royalGold,
+                              foregroundColor: Colors.white,
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => copyDocumentLink(context, url),
+                            icon: const Icon(Icons.copy, size: 16),
+                            label: const Text('Copy Link'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              );
-            },
+                );
+              },
+            ),
           ),
           actions: [
             ElevatedButton(
@@ -699,9 +920,15 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                           ),
                           PartnerIdBadge(partnerId: extractPartnerId(u)),
                           _statusPill(
-                            isVerified ? 'KYC Verified' : 'Pending Review',
-                            isVerified ? const Color(0xFF047857) : const Color(0xFFB45309),
-                            isVerified ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                            isVerified
+                                ? 'KYC Verified'
+                                : ((u['kycStatus'] ?? '').toString() == 'sent_back' ? 'Sent Back' : 'Pending Review'),
+                            isVerified
+                                ? const Color(0xFF047857)
+                                : ((u['kycStatus'] ?? '').toString() == 'sent_back' ? Colors.deepOrange.shade800 : const Color(0xFFB45309)),
+                            isVerified
+                                ? const Color(0xFFECFDF5)
+                                : ((u['kycStatus'] ?? '').toString() == 'sent_back' ? const Color(0xFFFFF7ED) : const Color(0xFFFFFBEB)),
                           ),
                           if (bankLinked)
                             _statusPill('Bank Linked', const Color(0xFF1D4ED8), const Color(0xFFEFF6FF)),
@@ -725,6 +952,15 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                       onPressed: () => _showEditKycDialog(u),
                       icon: const Icon(Icons.edit_outlined, size: 15),
                       label: const Text('Update'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _showSendBackDialog(u, isKyc: true),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.deepOrange.shade700,
+                        side: BorderSide(color: Colors.deepOrange.shade300),
+                      ),
+                      icon: const Icon(Icons.reply_outlined, size: 15),
+                      label: const Text('Send Back'),
                     ),
                     if (!isVerified)
                       ElevatedButton.icon(
@@ -774,6 +1010,22 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                 ),
               ],
             ),
+            if ((u['kycSendBackReason'] ?? '').toString().trim().isNotEmpty && !isVerified) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.deepOrange.shade200),
+                ),
+                child: Text(
+                  'Sent Back Remark: ${u['kycSendBackReason']}',
+                  style: TextStyle(fontSize: 12, color: Colors.deepOrange.shade900, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -823,9 +1075,15 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                           ),
                           PartnerIdBadge(partnerId: extractPartnerId(u)),
                           _statusPill(
-                            isVerified ? 'Bank Verified' : 'Pending Review',
-                            isVerified ? const Color(0xFF047857) : const Color(0xFFB45309),
-                            isVerified ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                            isVerified
+                                ? 'Bank Verified'
+                                : ((u['bankStatus'] ?? '').toString() == 'sent_back' ? 'Sent Back' : 'Pending Review'),
+                            isVerified
+                                ? const Color(0xFF047857)
+                                : ((u['bankStatus'] ?? '').toString() == 'sent_back' ? Colors.deepOrange.shade800 : const Color(0xFFB45309)),
+                            isVerified
+                                ? const Color(0xFFECFDF5)
+                                : ((u['bankStatus'] ?? '').toString() == 'sent_back' ? const Color(0xFFFFF7ED) : const Color(0xFFFFFBEB)),
                           ),
                           if (kycVerified)
                             _statusPill('KYC Verified', const Color(0xFF1D4ED8), const Color(0xFFEFF6FF)),
@@ -849,6 +1107,15 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                       onPressed: () => _showEditBankDialog(u),
                       icon: const Icon(Icons.edit_outlined, size: 15),
                       label: const Text('Update'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _showSendBackDialog(u, isKyc: false),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.deepOrange.shade700,
+                        side: BorderSide(color: Colors.deepOrange.shade300),
+                      ),
+                      icon: const Icon(Icons.reply_outlined, size: 15),
+                      label: const Text('Send Back'),
                     ),
                     if (!isVerified)
                       ElevatedButton.icon(
@@ -905,6 +1172,22 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                 ),
               ],
             ),
+            if ((u['bankSendBackReason'] ?? '').toString().trim().isNotEmpty && !isVerified) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.deepOrange.shade200),
+                ),
+                child: Text(
+                  'Sent Back Remark: ${u['bankSendBackReason']}',
+                  style: TextStyle(fontSize: 12, color: Colors.deepOrange.shade900, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ],
         ),
       ),

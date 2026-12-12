@@ -284,6 +284,42 @@ class ApiService {
     return _asList(data);
   }
 
+  Future<Map<String, dynamic>> fetchRegistrationSummary() async {
+    final data = await ApiClient.get('/api/v1/registrations/summary');
+    if (data is Map) return data.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> updateRegistrationDetails(
+    String docId,
+    Map<String, dynamic> payload,
+  ) async {
+    final data = await ApiClient.put('/api/v1/registrations/' + docId, payload);
+    if (data is Map) return data.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<String> createRegisteredUsersExportUrl() async {
+    final data = await ApiClient.post('/api/v1/admin/registered-users/export-link', const {});
+    if (data is Map && data['url'] != null) {
+      final raw = data['url'].toString();
+      return raw.startsWith('http') ? raw : ApiClient.baseUrl + raw;
+    }
+    throw ApiException('Could not generate Excel export link.');
+  }
+
+  Future<Map<String, dynamic>> sendBackKyc(String uid, String reason) async {
+    final data = await ApiClient.post('/api/v1/users/' + uid + '/kyc/send-back', {'reason': reason});
+    if (data is Map) return data.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> sendBackBank(String uid, String reason) async {
+    final data = await ApiClient.post('/api/v1/users/' + uid + '/bank/send-back', {'reason': reason});
+    if (data is Map) return data.cast<String, dynamic>();
+    return {'success': true};
+  }
+
   Future<void> updateRegistrationStatus({
     required String docId,
     required String uid,
