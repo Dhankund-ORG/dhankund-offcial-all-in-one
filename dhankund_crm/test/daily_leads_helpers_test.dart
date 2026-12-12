@@ -75,5 +75,35 @@ void main() {
         '1',
       );
     });
+
+    test('filterDailyLeads filters by assigned employee and searches assignee name', () {
+      final leads = <Map<String, dynamic>>[
+        {'id': '1', 'name': 'Lead A', 'mobile_no': '9876543210', 'assigned_to': 'staff_mayank', 'assigned_to_name': 'Mayank'},
+        {'id': '2', 'name': 'Lead B', 'mobile_no': '9876543211', 'assigned_to': 'staff_divya', 'assigned_to_name': 'Divya'},
+        {'id': '3', 'name': 'Lead C', 'mobile_no': '9876543212', 'assigned_to': null, 'assigned_to_name': null},
+      ];
+
+      expect(filterDailyLeads(leads, assignedTo: 'staff_mayank').single['id'], '1');
+      expect(filterDailyLeads(leads, assignedTo: 'Unassigned').single['id'], '3');
+      expect(filterDailyLeads(leads, searchQuery: 'divya').single['id'], '2');
+    });
+
+    test('computeRoundRobinDistribution splits leads evenly across 5 CRM employees', () {
+      final staff = ['staff_mayank', 'staff_anil', 'staff_pawan', 'staff_divya', 'staff_preeti'];
+      final dist = computeRoundRobinDistribution(12, staff);
+      expect(dist['staff_mayank'], 3);
+      expect(dist['staff_anil'], 3);
+      expect(dist['staff_pawan'], 2);
+      expect(dist['staff_divya'], 2);
+      expect(dist['staff_preeti'], 2);
+      expect(computeRoundRobinDistribution(0, staff), isEmpty);
+    });
+
+    test('formatRupeeCompact formats rupees, lakhs, and crores', () {
+      expect(formatRupeeCompact(0), '₹0');
+      expect(formatRupeeCompact(50000), '₹50000');
+      expect(formatRupeeCompact(2500000), '₹25.00 L');
+      expect(formatRupeeCompact(15000000), '₹1.50 Cr');
+    });
   });
 }

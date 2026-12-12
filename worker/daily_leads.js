@@ -38,13 +38,28 @@ export async function ensureDailyLeadsSchema(env) {
       created_by TEXT,
       created_by_name TEXT,
       assigned_to TEXT,
+      assigned_to_name TEXT,
+      assigned_at TEXT,
       created_at TEXT,
       updated_at TEXT
     )`);
+    try {
+      const cols = await all(env, 'PRAGMA table_info(daily_leads)');
+      const colNames = new Set((cols || []).map(function (c) { return String(c.name || '').toLowerCase(); }));
+      if (colNames.size > 0 && !colNames.has('assigned_to_name')) {
+        await run(env, 'ALTER TABLE daily_leads ADD COLUMN assigned_to_name TEXT');
+      }
+      if (colNames.size > 0 && !colNames.has('assigned_at')) {
+        await run(env, 'ALTER TABLE daily_leads ADD COLUMN assigned_at TEXT');
+      }
+    } catch (migErr) {
+      console.error('ensureDailyLeadsSchema column migration warning:', migErr && migErr.message);
+    }
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_status ON daily_leads (status)');
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_followup ON daily_leads (next_followup_at)');
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_created ON daily_leads (created_at)');
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_mobile ON daily_leads (mobile_no)');
+    await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_assigned ON daily_leads (assigned_to)');
     dailyLeadsSchemaEnsured = true;
   } catch (err) {
     console.error('ensureDailyLeadsSchema warning:', err && err.message);
@@ -144,6 +159,7 @@ export function normalizeDailyLeadInput(body, options) {
   }
   if (b.status !== undefined) out.status = normalizeStatus(b.status);
   if (b.assigned_to !== undefined) out.assigned_to = String(b.assigned_to == null ? '' : b.assigned_to).trim().slice(0, 120) || null;
+  if (b.assigned_to_name !== undefined) out.assigned_to_name = String(b.assigned_to_name == null ? '' : b.assigned_to_name).trim().slice(0, 120) || null;
   if (b.attachments !== undefined) {
     out.attachments_json = JSON.stringify(normalizeAttachments(b.attachments));
   }
@@ -170,9 +186,124 @@ export function rowToDailyLead(row) {
     created_by: row.created_by || null,
     created_by_name: row.created_by_name || null,
     assigned_to: row.assigned_to || null,
+    assigned_to_name: row.assigned_to_name || null,
+    assigned_at: row.assigned_at || null,
     created_at: row.created_at || null,
     updated_at: row.updated_at || null,
   };
+}
+
+// Build a deterministic assignment plan for multiple leads across one or many CRM employees.
+// Supported modes:
+//   - 'single': assign all leadIds to employeeId (or null to unassign)
+//   - 'round_robin': distribute leadIds evenly across employeeIds
+//   - 'custom_counts': assign exact counts per employee from customCounts ({ empId: count })
+//   - 'explicit': use explicit [{ lead_id, employee_id }] mappings
+export function buildLeadAssignmentPlan(options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const mode = String(opts.mode || 'single').trim().toLowerCase();
+
+  if (mode === 'explicit' || Array.isArray(opts.assignments)) {
+    const rawList = Array.isArray(opts.assignments) ? opts.assignments : [];
+    if (!rawList.length) return { error: 'At least one lead assignment is required' };
+    const assignments = [];
+    const seen = new Set();
+    const countsByEmployee = {};
+    for (const item of rawList) {
+      if (!item || !item.lead_id) continue;
+      const lid = String(item.lead_id).trim();
+      if (!lid || seen.has(lid)) continue;
+      seen.add(lid);
+      const empId = item.employee_id != null && String(item.employee_id).trim() !== ''
+        ? String(item.employee_id).trim()
+        : null;
+      assignments.push({ lead_id: lid, employee_id: empId });
+      const key = empId || 'unassigned';
+      countsByEmployee[key] = (countsByEmployee[key] || 0) + 1;
+    }
+    if (!assignments.length) return { error: 'No valid lead IDs provided' };
+    return { assignments: assignments, countsByEmployee: countsByEmployee };
+  }
+
+  const rawLeadIds = Array.isArray(opts.leadIds) ? opts.leadIds : [];
+  const leadIds = [];
+  const seenLeads = new Set();
+  for (const id of rawLeadIds) {
+    const s = String(id == null ? '' : id).trim();
+    if (s && !seenLeads.has(s)) {
+      seenLeads.add(s);
+      leadIds.push(s);
+    }
+  }
+  if (!leadIds.length) return { error: 'At least one lead must be selected for assignment' };
+  if (leadIds.length > 2000) return { error: 'Maximum 2000 leads can be assigned at once' };
+
+  if (mode === 'single') {
+    const empId = opts.employeeId != null && String(opts.employeeId).trim() !== ''
+      ? String(opts.employeeId).trim()
+      : null;
+    const assignments = leadIds.map(function (lid) { return { lead_id: lid, employee_id: empId }; });
+    const countsByEmployee = {};
+    countsByEmployee[empId || 'unassigned'] = assignments.length;
+    return { assignments: assignments, countsByEmployee: countsByEmployee };
+  }
+
+  if (mode === 'round_robin') {
+    const rawEmpIds = Array.isArray(opts.employeeIds) ? opts.employeeIds : [];
+    const employeeIds = [];
+    const seenEmp = new Set();
+    for (const id of rawEmpIds) {
+      const s = String(id == null ? '' : id).trim();
+      if (s && !seenEmp.has(s)) {
+        seenEmp.add(s);
+        employeeIds.push(s);
+      }
+    }
+    if (!employeeIds.length) return { error: 'Select at least one employee for distribution' };
+    const assignments = [];
+    const countsByEmployee = {};
+    for (let i = 0; i < leadIds.length; i += 1) {
+      const empId = employeeIds[i % employeeIds.length];
+      assignments.push({ lead_id: leadIds[i], employee_id: empId });
+      countsByEmployee[empId] = (countsByEmployee[empId] || 0) + 1;
+    }
+    return { assignments: assignments, countsByEmployee: countsByEmployee };
+  }
+
+  if (mode === 'custom_counts') {
+    const customCounts = opts.customCounts && typeof opts.customCounts === 'object' ? opts.customCounts : {};
+    const entries = Object.entries(customCounts)
+      .map(function (pair) {
+        const empId = String(pair[0] || '').trim();
+        const cnt = Math.floor(Number(pair[1]) || 0);
+        return [empId, cnt];
+      })
+      .filter(function (pair) { return pair[0] && pair[1] > 0; });
+
+    if (!entries.length) {
+      return { error: 'Specify a lead count greater than 0 for at least one employee' };
+    }
+    const totalRequested = entries.reduce(function (acc, p) { return acc + p[1]; }, 0);
+    if (totalRequested > leadIds.length) {
+      return {
+        error: 'Total requested count (' + totalRequested + ') exceeds selected leads (' + leadIds.length + ')',
+      };
+    }
+
+    const assignments = [];
+    const countsByEmployee = {};
+    let cursor = 0;
+    for (const [empId, cnt] of entries) {
+      for (let i = 0; i < cnt && cursor < leadIds.length; i += 1) {
+        assignments.push({ lead_id: leadIds[cursor], employee_id: empId });
+        countsByEmployee[empId] = (countsByEmployee[empId] || 0) + 1;
+        cursor += 1;
+      }
+    }
+    return { assignments: assignments, countsByEmployee: countsByEmployee };
+  }
+
+  return { error: 'Unsupported assignment mode: ' + mode };
 }
 
 export function buildConvertedLoanPayload(lead, context) {
@@ -221,6 +352,7 @@ export function registerDailyLeadsRoutes(app, deps) {
   const {
     requireAdmin,
     requirePrimaryAdmin,
+    isPrimaryAdminUser,
     readJson,
     ensureLoanSchema,
     ensureReferralSchema,
@@ -230,6 +362,54 @@ export function registerDailyLeadsRoutes(app, deps) {
     rowToLoan,
   } = deps;
   const deleteGuard = requirePrimaryAdmin || requireAdmin;
+  const checkPrimaryAdmin = typeof isPrimaryAdminUser === 'function'
+    ? isPrimaryAdminUser
+    : function (_env, payload) {
+        return !!(payload && String(payload.role || '').toLowerCase() === 'admin');
+      };
+
+  async function buildStaffDirectory(env) {
+    const mapById = new Map();
+    const mapByEmail = new Map();
+    try {
+      const rows = await all(
+        env,
+        "SELECT id, name, email, role, is_active FROM users WHERE lower(role) IN ('admin', 'staff')"
+      );
+      for (const r of rows || []) {
+        const entry = {
+          id: String(r.id),
+          name: r.name || r.email || 'CRM Staff',
+          email: String(r.email || '').toLowerCase(),
+          role: String(r.role || 'staff').toLowerCase(),
+          is_active: !(r.is_active === 0 || r.is_active === false || r.is_active === '0'),
+        };
+        mapById.set(entry.id, entry);
+        if (entry.email) mapByEmail.set(entry.email, entry);
+      }
+    } catch (_) {}
+    return { mapById: mapById, mapByEmail: mapByEmail };
+  }
+
+  function resolveAssignee(rawAssignedTo, dir) {
+    const val = String(rawAssignedTo == null ? '' : rawAssignedTo).trim();
+    if (!val) return { id: null, name: null };
+    const byId = dir.mapById.get(val);
+    if (byId) return { id: byId.id, name: byId.name };
+    const byEmail = dir.mapByEmail.get(val.toLowerCase());
+    if (byEmail) return { id: byEmail.id, name: byEmail.name };
+    return { id: val, name: null };
+  }
+
+  function leadVisibleToStaff(lead, me) {
+    const myId = String((me && me.sub) || '').trim().toLowerCase();
+    const myEmail = String((me && me.email) || '').trim().toLowerCase();
+    const assigned = String(lead.assigned_to || '').trim().toLowerCase();
+    const createdBy = String(lead.created_by || '').trim().toLowerCase();
+    if (myId && (assigned === myId || createdBy === myId)) return true;
+    if (myEmail && (assigned === myEmail || createdBy === myEmail)) return true;
+    return false;
+  }
 
   function fallbackLeadId(date, seq) {
     if (typeof formatLeadId === 'function') return formatLeadId(date, seq);
@@ -242,11 +422,32 @@ export function registerDailyLeadsRoutes(app, deps) {
 
   app.get('/api/v1/daily-leads', requireAdmin, async function (c) {
     await ensureDailyLeadsSchema(c.env);
+    const me = c.get('user');
+    const isPrimary = checkPrimaryAdmin(c.env, me);
     const status = (c.req.query('status') || '').trim();
     const loanType = (c.req.query('loan_type') || '').trim();
+    const assignedToFilter = (c.req.query('assigned_to') || '').trim();
     const search = (c.req.query('search') || '').trim().toLowerCase();
     const rows = await all(c.env, 'SELECT * FROM daily_leads ORDER BY created_at DESC');
-    let leads = rows.map(rowToDailyLead);
+    const dir = await buildStaffDirectory(c.env);
+    let leads = rows.map(function (r) {
+      const lead = rowToDailyLead(r);
+      if (lead.assigned_to && !lead.assigned_to_name) {
+        const resolved = resolveAssignee(lead.assigned_to, dir);
+        if (resolved.name) lead.assigned_to_name = resolved.name;
+      }
+      return lead;
+    });
+    if (!isPrimary) {
+      leads = leads.filter(function (l) { return leadVisibleToStaff(l, me); });
+    } else if (assignedToFilter && assignedToFilter.toLowerCase() !== 'all') {
+      if (assignedToFilter.toLowerCase() === 'unassigned') {
+        leads = leads.filter(function (l) { return !l.assigned_to; });
+      } else {
+        const targetLower = assignedToFilter.toLowerCase();
+        leads = leads.filter(function (l) { return String(l.assigned_to || '').toLowerCase() === targetLower; });
+      }
+    }
     if (status && status.toLowerCase() !== 'all') {
       const target = status.toLowerCase();
       leads = leads.filter(function (l) { return (l.status || '').toLowerCase() === target; });
@@ -261,7 +462,8 @@ export function registerDailyLeadsRoutes(app, deps) {
           (l.mobile_no || '').toLowerCase().includes(search) ||
           (l.referred_by || '').toLowerCase().includes(search) ||
           (l.description || '').toLowerCase().includes(search) ||
-          (l.lead_id || '').toLowerCase().includes(search);
+          (l.lead_id || '').toLowerCase().includes(search) ||
+          (l.assigned_to_name || '').toLowerCase().includes(search);
       });
     }
     return c.json(leads);
@@ -269,9 +471,20 @@ export function registerDailyLeadsRoutes(app, deps) {
 
   app.get('/api/v1/daily-leads/:id', requireAdmin, async function (c) {
     await ensureDailyLeadsSchema(c.env);
+    const me = c.get('user');
+    const isPrimary = checkPrimaryAdmin(c.env, me);
     const row = await first(c.env, 'SELECT * FROM daily_leads WHERE id = ?', [c.req.param('id')]);
     if (!row) return c.json({ error: 'Daily lead not found' }, 404);
-    return c.json(rowToDailyLead(row));
+    const lead = rowToDailyLead(row);
+    if (!isPrimary && !leadVisibleToStaff(lead, me)) {
+      return c.json({ error: 'Access denied to this lead' }, 403);
+    }
+    if (lead.assigned_to && !lead.assigned_to_name) {
+      const dir = await buildStaffDirectory(c.env);
+      const resolved = resolveAssignee(lead.assigned_to, dir);
+      if (resolved.name) lead.assigned_to_name = resolved.name;
+    }
+    return c.json(lead);
   });
 
   app.post('/api/v1/daily-leads', requireAdmin, async function (c) {
@@ -279,6 +492,7 @@ export function registerDailyLeadsRoutes(app, deps) {
     await ensureLoanSchema(c.env);
     await ensureReferralSchema(c.env);
     const me = c.get('user');
+    const isPrimary = checkPrimaryAdmin(c.env, me);
     const body = await readJson(c);
     const parsed = normalizeDailyLeadInput(body, { partial: false });
     if (parsed.error) return c.json({ error: parsed.error }, 400);
@@ -287,6 +501,19 @@ export function registerDailyLeadsRoutes(app, deps) {
     const id = randomId();
     const leadId = await generateUniqueLeadId(c.env, new Date());
     const data = parsed.data;
+    const dir = await buildStaffDirectory(c.env);
+    let assignedId = null;
+    let assignedName = null;
+    if (isPrimary) {
+      if (body.assigned_to !== undefined) {
+        const resolved = resolveAssignee(data.assigned_to, dir);
+        assignedId = resolved.id;
+        assignedName = resolved.name || data.assigned_to_name || null;
+      }
+    } else {
+      assignedId = me.sub || null;
+      assignedName = me.name || me.email || 'CRM Staff';
+    }
     const row = {
       id: id,
       lead_id: leadId,
@@ -303,7 +530,9 @@ export function registerDailyLeadsRoutes(app, deps) {
       converted_at: null,
       created_by: me.sub || null,
       created_by_name: me.name || me.email || 'CRM Staff',
-      assigned_to: data.assigned_to || me.sub || null,
+      assigned_to: assignedId,
+      assigned_to_name: assignedName,
+      assigned_at: assignedId ? now : null,
       created_at: now,
       updated_at: now,
     };
@@ -313,15 +542,31 @@ export function registerDailyLeadsRoutes(app, deps) {
 
   app.put('/api/v1/daily-leads/:id', requireAdmin, async function (c) {
     await ensureDailyLeadsSchema(c.env);
+    const me = c.get('user');
+    const isPrimary = checkPrimaryAdmin(c.env, me);
     const id = c.req.param('id');
     const existing = await first(c.env, 'SELECT * FROM daily_leads WHERE id = ?', [id]);
     if (!existing) return c.json({ error: 'Daily lead not found' }, 404);
+    if (!isPrimary && !leadVisibleToStaff(existing, me)) {
+      return c.json({ error: 'Access denied to update this lead' }, 403);
+    }
 
     const body = await readJson(c);
     const parsed = normalizeDailyLeadInput(body, { partial: true });
     if (parsed.error) return c.json({ error: parsed.error }, 400);
 
-    const patch = Object.assign({}, parsed.data, { updated_at: nowIso() });
+    const now = nowIso();
+    const patch = Object.assign({}, parsed.data, { updated_at: now });
+    if (!isPrimary) {
+      delete patch.assigned_to;
+      delete patch.assigned_to_name;
+    } else if (body.assigned_to !== undefined) {
+      const dir = await buildStaffDirectory(c.env);
+      const resolved = resolveAssignee(patch.assigned_to, dir);
+      patch.assigned_to = resolved.id;
+      patch.assigned_to_name = resolved.id ? (resolved.name || patch.assigned_to_name || null) : null;
+      patch.assigned_at = resolved.id ? now : null;
+    }
     if (Object.keys(patch).length > 0) {
       await updateRow(c.env, 'daily_leads', 'id', id, patch);
     }
@@ -329,11 +574,98 @@ export function registerDailyLeadsRoutes(app, deps) {
     return c.json({ success: true, lead: rowToDailyLead(updated) });
   });
 
+  // Bulk-assign or distribute multiple Daily Leads across one or different CRM employees for calling.
+  // Restricted to the main Administrator (dhankundloans@gmail.com).
+  app.post('/api/v1/daily-leads/assign', requireAdmin, async function (c) {
+    await ensureDailyLeadsSchema(c.env);
+    const me = c.get('user');
+    if (!checkPrimaryAdmin(c.env, me)) {
+      return c.json({ error: 'Only the main Administrator (dhankundloans@gmail.com) can assign daily leads to employees' }, 403);
+    }
+    const body = await readJson(c);
+    const plan = buildLeadAssignmentPlan({
+      mode: body.mode || (Array.isArray(body.assignments) ? 'explicit' : 'single'),
+      leadIds: body.lead_ids || body.leadIds,
+      employeeId: body.employee_id !== undefined ? body.employee_id : body.assigned_to,
+      employeeIds: body.employee_ids || body.employeeIds,
+      customCounts: body.custom_counts || body.customCounts,
+      assignments: body.assignments,
+    });
+    if (plan.error) return c.json({ error: plan.error }, 400);
+
+    const dir = await buildStaffDirectory(c.env);
+    for (const item of plan.assignments) {
+      if (item.employee_id !== null) {
+        const emp = dir.mapById.get(item.employee_id) || dir.mapByEmail.get(item.employee_id.toLowerCase());
+        if (!emp || !emp.is_active) {
+          return c.json({ error: 'Employee not found or inactive: ' + item.employee_id }, 404);
+        }
+        item.employee_id = emp.id;
+        item.employee_name = emp.name;
+      } else {
+        item.employee_name = null;
+      }
+    }
+
+    const now = nowIso();
+    const updateSql = 'UPDATE daily_leads SET assigned_to = ?, assigned_to_name = ?, assigned_at = ?, updated_at = ? WHERE id = ?';
+    if (c.env && c.env.DB && typeof c.env.DB.batch === 'function' && plan.assignments.length > 0) {
+      const CHUNK = 50;
+      for (let i = 0; i < plan.assignments.length; i += CHUNK) {
+        const chunk = plan.assignments.slice(i, i + CHUNK);
+        const stmts = chunk.map(function (item) {
+          return c.env.DB.prepare(updateSql).bind(
+            item.employee_id,
+            item.employee_name,
+            item.employee_id ? now : null,
+            now,
+            item.lead_id
+          );
+        });
+        await c.env.DB.batch(stmts);
+      }
+    } else {
+      for (const item of plan.assignments) {
+        await updateRow(c.env, 'daily_leads', 'id', item.lead_id, {
+          assigned_to: item.employee_id,
+          assigned_to_name: item.employee_name,
+          assigned_at: item.employee_id ? now : null,
+          updated_at: now,
+        });
+      }
+    }
+
+    const summaryByEmployee = {};
+    for (const item of plan.assignments) {
+      const key = item.employee_id || 'unassigned';
+      if (!summaryByEmployee[key]) {
+        summaryByEmployee[key] = {
+          employee_id: item.employee_id,
+          employee_name: item.employee_name || 'Unassigned',
+          count: 0,
+        };
+      }
+      summaryByEmployee[key].count += 1;
+    }
+
+    return c.json({
+      success: true,
+      updated_count: plan.assignments.length,
+      summary_by_employee: Object.values(summaryByEmployee),
+      updated_lead_ids: plan.assignments.map(function (a) { return a.lead_id; }),
+    });
+  });
+
   app.patch('/api/v1/daily-leads/:id/status', requireAdmin, async function (c) {
     await ensureDailyLeadsSchema(c.env);
+    const me = c.get('user');
+    const isPrimary = checkPrimaryAdmin(c.env, me);
     const id = c.req.param('id');
     const existing = await first(c.env, 'SELECT * FROM daily_leads WHERE id = ?', [id]);
     if (!existing) return c.json({ error: 'Daily lead not found' }, 404);
+    if (!isPrimary && !leadVisibleToStaff(existing, me)) {
+      return c.json({ error: 'Access denied to update this lead' }, 403);
+    }
 
     const body = await readJson(c);
     const patch = { updated_at: nowIso() };
@@ -367,9 +699,14 @@ export function registerDailyLeadsRoutes(app, deps) {
     await ensureDailyLeadsSchema(c.env);
     await ensureLoanSchema(c.env);
     await ensureReferralSchema(c.env);
+    const me = c.get('user');
+    const isPrimary = checkPrimaryAdmin(c.env, me);
     const id = c.req.param('id');
     const leadRow = await first(c.env, 'SELECT * FROM daily_leads WHERE id = ?', [id]);
     if (!leadRow) return c.json({ error: 'Daily lead not found' }, 404);
+    if (!isPrimary && !leadVisibleToStaff(leadRow, me)) {
+      return c.json({ error: 'Access denied to convert this lead' }, 403);
+    }
 
     // Idempotent guard: never create duplicate loan applications for the same lead.
     if (leadRow.converted_loan_id) {
@@ -478,6 +815,7 @@ export function registerDailyLeadsRoutes(app, deps) {
     await ensureLoanSchema(c.env);
     await ensureReferralSchema(c.env);
     const me = c.get('user');
+    const isPrimary = checkPrimaryAdmin(c.env, me);
     const body = await readJson(c);
     const incoming = Array.isArray(body && body.leads) ? body.leads : [];
     if (incoming.length === 0) {
@@ -489,6 +827,16 @@ export function registerDailyLeadsRoutes(app, deps) {
 
     const defaults = (body && body.defaults && typeof body.defaults === 'object') ? body.defaults : {};
     const skipDuplicates = body.skip_duplicates !== false;
+    const dir = await buildStaffDirectory(c.env);
+
+    // Optional round-robin distribution across selected employees during Excel/CSV import.
+    const distributeTo = [];
+    if (isPrimary && Array.isArray(body.distribute_to)) {
+      for (const rawEmp of body.distribute_to) {
+        const res = resolveAssignee(rawEmp, dir);
+        if (res.id) distributeTo.push(res);
+      }
+    }
 
     const existingPhones = new Set();
     if (skipDuplicates) {
@@ -522,7 +870,9 @@ export function registerDailyLeadsRoutes(app, deps) {
         description: (rawLead && rawLead.description) || defaults.description || '',
         next_followup_at: (rawLead && rawLead.next_followup_at) || defaults.next_followup_at || '',
         status: (rawLead && rawLead.status) || defaults.status || 'New',
-        assigned_to: (rawLead && rawLead.assigned_to) || defaults.assigned_to || me.sub || null,
+        assigned_to: isPrimary
+          ? ((rawLead && rawLead.assigned_to) || defaults.assigned_to || null)
+          : (me.sub || null),
       };
       const parsed = normalizeDailyLeadInput(mergedInput, { partial: false });
       if (parsed.error) {
@@ -538,6 +888,14 @@ export function registerDailyLeadsRoutes(app, deps) {
       const id = randomId();
       const leadId = fallbackLeadId(nowDate, seq);
       seq += 1;
+      let assignee = { id: null, name: null };
+      if (!isPrimary) {
+        assignee = { id: me.sub || null, name: me.name || me.email || 'CRM Staff' };
+      } else if (distributeTo.length > 0) {
+        assignee = distributeTo[rowsToInsert.length % distributeTo.length];
+      } else if (parsed.data.assigned_to) {
+        assignee = resolveAssignee(parsed.data.assigned_to, dir);
+      }
       rowsToInsert.push({
         id: id,
         lead_id: leadId,
@@ -554,7 +912,9 @@ export function registerDailyLeadsRoutes(app, deps) {
         converted_at: null,
         created_by: me.sub || null,
         created_by_name: me.name || me.email || 'CRM Staff',
-        assigned_to: parsed.data.assigned_to || me.sub || null,
+        assigned_to: assignee.id,
+        assigned_to_name: assignee.name,
+        assigned_at: assignee.id ? now : null,
         created_at: now,
         updated_at: now,
       });
@@ -564,7 +924,8 @@ export function registerDailyLeadsRoutes(app, deps) {
       'id', 'lead_id', 'name', 'mobile_no', 'loan_amount', 'loan_type',
       'referred_by', 'description', 'next_followup_at', 'status',
       'attachments_json', 'converted_loan_id', 'converted_at',
-      'created_by', 'created_by_name', 'assigned_to', 'created_at', 'updated_at',
+      'created_by', 'created_by_name', 'assigned_to', 'assigned_to_name', 'assigned_at',
+      'created_at', 'updated_at',
     ];
     const insertSql = 'INSERT INTO daily_leads (' + COLS.join(', ') + ') VALUES (' + COLS.map(function () { return '?'; }).join(', ') + ')';
 

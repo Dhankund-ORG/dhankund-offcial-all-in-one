@@ -918,14 +918,88 @@ class ApiService {
     required List<Map<String, dynamic>> leads,
     Map<String, dynamic>? defaults,
     bool skipDuplicates = true,
+    List<String>? distributeTo,
   }) async {
     final res = await ApiClient.post('/api/v1/daily-leads/bulk', {
       'leads': leads,
       if (defaults != null) 'defaults': defaults,
       'skip_duplicates': skipDuplicates,
+      if (distributeTo != null && distributeTo.isNotEmpty) 'distribute_to': distributeTo,
     });
     if (res is Map) return res.cast<String, dynamic>();
     return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> assignDailyLeads({
+    required String mode,
+    List<String>? leadIds,
+    String? employeeId,
+    List<String>? employeeIds,
+    Map<String, int>? customCounts,
+    List<Map<String, dynamic>>? assignments,
+  }) async {
+    final payload = <String, dynamic>{
+      'mode': mode,
+      if (leadIds != null) 'lead_ids': leadIds,
+      if (mode == 'single') 'employee_id': employeeId,
+      if (employeeIds != null) 'employee_ids': employeeIds,
+      if (customCounts != null) 'custom_counts': customCounts,
+      if (assignments != null) 'assignments': assignments,
+    };
+    final res = await ApiClient.post('/api/v1/daily-leads/assign', payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  // ==================== CRM EMPLOYEES & TARGETS ====================
+
+  Future<List<Map<String, dynamic>>> fetchCrmEmployees({bool includeAdmin = false}) async {
+    final path = includeAdmin ? '/api/v1/crm-employees?include_admin=1' : '/api/v1/crm-employees';
+    final data = await ApiClient.get(path);
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> fetchEmployeeTargets({
+    String? employeeId,
+    String? periodType,
+    String? status,
+  }) async {
+    final params = <String>[];
+    if (employeeId != null && employeeId.isNotEmpty && employeeId != 'all') {
+      params.add('employee_id=' + Uri.encodeQueryComponent(employeeId));
+    }
+    if (periodType != null && periodType.isNotEmpty && periodType != 'all') {
+      params.add('period_type=' + Uri.encodeQueryComponent(periodType));
+    }
+    if (status != null && status.isNotEmpty && status != 'all') {
+      params.add('status=' + Uri.encodeQueryComponent(status));
+    }
+    final query = params.isEmpty ? '' : '?' + params.join('&');
+    final data = await ApiClient.get('/api/v1/employee-targets' + query);
+    if (data is Map) return data.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> createEmployeeTarget(Map<String, dynamic> payload) async {
+    final res = await ApiClient.post('/api/v1/employee-targets', payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> createBulkEmployeeTargets(List<Map<String, dynamic>> targets) async {
+    final res = await ApiClient.post('/api/v1/employee-targets', {'targets': targets});
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> updateEmployeeTarget(String id, Map<String, dynamic> payload) async {
+    final res = await ApiClient.put('/api/v1/employee-targets/' + id, payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<void> deleteEmployeeTarget(String id) async {
+    await ApiClient.delete('/api/v1/employee-targets/' + id);
   }
 
   Future<List<String>> parsePincodesFromFile(List<int> bytes) async {
