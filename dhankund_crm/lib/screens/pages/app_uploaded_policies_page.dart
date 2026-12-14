@@ -7,6 +7,7 @@ import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../widgets/loan_category_multi_select.dart';
+import '../../widgets/senp_income_programs_section.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
@@ -231,6 +232,21 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
     String greenBeltProperty = policy['green_belt_property_funding'] ?? 'NO';
     String plotPurchase = policy['plot_purchase'] ?? 'YES';
     String plotMortgage = policy['plot_mortgage'] ?? 'YES';
+
+    // Home Loan & Mortgage Loan Exclusive: 9 SENP Income Calculation & Surrogate Programs
+    final initialIncomePrograms = parseIncomeAssessmentPrograms(
+      policy['income_assessment_programs'],
+    );
+    final Map<String, String> incomeProgramAllowed = {
+      for (final spec in senpIncomeProgramSpecs)
+        spec.key: initialIncomePrograms[spec.key]?['allowed'] ?? 'NO',
+    };
+    final Map<String, TextEditingController> incomeProgramNormsControllers = {
+      for (final spec in senpIncomeProgramSpecs)
+        spec.key: TextEditingController(
+          text: initialIncomePrograms[spec.key]?['norms'] ?? '',
+        ),
+    };
 
     // Personal Loan Specific Policies
     String isSalarySlipRequired = (policy['is_salary_slip_required'] ?? 'YES').toString().toUpperCase().startsWith('NO') ? 'NO' : 'YES';
@@ -755,6 +771,16 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                 decoration: const InputDecoration(labelText: 'LTV on Plot (प्लॉट पर LTV अनुपात) *'),
                               ),
                               const SizedBox(height: 16),
+                              SenpIncomeProgramsEditor(
+                                allowedState: incomeProgramAllowed,
+                                normsControllers: incomeProgramNormsControllers,
+                                onAllowedChanged: (key, allowed) {
+                                  setDialogState(() {
+                                    incomeProgramAllowed[key] = allowed;
+                                  });
+                                },
+                              ),
+                              const SizedBox(height: 16),
                               const Text(
                                 'PROPERTY & COLLATERAL FUNDING PERMISSIONS (13 NORMS)',
                                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
@@ -1019,6 +1045,15 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                   updates['green_belt_property_funding'] = isHomeOrMortgage ? greenBeltProperty : null;
                   updates['plot_purchase'] = isHomeOrMortgage ? plotPurchase : null;
                   updates['plot_mortgage'] = isHomeOrMortgage ? plotMortgage : null;
+                  updates['income_assessment_programs'] = isHomeOrMortgage
+                      ? serializeIncomeAssessmentPrograms({
+                          for (final spec in senpIncomeProgramSpecs)
+                            spec.key: {
+                              'allowed': incomeProgramAllowed[spec.key] ?? 'NO',
+                              'norms': incomeProgramNormsControllers[spec.key]?.text.trim() ?? '',
+                            },
+                        })
+                      : null;
 
                   updates['is_salary_slip_required'] = isPersonalLoan ? isSalarySlipRequired : null;
                   updates['residence_ownership_type'] = isPersonalLoan ? residenceOwnershipType : null;
@@ -1448,7 +1483,11 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
                                           _buildDetailRow('Existing Obligations:', p['existing_obligations'] ?? 'Deducted from net income'),
                                           _buildDetailRow('Employment Stability:', p['employment_stability'] ?? 'Min 2 yrs total / 1 yr current'),
                                           _buildDetailRow('LTV on Plot:', p['ltv_on_plot'] ?? 'Standard Plot LTV'),
-                                          const SizedBox(height: 8),
+                                          const SizedBox(height: 10),
+                                          SenpIncomeProgramsViewer(
+                                            rawPrograms: p['income_assessment_programs'],
+                                          ),
+                                          const SizedBox(height: 10),
                                           Wrap(
                                             spacing: 8,
                                             runSpacing: 8,

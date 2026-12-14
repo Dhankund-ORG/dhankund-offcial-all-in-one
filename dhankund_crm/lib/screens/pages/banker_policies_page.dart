@@ -5,6 +5,7 @@ import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../widgets/loan_category_multi_select.dart';
+import '../../widgets/senp_income_programs_section.dart';
 import '../../widgets/secure_delete_dialog.dart';
 
 class BankerPoliciesPage extends StatefulWidget {
@@ -99,7 +100,8 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
           (p['l1_manager_name']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
           (p['l2_manager_name']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
           (p['approved_pincodes']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
-          (p['special_features']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false);
+          (p['special_features']?.toString().toLowerCase().contains(_searchQuery.toLowerCase()) ?? false) ||
+          incomeProgramsSearchText(p['income_assessment_programs']).contains(_searchQuery.toLowerCase());
       return matchesType && matchesProduct && matchesVertical && matchesSearch;
     }).toList();
   }
@@ -228,6 +230,22 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     String greenBeltProperty = existingPolicy?['green_belt_property_funding'] ?? 'NO';
     String plotPurchase = existingPolicy?['plot_purchase'] ?? 'YES';
     String plotMortgage = existingPolicy?['plot_mortgage'] ?? 'YES';
+
+    // Home Loan & Mortgage Loan Exclusive: 9 SENP Income Calculation & Surrogate Programs
+    final initialIncomePrograms = parseIncomeAssessmentPrograms(
+      existingPolicy?['income_assessment_programs'],
+      useDefaultsIfEmpty: !isEdit,
+    );
+    final Map<String, String> incomeProgramAllowed = {
+      for (final spec in senpIncomeProgramSpecs)
+        spec.key: initialIncomePrograms[spec.key]?['allowed'] ?? 'NO',
+    };
+    final Map<String, TextEditingController> incomeProgramNormsControllers = {
+      for (final spec in senpIncomeProgramSpecs)
+        spec.key: TextEditingController(
+          text: initialIncomePrograms[spec.key]?['norms'] ?? '',
+        ),
+    };
 
     // Personal Loan Specific Policies
     String isSalarySlipRequired = existingPolicy?['is_salary_slip_required'] ?? 'YES';
@@ -829,6 +847,18 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                                 ),
                                 const SizedBox(height: 20),
 
+                                // SENP Income Calculation & Surrogate Programs (Home Loan & Mortgage Loan Exclusive)
+                                SenpIncomeProgramsEditor(
+                                  allowedState: incomeProgramAllowed,
+                                  normsControllers: incomeProgramNormsControllers,
+                                  onAllowedChanged: (key, allowed) {
+                                    setDialogState(() {
+                                      incomeProgramAllowed[key] = allowed;
+                                    });
+                                  },
+                                ),
+                                const SizedBox(height: 20),
+
                                 // 13 Property Funding Options (Yes/No)
                                 const Text(
                                   'PROPERTY & COLLATERAL FUNDING PERMISSIONS (संपत्ति एवं पट्टा फंडिंग नियम)',
@@ -1282,6 +1312,15 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                       greenBeltPropertyFunding: isHomeOrMortgage ? greenBeltProperty : null,
                       plotPurchase: isHomeOrMortgage ? plotPurchase : null,
                       plotMortgage: isHomeOrMortgage ? plotMortgage : null,
+                      incomeAssessmentPrograms: isHomeOrMortgage
+                          ? serializeIncomeAssessmentPrograms({
+                              for (final spec in senpIncomeProgramSpecs)
+                                spec.key: {
+                                  'allowed': incomeProgramAllowed[spec.key] ?? 'NO',
+                                  'norms': incomeProgramNormsControllers[spec.key]?.text.trim() ?? '',
+                                },
+                            })
+                          : null,
                       isSalarySlipRequired: isPersonalLoan ? isSalarySlipRequired : null,
                       residenceOwnershipType: isPersonalLoan ? residenceOwnershipType : null,
                       businessOwnershipType: isBusinessLoan ? businessOwnershipType : null,
@@ -1847,6 +1886,13 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                 _buildCriterionBadge('Plot LTV: ${policy['ltv_on_plot']}'),
               if (policy['foir_norms'] != null && policy['foir_norms'].toString().isNotEmpty)
                 _buildCriterionBadge('FOIR Norms Active'),
+              if (isHomeOrLap && countEnabledIncomePrograms(policy['income_assessment_programs']) > 0)
+                _buildCriterionBadge(
+                  'SENP Programs: ${countEnabledIncomePrograms(policy['income_assessment_programs'])}/${senpIncomeProgramSpecs.length}',
+                  fg: PolicyPalette.infoFg,
+                  bg: PolicyPalette.infoBg,
+                  border: PolicyPalette.infoBorder,
+                ),
             ],
           ),
           const SizedBox(height: 6),
@@ -1869,7 +1915,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                     Icon(Icons.home_work_outlined, size: 13, color: PolicyPalette.primaryFg),
                     SizedBox(width: 6),
                     Text(
-                      'View HL/LAP Underwriting & 13 Property Norms',
+                      'View HL/LAP Underwriting, Income Programs & 13 Property Norms',
                       style: TextStyle(color: PolicyPalette.primaryFg, fontWeight: FontWeight.bold, fontSize: 10),
                     ),
                     SizedBox(width: 4),
@@ -2100,6 +2146,10 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                         _buildDetailRow('Vertical / Segment:', '${policy['vertical'] ?? 'Prime'} | ${policy['segment'] ?? 'DSA'}'),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  SenpIncomeProgramsViewer(
+                    rawPrograms: policy['income_assessment_programs'],
                   ),
                   const SizedBox(height: 16),
                   const Text(

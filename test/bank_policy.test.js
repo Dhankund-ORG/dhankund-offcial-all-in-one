@@ -1,5 +1,66 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..');
+
+const SENP_INCOME_PROGRAM_KEYS = [
+  'vanilla_income',
+  'gross_receipts_turnover',
+  'itr_presumptive_44ad',
+  'banking_surrogate_abb',
+  'banking_turnover_credit_summation',
+  'gst_surrogate',
+  'rtr_loan_surrogate',
+  'lip_cash_flow',
+  'low_ltv_no_income',
+];
+
+function isHomeOrMortgageLoanType(loanType) {
+  if (!loanType) return false;
+  return String(loanType)
+    .split(',')
+    .map((t) => t.trim().toLowerCase())
+    .some((t) => t === 'home loan' || t === 'mortgage loan');
+}
+
+function normalizeIncomeAssessmentPrograms(raw, loanType) {
+  if (loanType && !isHomeOrMortgageLoanType(loanType)) return null;
+  if (raw == null || raw === '') return null;
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const cleaned = {};
+  for (const key of SENP_INCOME_PROGRAM_KEYS) {
+    const entry = parsed[key];
+    if (entry == null) continue;
+    if (typeof entry === 'string') {
+      const upper = entry.trim().toUpperCase();
+      cleaned[key] = { allowed: upper === 'YES' ? 'YES' : 'NO', norms: '' };
+    } else if (typeof entry === 'boolean') {
+      cleaned[key] = { allowed: entry ? 'YES' : 'NO', norms: '' };
+    } else if (typeof entry === 'object' && !Array.isArray(entry)) {
+      const allowedRaw = entry.allowed != null ? entry.allowed : entry.enabled;
+      const isYes = typeof allowedRaw === 'boolean'
+        ? allowedRaw
+        : String(allowedRaw || '').trim().toUpperCase() === 'YES';
+      const norms = entry.norms != null
+        ? String(entry.norms).trim()
+        : (entry.remarks != null ? String(entry.remarks).trim() : '');
+      cleaned[key] = { allowed: isYes ? 'YES' : 'NO', norms: isYes ? norms : '' };
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null;
+}
 
 // Helper mirror function under test
 function policyColumns(b) {
@@ -57,6 +118,10 @@ function policyColumns(b) {
     green_belt_property_funding: b.green_belt_property_funding || null,
     plot_purchase: b.plot_purchase || null,
     plot_mortgage: b.plot_mortgage || null,
+    income_assessment_programs: normalizeIncomeAssessmentPrograms(
+      b.income_assessment_programs != null ? b.income_assessment_programs : b.incomeAssessmentPrograms,
+      b.loan_type
+    ),
     is_salary_slip_required: b.is_salary_slip_required || null,
     residence_ownership_type: b.residence_ownership_type || null,
     business_ownership_type: b.business_ownership_type || null,
@@ -337,4 +402,72 @@ test('multi-product loan_type policies persist cleanly and match any included pr
   assert.equal(matchesLoanType(output.loan_type, 'Mortgage Loan'), true);
   assert.equal(matchesLoanType(output.loan_type, 'CC/OD Limit'), true);
   assert.equal(matchesLoanType(output.loan_type, 'Personal Loan'), false);
+});
+
+test('SENP income assessment programs persist for Home Loan & Mortgage Loan only and strip for other loan types', () => {
+  const samplePrograms = {
+    vanilla_income: { allowed: 'YES', norms: '2-3 yrs ITR with depreciation & partner salary add-back' },
+    gross_receipts_turnover: { allowed: 'YES', norms: '15% - 25% of Gross Sales' },
+    itr_presumptive_44ad: { allowed: 'YES', norms: 'Sec 44AD 6%/8% profit single/double ITR' },
+    banking_surrogate_abb: { allowed: 'YES', norms: '12m ABB (5,10,15,20,25 dates)' },
+    banking_turnover_credit_summation: { allowed: 'YES', norms: '10% - 25% of Business Credits' },
+    gst_surrogate: { allowed: 'YES', norms: '12m GSTR-3B Trading 10-15%, Services 20-30%' },
+    rtr_loan_surrogate: { allowed: 'YES', norms: '12-18m bounce-free EMI track' },
+    lip_cash_flow: { allowed: 'YES', norms: 'PD visit daily sales & stock assessment' },
+    low_ltv_no_income: { allowed: 'NO', norms: 'Should be cleared when NO' },
+  };
+
+  const homeOut = policyColumns({
+    bank_name: 'HDFC Bank',
+    loan_type: 'Home Loan',
+    income_assessment_programs: samplePrograms,
+  });
+  assert.ok(homeOut.income_assessment_programs);
+  const parsedHome = JSON.parse(homeOut.income_assessment_programs);
+  assert.equal(Object.keys(parsedHome).length, 9);
+  assert.equal(parsedHome.vanilla_income.allowed, 'YES');
+  assert.equal(parsedHome.gst_surrogate.norms, '12m GSTR-3B Trading 10-15%, Services 20-30%');
+  assert.equal(parsedHome.low_ltv_no_income.allowed, 'NO');
+  assert.equal(parsedHome.low_ltv_no_income.norms, '');
+
+  const mortgageOut = policyColumns({
+    bank_name: 'ICICI Bank',
+    loan_type: 'Mortgage Loan',
+    income_assessment_programs: JSON.stringify(samplePrograms),
+  });
+  assert.ok(mortgageOut.income_assessment_programs);
+  assert.equal(JSON.parse(mortgageOut.income_assessment_programs).lip_cash_flow.allowed, 'YES');
+
+  const multiOut = policyColumns({
+    bank_name: 'Axis Bank',
+    loan_type: 'Business Loan, Mortgage Loan',
+    income_assessment_programs: samplePrograms,
+  });
+  assert.ok(multiOut.income_assessment_programs);
+
+  const personalOut = policyColumns({
+    bank_name: 'Kotak Bank',
+    loan_type: 'Personal Loan',
+    income_assessment_programs: samplePrograms,
+  });
+  assert.equal(personalOut.income_assessment_programs, null);
+
+  const businessOut = policyColumns({
+    bank_name: 'IDFC First',
+    loan_type: 'Business Loan',
+    income_assessment_programs: samplePrograms,
+  });
+  assert.equal(businessOut.income_assessment_programs, null);
+});
+
+test('schema.sql and worker.js include income_assessment_programs column and migration', () => {
+  const schemaSql = fs.readFileSync(path.join(repoRoot, 'schema.sql'), 'utf8');
+  const workerJs = fs.readFileSync(path.join(repoRoot, 'worker.js'), 'utf8');
+
+  assert.match(schemaSql, /income_assessment_programs\s+TEXT/);
+  assert.match(workerJs, /'income_assessment_programs'/);
+  assert.match(workerJs, /function\s+normalizeIncomeAssessmentPrograms\s*\(/);
+  for (const key of SENP_INCOME_PROGRAM_KEYS) {
+    assert.ok(workerJs.includes(`'${key}'`), `worker.js missing SENP program key ${key}`);
+  }
 });

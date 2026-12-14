@@ -392,7 +392,7 @@ async function ensureBankPolicySchema(env) {
         'highest_ticket_size_notary', 'high_tension_line_funding',
         'without_diversion_property_funding', 'only_diversion_property_funding',
         'akvn_property_funding', 'green_belt_property_funding',
-        'plot_purchase', 'plot_mortgage',
+        'plot_purchase', 'plot_mortgage', 'income_assessment_programs',
         'is_salary_slip_required', 'residence_ownership_type',
         'business_ownership_type', 'is_gst_required', 'is_itr_required',
         'is_udyam_required', 'is_current_account_required', 'bankings_considered',
@@ -652,6 +652,61 @@ async function ensureBankerSharedFilesSchema(env) {
   }
 }
 
+const SENP_INCOME_PROGRAM_KEYS = [
+  'vanilla_income',
+  'gross_receipts_turnover',
+  'itr_presumptive_44ad',
+  'banking_surrogate_abb',
+  'banking_turnover_credit_summation',
+  'gst_surrogate',
+  'rtr_loan_surrogate',
+  'lip_cash_flow',
+  'low_ltv_no_income',
+];
+
+function isHomeOrMortgageLoanType(loanType) {
+  if (!loanType) return false;
+  return String(loanType)
+    .split(',')
+    .map(function (t) { return t.trim().toLowerCase(); })
+    .some(function (t) { return t === 'home loan' || t === 'mortgage loan'; });
+}
+
+function normalizeIncomeAssessmentPrograms(raw, loanType) {
+  if (loanType && !isHomeOrMortgageLoanType(loanType)) return null;
+  if (raw == null || raw === '') return null;
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const cleaned = {};
+  for (const key of SENP_INCOME_PROGRAM_KEYS) {
+    const entry = parsed[key];
+    if (entry == null) continue;
+    if (typeof entry === 'string') {
+      const upper = entry.trim().toUpperCase();
+      cleaned[key] = { allowed: upper === 'YES' ? 'YES' : 'NO', norms: '' };
+    } else if (typeof entry === 'boolean') {
+      cleaned[key] = { allowed: entry ? 'YES' : 'NO', norms: '' };
+    } else if (typeof entry === 'object' && !Array.isArray(entry)) {
+      const allowedRaw = entry.allowed != null ? entry.allowed : entry.enabled;
+      const isYes = typeof allowedRaw === 'boolean'
+        ? allowedRaw
+        : String(allowedRaw || '').trim().toUpperCase() === 'YES';
+      const norms = entry.norms != null
+        ? String(entry.norms).trim()
+        : (entry.remarks != null ? String(entry.remarks).trim() : '');
+      cleaned[key] = { allowed: isYes ? 'YES' : 'NO', norms: isYes ? norms : '' };
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null;
+}
+
 function policyColumns(b) {
   return {
     bank_name: b.bank_name || null,
@@ -702,6 +757,10 @@ function policyColumns(b) {
     green_belt_property_funding: b.green_belt_property_funding || null,
     plot_purchase: b.plot_purchase || null,
     plot_mortgage: b.plot_mortgage || null,
+    income_assessment_programs: normalizeIncomeAssessmentPrograms(
+      b.income_assessment_programs != null ? b.income_assessment_programs : b.incomeAssessmentPrograms,
+      b.loan_type
+    ),
     is_salary_slip_required: b.is_salary_slip_required || null,
     residence_ownership_type: b.residence_ownership_type || null,
     business_ownership_type: b.business_ownership_type || null,

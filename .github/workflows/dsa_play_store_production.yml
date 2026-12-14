@@ -1,7 +1,7 @@
 name: Release DSA App to Play Store (Production)
 # Publishes the DSA Android app straight to the Play Store **production** track
-# with a 100% rollout. Runs automatically on every push to master, and can also
-# be triggered by hand.
+# with a 100% rollout. Triggered manually via workflow_dispatch only so code
+# merges to master stay in repository backup until Play Store release is desired.
 #
 # Why the build number is overridden here:
 # Google Play rejects an upload whose versionCode was already used
@@ -12,9 +12,6 @@ name: Release DSA App to Play Store (Production)
 # version code already on the Play console; the run number keeps it increasing
 # with each release.
 on:
-  push:
-    branches:
-      - master
   workflow_dispatch:
     inputs:
       dry_run:

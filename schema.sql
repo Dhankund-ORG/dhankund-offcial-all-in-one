@@ -266,6 +266,7 @@ CREATE TABLE IF NOT EXISTS bank_policies (
   green_belt_property_funding TEXT,
   plot_purchase TEXT,
   plot_mortgage TEXT,
+  income_assessment_programs TEXT,
   is_salary_slip_required TEXT,
   residence_ownership_type TEXT,
   business_ownership_type TEXT,

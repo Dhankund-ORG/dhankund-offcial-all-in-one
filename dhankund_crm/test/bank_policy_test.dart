@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dhankund_crm/bank_policy_helpers.dart';
 import 'package:dhankund_crm/widgets/loan_category_multi_select.dart';
+import 'package:dhankund_crm/widgets/senp_income_programs_section.dart';
 
 void main() {
   test('Home Loan and Mortgage Loan policy parameter verification', () {
@@ -145,6 +146,82 @@ void main() {
     expect(formKey.currentState!.validate(), isFalse);
     await tester.pumpAndSettle();
     expect(find.text('Please select at least one loan category'), findsOneWidget);
+  });
+
+  test('SENP income assessment programs define all 9 Income-Based & Surrogate options and round-trip cleanly', () {
+    expect(senpIncomeProgramSpecs.length, 9);
+    expect(
+      senpIncomeProgramSpecs.where((s) => s.group == 'income_based').length,
+      3,
+    );
+    expect(
+      senpIncomeProgramSpecs.where((s) => s.group == 'surrogate').length,
+      6,
+    );
+
+    final serialized = serializeIncomeAssessmentPrograms({
+      'vanilla_income': {'allowed': 'YES', 'norms': '2-3 yrs ITR + Depreciation'},
+      'gross_receipts_turnover': {'allowed': 'YES', 'norms': '15% - 25% Gross Sales'},
+      'itr_presumptive_44ad': {'allowed': 'NO', 'norms': 'Ignored when NO'},
+      'banking_surrogate_abb': {'allowed': 'YES', 'norms': '12m ABB'},
+      'gst_surrogate': {'allowed': 'YES', 'norms': '12m GSTR-3B Trading 12%'},
+      'lip_cash_flow': {'allowed': 'YES', 'norms': 'PD visit daily cash flow'},
+      'low_ltv_no_income': {'allowed': 'YES', 'norms': '45% LTV'},
+    });
+
+    final parsed = parseIncomeAssessmentPrograms(serialized);
+    expect(parsed['vanilla_income']?['allowed'], 'YES');
+    expect(parsed['vanilla_income']?['norms'], '2-3 yrs ITR + Depreciation');
+    expect(parsed['itr_presumptive_44ad']?['allowed'], 'NO');
+    expect(parsed['itr_presumptive_44ad']?['norms'], '');
+    expect(countEnabledIncomePrograms(serialized), 6);
+
+    final searchText = incomeProgramsSearchText(serialized);
+    expect(searchText.contains('gstr-3b'), isTrue);
+    expect(searchText.contains('abb'), isTrue);
+    expect(searchText.contains('45% ltv'), isTrue);
+    expect(searchText.contains('44ad'), isFalse);
+  });
+
+  testWidgets('SenpIncomeProgramsEditor toggles YES/NO and reveals optional norms field', (WidgetTester tester) async {
+    final allowedState = {
+      for (final spec in senpIncomeProgramSpecs)
+        spec.key: spec.key == 'vanilla_income' ? 'YES' : 'NO',
+    };
+    final controllers = {
+      for (final spec in senpIncomeProgramSpecs)
+        spec.key: TextEditingController(),
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                return SenpIncomeProgramsEditor(
+                  allowedState: allowedState,
+                  normsControllers: controllers,
+                  onAllowedChanged: (key, val) {
+                    setState(() => allowedState[key] = val);
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('1 / 9 Active'), findsOneWidget);
+    expect(find.text('Vanilla Income / Cash Profit Program'), findsOneWidget);
+    expect(find.text('GST Surrogate Program'), findsOneWidget);
+    expect(find.text('Low LTV (Loan-to-Value) / No Income Proof Program'), findsOneWidget);
+    expect(find.text('Bank Criteria / Margin / Norms (Optional)'), findsOneWidget);
+
+    for (final c in controllers.values) {
+      c.dispose();
+    }
   });
 }
 

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 
 const List<String> bankPolicyLoanCategories = [
@@ -308,4 +309,215 @@ bool isStrictlyUnsecuredCategories(List<String> categories) {
     final l = t.toLowerCase();
     return l == 'personal loan' || l == 'business loan';
   });
+}
+
+/// Specification for a SENP (Self-Employed Non-Professional) income calculation
+/// or surrogate eligibility program offered for Home Loan & Mortgage Loan policies.
+class SenpIncomeProgramSpec {
+  final String key;
+  final String group; // 'income_based' | 'surrogate'
+  final String title;
+  final String shortLabel;
+  final String hindiLabel;
+  final String description;
+  final String normHint;
+  final String defaultAllowed;
+
+  const SenpIncomeProgramSpec({
+    required this.key,
+    required this.group,
+    required this.title,
+    required this.shortLabel,
+    required this.hindiLabel,
+    required this.description,
+    required this.normHint,
+    this.defaultAllowed = 'NO',
+  });
+}
+
+const List<SenpIncomeProgramSpec> senpIncomeProgramSpecs = [
+  // 1. Income-Based / Financial Programs
+  SenpIncomeProgramSpec(
+    key: 'vanilla_income',
+    group: 'income_based',
+    title: 'Vanilla Income / Cash Profit Program',
+    shortLabel: 'Vanilla Income / Cash Profit',
+    hindiLabel: 'वैनीला इनकम / कैश प्रॉफिट प्रोग्राम (ITR, P&L व Add-backs + FOIR)',
+    description:
+        '2–3 yrs ITR, Balance Sheet & P&L; Net Profit + Depreciation + Partner Salary + Interest add-backs with FOIR.',
+    normHint: 'e.g. 2-3 yrs ITR, Net Profit + Depreciation + Partner Salary + Interest (FOIR)',
+    defaultAllowed: 'YES',
+  ),
+  SenpIncomeProgramSpec(
+    key: 'gross_receipts_turnover',
+    group: 'income_based',
+    title: 'Gross Receipts / Turnover Program',
+    shortLabel: 'Gross Receipts / Turnover',
+    hindiLabel: 'ग्रॉस रिसीप्ट्स / टर्नओवर प्रोग्राम (सालाना टर्नओवर का तय प्रतिशत)',
+    description:
+        'Eligibility based on a fixed percentage (typically 15%–25%) of annual Gross Sales / Turnover instead of Net Profit.',
+    normHint: 'e.g. 15% to 25% of Annual Gross Sales / Turnover',
+  ),
+  SenpIncomeProgramSpec(
+    key: 'itr_presumptive_44ad',
+    group: 'income_based',
+    title: 'ITR Presumptive Program (Section 44AD)',
+    shortLabel: 'ITR Presumptive (Sec 44AD)',
+    hindiLabel: 'ITR प्रिजम्प्टिव प्रोग्राम — धारा 44AD (बिना ऑडिट, 6%/8% प्रॉफिट)',
+    description:
+        'For non-audited small businesses filing Single/Double ITR under Section 44AD showing 6% or 8% profit on turnover.',
+    normHint: 'e.g. Single / Double ITR under Sec 44AD (6% digital / 8% cash profit)',
+  ),
+
+  // 2. Surrogate Programs
+  SenpIncomeProgramSpec(
+    key: 'banking_surrogate_abb',
+    group: 'surrogate',
+    title: 'Banking Surrogate (ABB - Average Bank Balance)',
+    shortLabel: 'Banking Surrogate (ABB)',
+    hindiLabel: 'बैंकिंग सरोगेट — औसत बैंक बैलेंस (6–12 माह ABB बनाम EMI)',
+    description:
+        'Based on 6–12 months Current/Savings Average Bank Balance (5th/10th/15th/20th/25th dates) compared against proposed EMI.',
+    normHint: 'e.g. 6-12 months ABB (5/10/15/20/25 dates), min 1.5x-2x EMI coverage',
+  ),
+  SenpIncomeProgramSpec(
+    key: 'banking_turnover_credit_summation',
+    group: 'surrogate',
+    title: 'Banking Turnover (Credit Summation) Program',
+    shortLabel: 'Banking Turnover (Credit Sum)',
+    hindiLabel: 'बैंकिंग टर्नओवर / क्रेडिट समेशन प्रोग्राम (कुल बिजनेस क्रेडिट का 10%–25%)',
+    description:
+        'Total Business Credits in bank account; a fixed share (typically 10%–25%) considered with negligible cheque bounces.',
+    normHint: 'e.g. 10% to 25% of Total Business Credits, zero/low cheque returns',
+  ),
+  SenpIncomeProgramSpec(
+    key: 'gst_surrogate',
+    group: 'surrogate',
+    title: 'GST Surrogate Program',
+    shortLabel: 'GST Surrogate (GSTR-3B)',
+    hindiLabel: 'GST सरोगेट प्रोग्राम (12 माह GSTR-3B टर्नओवर व श्रेणी मार्जिन)',
+    description:
+        'Based on last 12 months GSTR-3B turnover with category margin (Trading 10–15%, Manufacturing 15–20%, Services 20–30%).',
+    normHint: 'e.g. 12m GSTR-3B: Trading 10-15%, Manufacturing 15-20%, Services 20-30%',
+  ),
+  SenpIncomeProgramSpec(
+    key: 'rtr_loan_surrogate',
+    group: 'surrogate',
+    title: 'RTR (Repayment Track Record) / Loan Surrogate',
+    shortLabel: 'RTR / Loan Surrogate',
+    hindiLabel: 'RTR / लोन सरोगेट (12–18 माह बिना बाउंस पुरानी EMI ट्रैक आधारित)',
+    description:
+        'Existing HL/Car/Business Loan with 12–18+ months bounce-free EMI track record used to sanction new loan or top-up.',
+    normHint: 'e.g. Min 12-18 months bounce-free EMI track, multiplier up to 1.5x-2x',
+  ),
+  SenpIncomeProgramSpec(
+    key: 'lip_cash_flow',
+    group: 'surrogate',
+    title: 'LIP (Liquid Income Program) / Cash Flow Assessment',
+    shortLabel: 'LIP / Cash Flow Assessment',
+    hindiLabel: 'LIP / कैश फ्लो आकलन (क्रेडिट मैनेजर PD विजिट — बिक्री, स्टॉक व खर्च)',
+    description:
+        'Home Loan & LAP specific PD (Personal Discussion) at shop/factory assessing daily sales, stock and operating expenses.',
+    normHint: 'e.g. Credit Manager PD at shop/factory; assessed net cash margin',
+  ),
+  SenpIncomeProgramSpec(
+    key: 'low_ltv_no_income',
+    group: 'surrogate',
+    title: 'Low LTV (Loan-to-Value) / No Income Proof Program',
+    shortLabel: 'Low LTV / No Income Proof',
+    hindiLabel: 'लो LTV / बिना इनकम प्रूफ प्रोग्राम (प्रॉपर्टी मार्केट वैल्यू का 40%–55%)',
+    description:
+        'Property value-driven sanction without formal income documents at conservative LTV (typically 40%–55% of market value).',
+    normHint: 'e.g. 40% to 55% LTV on property market value, no formal income proof',
+  ),
+];
+
+/// Parses `bank_policies.income_assessment_programs` (JSON string or Map) into a
+/// complete map keyed by each [SenpIncomeProgramSpec.key] with `allowed` ('YES'|'NO')
+/// and `norms` (String). When [useDefaultsIfEmpty] is true and no stored value exists,
+/// spec defaults are used (useful when creating a new HL/LAP policy).
+Map<String, Map<String, String>> parseIncomeAssessmentPrograms(
+  dynamic raw, {
+  bool useDefaultsIfEmpty = false,
+}) {
+  Map<String, dynamic> decoded = {};
+  if (raw is Map) {
+    decoded = raw.map((k, v) => MapEntry(k.toString(), v));
+  } else if (raw is String && raw.trim().isNotEmpty) {
+    try {
+      final parsed = jsonDecode(raw);
+      if (parsed is Map) {
+        decoded = parsed.map((k, v) => MapEntry(k.toString(), v));
+      }
+    } catch (_) {}
+  }
+
+  final bool hasStored = decoded.isNotEmpty;
+  final Map<String, Map<String, String>> result = {};
+  for (final spec in senpIncomeProgramSpecs) {
+    final entry = decoded[spec.key];
+    String allowed = (!hasStored && useDefaultsIfEmpty) ? spec.defaultAllowed : 'NO';
+    String norms = '';
+    if (entry is String) {
+      allowed = entry.trim().toUpperCase() == 'YES' ? 'YES' : 'NO';
+    } else if (entry is bool) {
+      allowed = entry ? 'YES' : 'NO';
+    } else if (entry is Map) {
+      final rawAllowed = entry['allowed'] ?? entry['enabled'];
+      if (rawAllowed is bool) {
+        allowed = rawAllowed ? 'YES' : 'NO';
+      } else if (rawAllowed != null) {
+        allowed = rawAllowed.toString().trim().toUpperCase() == 'YES' ? 'YES' : 'NO';
+      }
+      final rawNorms = entry['norms'] ?? entry['remarks'];
+      if (rawNorms != null) {
+        norms = rawNorms.toString().trim();
+      }
+    }
+    result[spec.key] = {
+      'allowed': allowed,
+      'norms': allowed == 'YES' ? norms : '',
+    };
+  }
+  return result;
+}
+
+/// Serializes the SENP income program map into a clean JSON string for storage in
+/// `bank_policies.income_assessment_programs`.
+String serializeIncomeAssessmentPrograms(Map<String, Map<String, String>> programs) {
+  final Map<String, Map<String, String>> cleaned = {};
+  for (final spec in senpIncomeProgramSpecs) {
+    final entry = programs[spec.key];
+    final isYes = (entry?['allowed'] ?? 'NO').toUpperCase() == 'YES';
+    final norms = isYes ? (entry?['norms'] ?? '').trim() : '';
+    cleaned[spec.key] = {
+      'allowed': isYes ? 'YES' : 'NO',
+      'norms': norms,
+    };
+  }
+  return jsonEncode(cleaned);
+}
+
+int countEnabledIncomePrograms(dynamic raw) {
+  if (raw == null || raw.toString().trim().isEmpty) return 0;
+  final parsed = parseIncomeAssessmentPrograms(raw);
+  return parsed.values.where((v) => v['allowed'] == 'YES').length;
+}
+
+String incomeProgramsSearchText(dynamic raw) {
+  if (raw == null || raw.toString().trim().isEmpty) return '';
+  final parsed = parseIncomeAssessmentPrograms(raw);
+  final parts = <String>[];
+  for (final spec in senpIncomeProgramSpecs) {
+    final entry = parsed[spec.key];
+    if (entry != null && entry['allowed'] == 'YES') {
+      parts.add(spec.title);
+      parts.add(spec.shortLabel);
+      parts.add(spec.hindiLabel);
+      if ((entry['norms'] ?? '').isNotEmpty) {
+        parts.add(entry['norms']!);
+      }
+    }
+  }
+  return parts.join(' ').toLowerCase();
 }
