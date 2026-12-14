@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
@@ -84,6 +85,85 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
   String _plotPurchase = 'YES';
   String _plotMortgage = 'YES';
 
+  // Home Loan & Mortgage Loan Exclusive: 9 SENP Income Calculation & Surrogate Programs
+  static const List<Map<String, String>> _senpIncomeProgramSpecs = [
+    {
+      'key': 'vanilla_income',
+      'group': 'income_based',
+      'title': 'Vanilla Income / Cash Profit Program',
+      'hindi': 'वैनीला इनकम / कैश प्रॉफिट (2-3 वर्ष ITR, P&L व Add-backs + FOIR)',
+      'hint': 'e.g. 2-3 yrs ITR, Net Profit + Depreciation + Partner Salary + Interest',
+      'default': 'YES',
+    },
+    {
+      'key': 'gross_receipts_turnover',
+      'group': 'income_based',
+      'title': 'Gross Receipts / Turnover Program',
+      'hindi': 'ग्रॉस रिसीप्ट्स / टर्नओवर प्रोग्राम (सालाना टर्नओवर का 15%–25%)',
+      'hint': 'e.g. 15% to 25% of Annual Gross Sales / Turnover',
+      'default': 'NO',
+    },
+    {
+      'key': 'itr_presumptive_44ad',
+      'group': 'income_based',
+      'title': 'ITR Presumptive Program (Section 44AD)',
+      'hindi': 'ITR प्रिजम्प्टिव — धारा 44AD (बिना ऑडिट, 6%/8% प्रॉफिट)',
+      'hint': 'e.g. Single / Double ITR under Sec 44AD (6% or 8% profit)',
+      'default': 'NO',
+    },
+    {
+      'key': 'banking_surrogate_abb',
+      'group': 'surrogate',
+      'title': 'Banking Surrogate (ABB - Average Bank Balance)',
+      'hindi': 'बैंकिंग सरोगेट — औसत बैंक बैलेंस (6–12 माह ABB बनाम EMI)',
+      'hint': 'e.g. 6-12m ABB (5/10/15/20/25 dates), EMI coverage ratio',
+      'default': 'NO',
+    },
+    {
+      'key': 'banking_turnover_credit_summation',
+      'group': 'surrogate',
+      'title': 'Banking Turnover (Credit Summation) Program',
+      'hindi': 'बैंकिंग टर्नओवर / क्रेडिट समेशन (कुल बिजनेस क्रेडिट का 10%–25%)',
+      'hint': 'e.g. 10% to 25% of Total Business Credits, low bounces',
+      'default': 'NO',
+    },
+    {
+      'key': 'gst_surrogate',
+      'group': 'surrogate',
+      'title': 'GST Surrogate Program',
+      'hindi': 'GST सरोगेट प्रोग्राम (12 माह GSTR-3B टर्नओवर व मार्जिन)',
+      'hint': 'e.g. 12m GSTR-3B: Trading 10-15%, Services 20-30%',
+      'default': 'NO',
+    },
+    {
+      'key': 'rtr_loan_surrogate',
+      'group': 'surrogate',
+      'title': 'RTR (Repayment Track Record) / Loan Surrogate',
+      'hindi': 'RTR / लोन सरोगेट (12–18 माह बिना बाउंस पुरानी EMI ट्रैक)',
+      'hint': 'e.g. 12-18 months bounce-free EMI track record',
+      'default': 'NO',
+    },
+    {
+      'key': 'lip_cash_flow',
+      'group': 'surrogate',
+      'title': 'LIP (Liquid Income Program) / Cash Flow Assessment',
+      'hindi': 'LIP / कैश फ्लो आकलन (PD विजिट — दैनिक बिक्री, स्टॉक व खर्च)',
+      'hint': 'e.g. Credit Manager PD at shop/factory; daily cash flow margin',
+      'default': 'NO',
+    },
+    {
+      'key': 'low_ltv_no_income',
+      'group': 'surrogate',
+      'title': 'Low LTV / No Income Proof Program',
+      'hindi': 'लो LTV / बिना इनकम प्रूफ (प्रॉपर्टी मार्केट वैल्यू का 40%–55%)',
+      'hint': 'e.g. 40% to 55% LTV on property market value',
+      'default': 'NO',
+    },
+  ];
+
+  late final Map<String, String> _incomeProgramAllowed;
+  late final Map<String, TextEditingController> _incomeProgramNormsControllers;
+
   // Personal Loan Specific Policies
   String _isSalarySlipRequired = 'YES';
   String _residenceOwnershipType = 'Owned Only';
@@ -165,7 +245,76 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
     _employmentStabilityController = TextEditingController(text: 'Min 2 yrs total experience / 1 yr current company');
     _ltvOnPlotController = TextEditingController(text: '1L-30L: 90% | 30L-75L: 80% | >=75L: 70%');
 
+    _incomeProgramAllowed = {
+      for (final spec in _senpIncomeProgramSpecs)
+        spec['key']!: spec['default'] ?? 'NO',
+    };
+    _incomeProgramNormsControllers = {
+      for (final spec in _senpIncomeProgramSpecs)
+        spec['key']!: TextEditingController(),
+    };
+
     _loadExistingPolicy();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _incomeProgramNormsControllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _populateIncomePrograms(dynamic raw, {bool useDefaultsIfEmpty = false}) {
+    Map<String, dynamic> decoded = {};
+    if (raw is Map) {
+      decoded = raw.map((k, v) => MapEntry(k.toString(), v));
+    } else if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final parsed = jsonDecode(raw);
+        if (parsed is Map) {
+          decoded = parsed.map((k, v) => MapEntry(k.toString(), v));
+        }
+      } catch (_) {}
+    }
+    final hasStored = decoded.isNotEmpty;
+    for (final spec in _senpIncomeProgramSpecs) {
+      final key = spec['key']!;
+      final entry = decoded[key];
+      String allowed = (!hasStored && useDefaultsIfEmpty) ? (spec['default'] ?? 'NO') : 'NO';
+      String norms = '';
+      if (entry is String) {
+        allowed = entry.trim().toUpperCase() == 'YES' ? 'YES' : 'NO';
+      } else if (entry is bool) {
+        allowed = entry ? 'YES' : 'NO';
+      } else if (entry is Map) {
+        final rawAllowed = entry['allowed'] ?? entry['enabled'];
+        if (rawAllowed is bool) {
+          allowed = rawAllowed ? 'YES' : 'NO';
+        } else if (rawAllowed != null) {
+          allowed = rawAllowed.toString().trim().toUpperCase() == 'YES' ? 'YES' : 'NO';
+        }
+        final rawNorms = entry['norms'] ?? entry['remarks'];
+        if (rawNorms != null) {
+          norms = rawNorms.toString().trim();
+        }
+      }
+      _incomeProgramAllowed[key] = allowed;
+      _incomeProgramNormsControllers[key]?.text = allowed == 'YES' ? norms : '';
+    }
+  }
+
+  String _serializeIncomePrograms() {
+    final Map<String, Map<String, String>> out = {};
+    for (final spec in _senpIncomeProgramSpecs) {
+      final key = spec['key']!;
+      final isYes = (_incomeProgramAllowed[key] ?? 'NO').toUpperCase() == 'YES';
+      out[key] = {
+        'allowed': isYes ? 'YES' : 'NO',
+        'norms': isYes ? (_incomeProgramNormsControllers[key]?.text.trim() ?? '') : '',
+      };
+    }
+    return jsonEncode(out);
   }
 
   void _populateFromPolicyMap(Map<String, dynamic> existing) {
@@ -239,6 +388,7 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
     _greenBeltProperty = existing['green_belt_property_funding'] ?? 'NO';
     _plotPurchase = existing['plot_purchase'] ?? 'YES';
     _plotMortgage = existing['plot_mortgage'] ?? 'YES';
+    _populateIncomePrograms(existing['income_assessment_programs']);
 
     _isSalarySlipRequired = existing['is_salary_slip_required'] ?? 'YES';
     _residenceOwnershipType = existing['residence_ownership_type'] ?? 'Owned Only';
@@ -278,6 +428,7 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
         _existingPolicyId = null;
         _policyStatus = null;
         _rejectionReason = null;
+        _populateIncomePrograms(null, useDefaultsIfEmpty: true);
       }
     });
   }
@@ -565,6 +716,7 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
         'green_belt_property_funding': isHomeOrMortgage ? _greenBeltProperty : null,
         'plot_purchase': isHomeOrMortgage ? _plotPurchase : null,
         'plot_mortgage': isHomeOrMortgage ? _plotMortgage : null,
+        'income_assessment_programs': isHomeOrMortgage ? _serializeIncomePrograms() : null,
         'is_salary_slip_required': isPersonalLoan ? _isSalarySlipRequired : null,
         'residence_ownership_type': isPersonalLoan ? _residenceOwnershipType : null,
         'business_ownership_type': isBusinessLoan ? _businessOwnershipType : null,
@@ -614,6 +766,143 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  Widget _buildSenpIncomeProgramsSection() {
+    final incomeBased = _senpIncomeProgramSpecs.where((s) => s['group'] == 'income_based').toList();
+    final surrogate = _senpIncomeProgramSpecs.where((s) => s['group'] == 'surrogate').toList();
+    final activeCount = _incomeProgramAllowed.values.where((v) => v.toUpperCase() == 'YES').length;
+
+    Widget buildProgramTile(Map<String, String> spec) {
+      final key = spec['key']!;
+      final isYes = (_incomeProgramAllowed[key] ?? 'NO').toUpperCase() == 'YES';
+      return Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: isYes ? const Color(0xFFF0FDF4) : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isYes ? const Color(0xFF86EFAC) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        spec['title']!,
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF1E293B)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        spec['hindi']!,
+                        style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                DropdownButtonHideUnderline(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: isYes ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: DropdownButton<String>(
+                      value: isYes ? 'YES' : 'NO',
+                      isDense: true,
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'YES',
+                          child: Text('YES', style: TextStyle(color: Color(0xFF15803D), fontWeight: FontWeight.bold, fontSize: 12)),
+                        ),
+                        DropdownMenuItem(
+                          value: 'NO',
+                          child: Text('NO', style: TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.bold, fontSize: 12)),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _incomeProgramAllowed[key] = v);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (isYes) ...[
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _incomeProgramNormsControllers[key],
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: 'Bank Criteria / Margin / Norms (Optional)',
+                  hintText: spec['hint'],
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'SENP INCOME CALCULATION & SURROGATE PROGRAMS (HL / MORTGAGE)',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF093A7A)),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEEF2FF),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$activeCount / ${_senpIncomeProgramSpecs.length} Active',
+                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '1. Income-Based / Financial Programs (इनकम-बेस्ड प्रोग्राम)',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF1E40AF)),
+          ),
+          const SizedBox(height: 6),
+          ...incomeBased.map(buildProgramTile),
+          const SizedBox(height: 6),
+          const Text(
+            '2. Surrogate Programs (सरोगेट प्रोग्राम)',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF065F46)),
+          ),
+          const SizedBox(height: 6),
+          ...surrogate.map(buildProgramTile),
+        ],
+      ),
+    );
   }
 
   Widget _buildYesNoDropdown(String label, String value, ValueChanged<String?> onChanged) {
@@ -1257,6 +1546,8 @@ class _BankerPolicyUploadScreenState extends State<BankerPolicyUploadScreen> {
                         controller: _ltvOnPlotController,
                         decoration: const InputDecoration(labelText: 'LTV on Plot'),
                       ),
+                      const SizedBox(height: 14),
+                      _buildSenpIncomeProgramsSection(),
                       const SizedBox(height: 14),
                       _buildYesNoDropdown('Road winding property funding', _roadWindingProperty, (v) => setState(() => _roadWindingProperty = v ?? 'YES')),
                       _buildYesNoDropdown('Gram panchayat property funding', _gramPanchayatProperty, (v) => setState(() => _gramPanchayatProperty = v ?? 'YES')),
