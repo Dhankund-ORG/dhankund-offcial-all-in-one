@@ -634,11 +634,6 @@ async function renderDetail(request, slug) {
         <div class="badges">${badges}</div>
         <h1 class="article-title">${escapeHtml(post.title)}</h1>
         <div class="article-meta-bar">
-          <span class="author">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            ${escapeHtml(post.author_name || "Dhankund Team")}
-          </span>
-          <span>•</span>
           <span>📅 ${formatDate(post.published_at)}</span>
           <span>•</span>
           <span>⏱️ ${readTime}</span>
@@ -699,7 +694,7 @@ async function renderDetail(request, slug) {
     "image": post.cover_image ? resolveUrl(post.cover_image, apiBase) : `${siteUrl}/og-image.png`,
     "author": {
       "@type": "Organization",
-      "name": post.author_name || "Dhankund Team",
+      "name": "Dhankund Global Private Limited",
       "url": siteUrl,
     },
     "publisher": {
@@ -756,7 +751,7 @@ async function renderDetail(request, slug) {
     publishedTime: post.published_at,
     modifiedTime: post.updated_at,
     section: post.category_name,
-    author: post.author_name || "Dhankund Team",
+    author: "Dhankund Global Private Limited",
     jsonLd,
     body,
   });

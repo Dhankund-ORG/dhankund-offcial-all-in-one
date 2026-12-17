@@ -59,5 +59,26 @@ void main() {
       expect(requiresPropertyPapers('Commercial Vehicle Loan'), isTrue);
       expect(requiresPropertyPapers('CC/OD Limit'), isTrue);
     });
+
+    test('includes and normalizes new Loan Pipeline filter statuses', () {
+      expect(kLoanLeadStatuses, contains('Disbursed but query pending'));
+      expect(kLoanLeadStatuses, contains('Partially Disbursed'));
+      expect(kLoanLeadStatuses, contains('Customer Not interested'));
+
+      expect(
+        normalizeLoanLeadStatus('disbursed but query pending'),
+        'Disbursed but query pending',
+      );
+      expect(
+        normalizeLoanLeadStatus('  Partially Disbursed  '),
+        'Partially Disbursed',
+      );
+      expect(
+        normalizeLoanLeadStatus('CUSTOMER NOT INTERESTED'),
+        'Customer Not interested',
+      );
+      expect(normalizeLoanLeadStatus('Approved'), 'Sanctioned');
+      expect(normalizeLoanLeadStatus(null), 'Pending Details');
+    });
   });
 }

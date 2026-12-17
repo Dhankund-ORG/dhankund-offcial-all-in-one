@@ -51,10 +51,26 @@ export async function ensureBlogSchema(env) {
   }
 }
 
+export function sanitizeBlogAuthorName(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return 'Dhankund Team';
+  if (/^staff[\s_-]/i.test(val) || /^staff$/i.test(val)) {
+    return 'Dhankund Team';
+  }
+  return val;
+}
+
 export function blogPostOut(row) {
   return Object.assign({}, row, {
     tags: safeJson(row.tags, []),
     faqs: safeJson(row.faqs, []),
     views: Number(row.views) || 0,
   });
-}
+}
+
+// Public website / API projection: never leak internal staff IDs or staff names.
+export function publicBlogPostOut(row) {
+  const out = blogPostOut(row);
+  out.author_name = 'Dhankund Team';
+  return out;
+}

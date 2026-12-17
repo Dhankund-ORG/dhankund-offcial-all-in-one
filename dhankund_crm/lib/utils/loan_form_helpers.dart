@@ -15,7 +15,10 @@ const List<String> kLoanLeadStatuses = [
   'Pending Details',
   'Login done',
   'Sanctioned',
+  'Partially Disbursed',
+  'Disbursed but query pending',
   'Disbursed',
+  'Customer Not interested',
   'Rejected',
 ];
 
@@ -58,7 +61,10 @@ String normalizeLoanLeadStatus(String? status) {
   if (s == 'pending details' || s == 'pending') return 'Pending Details';
   if (s == 'login done') return 'Login done';
   if (s == 'sanctioned' || s == 'approved') return 'Sanctioned';
+  if (s == 'partially disbursed') return 'Partially Disbursed';
+  if (s == 'disbursed but query pending') return 'Disbursed but query pending';
   if (s == 'disbursed') return 'Disbursed';
+  if (s == 'customer not interested') return 'Customer Not interested';
   if (s == 'rejected') return 'Rejected';
   return 'Pending Details';
 }

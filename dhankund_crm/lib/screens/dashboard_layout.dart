@@ -654,7 +654,67 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         : '$month Target: $pct%$salPart';
   }
 
+  bool get _isAdminUser {
+    final role = (widget.user?['role'] ?? ApiClient.currentUserRole ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    return ApiClient.isPrimaryAdmin || role == 'admin';
+  }
+
+  String get _loggedInEmployeeName {
+    final myEmail = _displayEmail.toLowerCase();
+    final myId = (widget.user?['id'] ?? ApiClient.currentUserId ?? '').toString().trim();
+    for (final emp in _crmEmployees) {
+      final empEmail = (emp['email'] ?? '').toString().trim().toLowerCase();
+      final empId = (emp['id'] ?? '').toString().trim();
+      if ((myEmail.isNotEmpty && empEmail == myEmail) ||
+          (myId.isNotEmpty && empId == myId)) {
+        final matchedName = (emp['name'] ?? '').toString().trim();
+        if (matchedName.isNotEmpty) return matchedName;
+      }
+    }
+    return _displayName;
+  }
+
   Widget _buildSidebarTeamPanel() {
+    if (!_isAdminUser) {
+      final empName = _loggedInEmployeeName;
+      return Container(
+        width: double.infinity,
+        color: PolicyPalette.subtleSurface,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 13,
+              backgroundColor: AppTheme.royalGold.withOpacity(0.14),
+              child: Text(
+                empName.isNotEmpty ? empName[0].toUpperCase() : 'E',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.royalGold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                empName,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final myEmail = _displayEmail.toLowerCase();
     return Container(
       color: PolicyPalette.subtleSurface,
