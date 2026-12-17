@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/indian_currency.dart';
+import '../../utils/loan_form_helpers.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/secure_delete_dialog.dart';
 import 'loan_financial_fetch_page.dart';
@@ -83,7 +84,11 @@ class _LoansPageState extends State<LoansPage> {
         final normStatus = _normalizeStatus(app['status']?.toString());
         if (_selectedFilter == 'All Active') {
           final lower = normStatus.toLowerCase();
-          if (lower == 'rejected' || lower == 'disbursed') return false;
+          if (lower == 'rejected' ||
+              lower == 'disbursed' ||
+              lower == 'customer not interested') {
+            return false;
+          }
         } else {
           if (normStatus.toLowerCase() != _selectedFilter.toLowerCase()) return false;
         }
@@ -146,7 +151,11 @@ class _LoansPageState extends State<LoansPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Loan application status updated to $newStatus!'),
-          backgroundColor: newStatus == 'Approved' ? AppTheme.emeraldGreen : (newStatus == 'Rejected' ? AppTheme.rubyRed : Colors.amber),
+          backgroundColor: (newStatus == 'Approved' || newStatus == 'Disbursed')
+              ? AppTheme.emeraldGreen
+              : ((newStatus == 'Rejected' || newStatus == 'Customer Not interested')
+                  ? AppTheme.rubyRed
+                  : Colors.amber),
         ),
       );
       _loadApplications();
@@ -450,16 +459,7 @@ class _LoansPageState extends State<LoansPage> {
     );
   }
 
-  String _normalizeStatus(String? status) {
-    if (status == null) return 'Pending Details';
-    final s = status.toLowerCase().trim();
-    if (s == 'pending details' || s == 'pending') return 'Pending Details';
-    if (s == 'login done') return 'Login done';
-    if (s == 'sanctioned' || s == 'approved') return 'Sanctioned';
-    if (s == 'disbursed') return 'Disbursed';
-    if (s == 'rejected') return 'Rejected';
-    return 'Pending Details';
-  }
+  String _normalizeStatus(String? status) => normalizeLoanLeadStatus(status);
 
   Color _getStatusColor(String? status) {
     switch (_normalizeStatus(status).toLowerCase()) {
@@ -469,8 +469,14 @@ class _LoansPageState extends State<LoansPage> {
         return Colors.blue;
       case 'sanctioned':
         return Colors.indigo;
+      case 'partially disbursed':
+        return Colors.teal;
+      case 'disbursed but query pending':
+        return Colors.deepOrange;
       case 'disbursed':
         return AppTheme.emeraldGreen;
+      case 'customer not interested':
+        return Colors.blueGrey;
       case 'rejected':
         return AppTheme.rubyRed;
       default:
@@ -516,11 +522,7 @@ class _LoansPageState extends State<LoansPage> {
                     children: [
                       'All',
                       'All Active',
-                      'Pending Details',
-                      'Login done',
-                      'Sanctioned',
-                      'Disbursed',
-                      'Rejected'
+                      ...kLoanLeadStatuses,
                     ].map((filter) {
                       final isSelected = _selectedFilter == filter;
                       return Padding(
@@ -908,13 +910,9 @@ class _LoansPageState extends State<LoansPage> {
                                               height: 1,
                                               color: statusColor.withOpacity(0.5),
                                             ),
-                                            items: const [
-                                              DropdownMenuItem(value: 'Pending Details', child: Text('Pending Details')),
-                                              DropdownMenuItem(value: 'Login done', child: Text('Login done')),
-                                              DropdownMenuItem(value: 'Sanctioned', child: Text('Sanctioned')),
-                                              DropdownMenuItem(value: 'Disbursed', child: Text('Disbursed')),
-                                              DropdownMenuItem(value: 'Rejected', child: Text('Rejected')),
-                                            ],
+                                            items: kLoanLeadStatuses
+                                                .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                                .toList(),
                                             onChanged: (newVal) {
                                               if (newVal != null && newVal != status) {
                                                 _updateStatus(app['id'], newVal);

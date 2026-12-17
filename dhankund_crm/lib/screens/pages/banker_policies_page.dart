@@ -17,8 +17,12 @@ class BankerPoliciesPage extends StatefulWidget {
 
 class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
   final ApiService _apiService = ApiService();
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _policies = [];
   bool _isLoading = true;
+  bool _filtersExpanded = true;
+  bool _showBackToFiltersBtn = false;
   String _selectedLoanType = 'All';
   String _selectedProductType = 'All';
   String _selectedVertical = 'All';
@@ -46,7 +50,24 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_handleScroll);
     _loadPolicies();
+  }
+
+  void _handleScroll() {
+    if (!_scrollController.hasClients) return;
+    final show = _scrollController.offset > 220;
+    if (show != _showBackToFiltersBtn) {
+      setState(() => _showBackToFiltersBtn = show);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_handleScroll);
+    _scrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadPolicies() async {
@@ -1364,238 +1385,291 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     final filtered = _filteredPolicies;
     final summary = computeBankPolicySummary(filtered);
 
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Top Header & Actions
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.policy_outlined, color: PolicyPalette.primaryFg, size: 28),
-                      SizedBox(width: 12),
-                      Text(
-                        'Banker Credit Policies Hub',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'Live lending criteria, LTV norms, M-Profile eligibility, Min/Max ticket sizes & manager hierarchy from partner banks.',
-                    style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  ElevatedButton.icon(
-                    onPressed: () => _showPolicyDialog(),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add Bank Policy'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.royalGold,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  IconButton(
-                    onPressed: _loadPolicies,
-                    icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
-                    tooltip: 'Refresh Policies',
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Live Dynamic Overview Statistics Row (updates with live data & active filters)
-          Row(
-            children: [
-              _buildMetricCard(
-                icon: Icons.account_balance,
-                title: 'Partner Banks Active',
-                value: summary.activeBanksLabel,
-                subtitle: summary.activeBanksSubtitle,
-                color: PolicyPalette.primaryFg,
-              ),
-              const SizedBox(width: 16),
-              _buildMetricCard(
-                icon: Icons.pie_chart_outline,
-                title: 'Max Property LTV',
-                value: summary.maxLtvLabel,
-                subtitle: summary.maxLtvSubtitle,
-                color: PolicyPalette.positiveFg,
-              ),
-              const SizedBox(width: 16),
-              _buildMetricCard(
-                icon: Icons.people_outline,
-                title: 'M-Profile Coverage',
-                value: summary.mProfileLabel,
-                subtitle: summary.mProfileSubtitle,
-                color: PolicyPalette.infoFg,
-              ),
-              const SizedBox(width: 16),
-              _buildMetricCard(
-                icon: Icons.currency_rupee,
-                title: 'Ticket Sizes Supported',
-                value: summary.ticketRangeLabel,
-                subtitle: summary.ticketRangeSubtitle,
-                color: PolicyPalette.neutralFg,
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Filter and Search Bar
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 46,
-                      child: TextField(
-                        decoration: InputDecoration(
-                          hintText: 'Search by Bank, Officer, Office Address, L1/L2 Manager, or keywords...',
-                          prefixIcon: const Icon(Icons.search, size: 20, color: AppTheme.textSecondary),
-                          filled: true,
-                          fillColor: AppTheme.obsidianMedium,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: PolicyPalette.cardBorder)),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: PolicyPalette.cardBorder)),
+    return Stack(
+      children: [
+        CustomScrollView(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            // Header, Summary Stats & Filter Bar scroll up automatically
+            // as the user scrolls down so bank policy cards are clearly visible.
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Top Header & Actions
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.policy_outlined, color: PolicyPalette.primaryFg, size: 28),
+                                  SizedBox(width: 12),
+                                  Text(
+                                    'Banker Credit Policies Hub',
+                                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: 6),
+                              Text(
+                                'Live lending criteria, LTV norms, M-Profile eligibility, Min/Max ticket sizes & manager hierarchy from partner banks.',
+                                style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                              ),
+                            ],
+                          ),
                         ),
-                        onChanged: (val) => setState(() => _searchQuery = val),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 16,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  // Loan Category Chips
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text('Category: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
-                      ..._loanTypeFilters.map((type) {
-                        final isSelected = _selectedLoanType == type;
-                        return ChoiceChip(
-                          label: Text(type),
-                          selected: isSelected,
-                          selectedColor: PolicyPalette.primaryFg,
-                          backgroundColor: AppTheme.obsidianMedium,
-                          side: BorderSide(color: isSelected ? PolicyPalette.primaryFg : PolicyPalette.cardBorder),
-                          labelStyle: TextStyle(
-                            color: isSelected ? Colors.white : PolicyPalette.neutralFg,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                            fontSize: 11,
-                          ),
-                          onSelected: (selected) {
-                            if (selected) setState(() => _selectedLoanType = type);
-                          },
-                        );
-                      }),
-                    ],
-                  ),
-
-                  // Product Tier Chips
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text('Product: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
-                      ..._productTypeFilters.map((pType) {
-                        final isSelected = _selectedProductType == pType;
-                        return ChoiceChip(
-                          label: Text(pType),
-                          selected: isSelected,
-                          selectedColor: PolicyPalette.infoFg,
-                          backgroundColor: AppTheme.obsidianMedium,
-                          side: BorderSide(color: isSelected ? PolicyPalette.infoFg : PolicyPalette.cardBorder),
-                          labelStyle: TextStyle(
-                            color: isSelected ? Colors.white : PolicyPalette.neutralFg,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                            fontSize: 11,
-                          ),
-                          onSelected: (selected) {
-                            if (selected) setState(() => _selectedProductType = pType);
-                          },
-                        );
-                      }),
-                    ],
-                  ),
-
-                  // Segment / Channel Chips
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text('Segment: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
-                      ..._verticalFilters.map((v) {
-                        final isSelected = _selectedVertical == v;
-                        return ChoiceChip(
-                          label: Text(v),
-                          selected: isSelected,
-                          selectedColor: PolicyPalette.neutralFg,
-                          backgroundColor: AppTheme.obsidianMedium,
-                          side: BorderSide(color: isSelected ? PolicyPalette.neutralFg : PolicyPalette.cardBorder),
-                          labelStyle: TextStyle(
-                            color: isSelected ? Colors.white : PolicyPalette.neutralFg,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                            fontSize: 11,
-                          ),
-                          onSelected: (selected) {
-                            if (selected) setState(() => _selectedVertical = v);
-                          },
-                        );
-                      }),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // Policies Cards Grid / List
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: AppTheme.royalGold))
-                : filtered.isEmpty
-                    ? const Center(child: Text('No bank policies match your filters.', style: TextStyle(color: AppTheme.textSecondary)))
-                    : GridView.builder(
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          childAspectRatio: 1.22,
-                          crossAxisSpacing: 16,
-                          mainAxisSpacing: 16,
+                        Row(
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => setState(() => _filtersExpanded = !_filtersExpanded),
+                              icon: Icon(_filtersExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 18),
+                              label: Text(_filtersExpanded ? 'Hide Filters' : 'Show Filters'),
+                            ),
+                            const SizedBox(width: 10),
+                            ElevatedButton.icon(
+                              onPressed: () => _showPolicyDialog(),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Add Bank Policy'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.royalGold,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            IconButton(
+                              onPressed: _loadPolicies,
+                              icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
+                              tooltip: 'Refresh Policies',
+                            ),
+                          ],
                         ),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final policy = filtered[index];
-                          return _buildPolicyCard(policy);
-                        },
+                      ],
+                    ),
+                    if (_filtersExpanded) ...[
+                      const SizedBox(height: 20),
+
+                      // Live Dynamic Overview Statistics Row (updates with live data & active filters)
+                      Row(
+                        children: [
+                          _buildMetricCard(
+                            icon: Icons.account_balance,
+                            title: 'Partner Banks Active',
+                            value: summary.activeBanksLabel,
+                            subtitle: summary.activeBanksSubtitle,
+                            color: PolicyPalette.primaryFg,
+                          ),
+                          const SizedBox(width: 16),
+                          _buildMetricCard(
+                            icon: Icons.pie_chart_outline,
+                            title: 'Max Property LTV',
+                            value: summary.maxLtvLabel,
+                            subtitle: summary.maxLtvSubtitle,
+                            color: PolicyPalette.positiveFg,
+                          ),
+                          const SizedBox(width: 16),
+                          _buildMetricCard(
+                            icon: Icons.people_outline,
+                            title: 'M-Profile Coverage',
+                            value: summary.mProfileLabel,
+                            subtitle: summary.mProfileSubtitle,
+                            color: PolicyPalette.infoFg,
+                          ),
+                          const SizedBox(width: 16),
+                          _buildMetricCard(
+                            icon: Icons.currency_rupee,
+                            title: 'Ticket Sizes Supported',
+                            value: summary.ticketRangeLabel,
+                            subtitle: summary.ticketRangeSubtitle,
+                            color: PolicyPalette.neutralFg,
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 20),
+
+                      // Filter and Search Bar
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: SizedBox(
+                                  height: 46,
+                                  child: TextField(
+                                    controller: _searchController,
+                                    decoration: InputDecoration(
+                                      hintText: 'Search by Bank, Officer, Office Address, L1/L2 Manager, or keywords...',
+                                      prefixIcon: const Icon(Icons.search, size: 20, color: AppTheme.textSecondary),
+                                      filled: true,
+                                      fillColor: AppTheme.obsidianMedium,
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: PolicyPalette.cardBorder)),
+                                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: PolicyPalette.cardBorder)),
+                                    ),
+                                    onChanged: (val) => setState(() => _searchQuery = val),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 16,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              // Loan Category Chips
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  const Text('Category: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  ..._loanTypeFilters.map((type) {
+                                    final isSelected = _selectedLoanType == type;
+                                    return ChoiceChip(
+                                      label: Text(type),
+                                      selected: isSelected,
+                                      selectedColor: PolicyPalette.primaryFg,
+                                      backgroundColor: AppTheme.obsidianMedium,
+                                      side: BorderSide(color: isSelected ? PolicyPalette.primaryFg : PolicyPalette.cardBorder),
+                                      labelStyle: TextStyle(
+                                        color: isSelected ? Colors.white : PolicyPalette.neutralFg,
+                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                        fontSize: 11,
+                                      ),
+                                      onSelected: (selected) {
+                                        if (selected) setState(() => _selectedLoanType = type);
+                                      },
+                                    );
+                                  }),
+                                ],
+                              ),
+
+                              // Product Tier Chips
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  const Text('Product: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  ..._productTypeFilters.map((pType) {
+                                    final isSelected = _selectedProductType == pType;
+                                    return ChoiceChip(
+                                      label: Text(pType),
+                                      selected: isSelected,
+                                      selectedColor: PolicyPalette.infoFg,
+                                      backgroundColor: AppTheme.obsidianMedium,
+                                      side: BorderSide(color: isSelected ? PolicyPalette.infoFg : PolicyPalette.cardBorder),
+                                      labelStyle: TextStyle(
+                                        color: isSelected ? Colors.white : PolicyPalette.neutralFg,
+                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                        fontSize: 11,
+                                      ),
+                                      onSelected: (selected) {
+                                        if (selected) setState(() => _selectedProductType = pType);
+                                      },
+                                    );
+                                  }),
+                                ],
+                              ),
+
+                              // Segment / Channel Chips
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  const Text('Segment: ', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  ..._verticalFilters.map((v) {
+                                    final isSelected = _selectedVertical == v;
+                                    return ChoiceChip(
+                                      label: Text(v),
+                                      selected: isSelected,
+                                      selectedColor: PolicyPalette.neutralFg,
+                                      backgroundColor: AppTheme.obsidianMedium,
+                                      side: BorderSide(color: isSelected ? PolicyPalette.neutralFg : PolicyPalette.cardBorder),
+                                      labelStyle: TextStyle(
+                                        color: isSelected ? Colors.white : PolicyPalette.neutralFg,
+                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                        fontSize: 11,
+                                      ),
+                                      onSelected: (selected) {
+                                        if (selected) setState(() => _selectedVertical = v);
+                                      },
+                                    );
+                                  }),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+
+            // Policies Cards Grid / List
+            if (_isLoading)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator(color: AppTheme.royalGold)),
+              )
+            else if (filtered.isEmpty)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: Text('No bank policies match your filters.', style: TextStyle(color: AppTheme.textSecondary))),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                sliver: SliverGrid(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    childAspectRatio: 1.22,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final policy = filtered[index];
+                      return _buildPolicyCard(policy);
+                    },
+                    childCount: filtered.length,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        if (_showBackToFiltersBtn)
+          Positioned(
+            right: 24,
+            bottom: 24,
+            child: FloatingActionButton.extended(
+              heroTag: 'banker_policies_back_to_filters',
+              onPressed: () {
+                _scrollController.animateTo(
+                  0,
+                  duration: const Duration(milliseconds: 350),
+                  curve: Curves.easeOutCubic,
+                );
+              },
+              backgroundColor: AppTheme.royalGold,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.filter_list, size: 18),
+              label: const Text('Back to Filters'),
+            ),
           ),
-        ],
-      ),
+      ],
     );
   }
 

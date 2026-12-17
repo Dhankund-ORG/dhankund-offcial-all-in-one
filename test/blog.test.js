@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { slugify, blogPostOut, ensureBlogSchema } from '../worker/blog.js';
+import { slugify, blogPostOut, publicBlogPostOut, sanitizeBlogAuthorName, ensureBlogSchema } from '../worker/blog.js';
 import { verifyPassword } from '../worker/auth.js';
 
 
@@ -124,4 +124,33 @@ test('ensureBlogSchema dynamically alters table to add missing keywords and faqs
   assert.ok(executedSql.some(s => s.includes('ADD COLUMN faqs TEXT')), 'faqs column should be added');
 });
 
-
+test('publicBlogPostOut and sanitizeBlogAuthorName never expose staff author names', () => {
+  assert.equal(sanitizeBlogAuthorName('staff_divya'), 'Dhankund Team');
+  assert.equal(sanitizeBlogAuthorName('STAFF_Rahul'), 'Dhankund Team');
+  assert.equal(sanitizeBlogAuthorName('staff'), 'Dhankund Team');
+  assert.equal(sanitizeBlogAuthorName('   '), 'Dhankund Team');
+  assert.equal(sanitizeBlogAuthorName('Dhankund Team'), 'Dhankund Team');
+
+  const publicFromStaff = publicBlogPostOut({
+    id: 'b1',
+    title: 'Home Loan Guide',
+    author_name: 'staff_divya',
+    tags: '["home-loan"]',
+    faqs: '[]',
+    views: 12,
+  });
+  assert.equal(publicFromStaff.author_name, 'Dhankund Team');
+  assert.equal(publicFromStaff.views, 12);
+
+  const publicFromNamedStaff = publicBlogPostOut({
+    id: 'b2',
+    title: 'Personal Loan Guide',
+    author_name: 'Divya Sharma',
+    tags: '[]',
+    faqs: '[]',
+    views: 3,
+  });
+  assert.equal(publicFromNamedStaff.author_name, 'Dhankund Team');
+});
+
+

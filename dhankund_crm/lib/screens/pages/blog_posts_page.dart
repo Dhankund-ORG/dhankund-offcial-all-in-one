@@ -538,7 +538,7 @@ class _BlogEditorPageState extends State<BlogEditorPage> {
           .toList(),
       'language': _language,
       'status': publish ? 'published' : 'draft',
-      'author_name': ApiClient.currentUserRole == 'admin' ? 'Dhankund' : (ApiClient.currentUserId ?? 'Admin'),
+      'author_name': 'Dhankund Team',
     };
     try {
       if (widget.post == null) {

@@ -601,6 +601,150 @@ class _ReferralsPageState extends State<ReferralsPage> {
     }
   }
 
+  Future<String?> _showReferrerSearchPicker({
+    required List<Map<String, String>> options,
+    required String selectedId,
+  }) async {
+    final searchCtrl = TextEditingController();
+    String query = '';
+
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setPickerState) {
+          final q = query.trim().toLowerCase();
+          final filtered = q.isEmpty
+              ? options
+              : options.where((opt) {
+                  return (opt['label'] ?? '').toLowerCase().contains(q) ||
+                      (opt['name'] ?? '').toLowerCase().contains(q) ||
+                      (opt['role'] ?? '').toLowerCase().contains(q) ||
+                      (opt['mobile'] ?? '').toLowerCase().contains(q) ||
+                      (opt['customId'] ?? '').toLowerCase().contains(q);
+                }).toList();
+
+          return AlertDialog(
+            backgroundColor: AppTheme.obsidianMedium,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: Colors.white.withOpacity(0.08)),
+            ),
+            title: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Select Referrer',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 460,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: searchCtrl,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      hintText: 'Search referrer by name, role, or mobile...',
+                      prefixIcon: const Icon(Icons.search, size: 20, color: AppTheme.textSecondary),
+                      suffixIcon: query.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18, color: AppTheme.textSecondary),
+                              onPressed: () {
+                                searchCtrl.clear();
+                                setPickerState(() => query = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      filled: true,
+                      fillColor: AppTheme.obsidianLight,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                    ),
+                    onChanged: (val) => setPickerState(() => query = val),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No referrer found matching your search.',
+                              style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                            itemBuilder: (_, index) {
+                              final item = filtered[index];
+                              final id = item['id'] ?? '';
+                              final label = item['label'] ?? '';
+                              final mobile = item['mobile'] ?? '';
+                              final isSelected = id == selectedId;
+                              return ListTile(
+                                dense: true,
+                                selected: isSelected,
+                                selectedTileColor: AppTheme.royalGold.withOpacity(0.1),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                leading: CircleAvatar(
+                                  radius: 15,
+                                  backgroundColor: isSelected
+                                      ? AppTheme.royalGold
+                                      : AppTheme.royalGold.withOpacity(0.14),
+                                  child: Text(
+                                    label.isNotEmpty ? label[0].toUpperCase() : 'R',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: isSelected ? Colors.white : AppTheme.royalGold,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: mobile.isNotEmpty
+                                    ? Text(
+                                        mobile,
+                                        style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                                      )
+                                    : null,
+                                trailing: isSelected
+                                    ? const Icon(Icons.check_circle, color: AppTheme.royalGold, size: 18)
+                                    : null,
+                                onTap: () => Navigator.of(ctx).pop(id),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    searchCtrl.dispose();
+    return picked;
+  }
+
   void _showAddLeadDialog() {
     final formKey = GlobalKey<FormState>();
     final nameController = TextEditingController();
@@ -614,24 +758,38 @@ class _ReferralsPageState extends State<ReferralsPage> {
     String initialStatus = 'Invited';
     bool consentGiven = true;
 
+    final seenIds = <String>{'admin'};
+    final List<Map<String, String>> referrerOptions = [
+      {
+        'id': 'admin',
+        'name': 'Admin Referral',
+        'role': 'Admin',
+        'mobile': '',
+        'customId': '',
+        'label': 'Admin Referral (Attributed to Admin)',
+      },
+      for (final u in _users)
+        if (((u['uid'] ?? u['id'] ?? '').toString().trim()).isNotEmpty &&
+            seenIds.add((u['uid'] ?? u['id'] ?? '').toString().trim()))
+          {
+            'id': (u['uid'] ?? u['id'] ?? '').toString().trim(),
+            'name': (u['name'] ?? 'Unknown User').toString().trim(),
+            'role': (u['role'] ?? 'DSA').toString().trim(),
+            'mobile': (u['mobile'] ?? '').toString().trim(),
+            'customId': (u['custom_id'] ?? u['partner_id'] ?? '').toString().trim(),
+            'label': '${(u['name'] ?? 'Unknown User').toString().trim()} (${(u['role'] ?? 'DSA').toString().trim()})',
+          },
+    ];
+
     showDialog(
       context: context,
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            // Dropdown items for Referrers
-            final List<DropdownMenuItem<String>> referrerItems = [
-              const DropdownMenuItem(value: 'admin', child: Text('Admin Referral (Attributed to Admin)')),
-              ..._users.map((u) {
-                final name = u['name'] ?? 'Unknown User';
-                final role = u['role'] ?? 'DSA';
-                final uid = u['uid'] ?? '';
-                return DropdownMenuItem(
-                  value: uid,
-                  child: Text('$name ($role)'),
-                );
-              }),
-            ];
+            final selectedOption = referrerOptions.firstWhere(
+              (o) => o['id'] == referrerId,
+              orElse: () => referrerOptions.first,
+            );
 
             return AlertDialog(
               backgroundColor: AppTheme.obsidianMedium,
@@ -665,19 +823,31 @@ class _ReferralsPageState extends State<ReferralsPage> {
                           style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.goldAccent),
                         ),
                         const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-  isExpanded: true,
-                          value: referrerId,
-                          dropdownColor: AppTheme.obsidianMedium,
-                          decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
-                          items: referrerItems,
-                          onChanged: (val) {
-                            if (val != null) {
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () async {
+                            final pickedId = await _showReferrerSearchPicker(
+                              options: referrerOptions,
+                              selectedId: referrerId,
+                            );
+                            if (pickedId != null) {
                               setDialogState(() {
-                                referrerId = val;
+                                referrerId = pickedId;
                               });
                             }
                           },
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                              suffixIcon: Icon(Icons.arrow_drop_down, color: AppTheme.textSecondary),
+                              prefixIcon: Icon(Icons.person_search_outlined, size: 18, color: AppTheme.textSecondary),
+                            ),
+                            child: Text(
+                              selectedOption['label'] ?? 'Admin Referral (Attributed to Admin)',
+                              style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 16),
                         

@@ -5,7 +5,7 @@ import { MAX_UPLOAD_BYTES, normalizeFileKey, isSafeFileKey, isPublicDownloadKey,
 import { sendFcm } from './worker/fcm.js';
 import { sendEmail, isEmailConfigured } from './worker/email.js';
 import { routeIndex, openApiSpec, docsHtml } from './worker/openapi.js';
-import { slugify, uniqueBlogSlug, blogPostOut, ensureBlogSchema } from './worker/blog.js';
+import { slugify, uniqueBlogSlug, blogPostOut, publicBlogPostOut, sanitizeBlogAuthorName, ensureBlogSchema } from './worker/blog.js';
 import { allowedOrigins, isOriginAllowed } from './worker/cors.js';
 import { registerWhatsappRoutes } from './worker/whatsapp_routes.js';
 import { WhatsappBroadcastSender, resumePendingBroadcasts } from './worker/whatsapp_broadcast.js';
@@ -1745,7 +1745,7 @@ app.get('/api/v1/blog', async function (c) {
   const offset = (page - 1) * limit;
   const countRow = await first(c.env, 'SELECT COUNT(*) AS cnt FROM blog_posts WHERE ' + where.join(' AND '), params);
   const rows = await all(c.env, 'SELECT * FROM blog_posts WHERE ' + where.join(' AND ') + ' ORDER BY published_at DESC LIMIT ? OFFSET ?', params.concat([limit, offset]));
-  return c.json({ posts: rows.map(blogPostOut), total: extractCount(countRow), page: page, limit: limit });
+  return c.json({ posts: rows.map(publicBlogPostOut), total: extractCount(countRow), page: page, limit: limit });
 });
 
 app.get('/api/v1/blog/:slug', async function (c) {
@@ -1757,7 +1757,7 @@ app.get('/api/v1/blog/:slug', async function (c) {
   } else {
     await run(c.env, 'UPDATE blog_posts SET views = views + 1 WHERE id = ?', [row.id]);
   }
-  return c.json(blogPostOut(row));
+  return c.json(publicBlogPostOut(row));
 });
 
 app.get('/api/v1/blog-categories', async function (c) {
@@ -1958,7 +1958,7 @@ app.post('/api/v1/admin/blog', requireAdmin, async function (c) {
       tags: Array.isArray(b.tags) ? JSON.stringify(b.tags) : (b.tags ? String(b.tags) : '[]'),
       language: b.language === 'en' ? 'en' : 'hi',
       status: status,
-      author_name: b.author_name || 'Dhankund Team',
+      author_name: sanitizeBlogAuthorName(b.author_name),
       seo_title: b.seo_title || null,
       seo_description: b.seo_description || null,
       keywords: b.keywords ? String(b.keywords).trim() : null,
@@ -1997,7 +1997,7 @@ app.put('/api/v1/admin/blog/:id', requireAdmin, async function (c) {
       tags: b.tags !== undefined ? (Array.isArray(b.tags) ? JSON.stringify(b.tags) : String(b.tags)) : existing.tags,
       language: b.language !== undefined ? (b.language === 'en' ? 'en' : 'hi') : existing.language,
       status: status,
-      author_name: b.author_name !== undefined ? b.author_name : existing.author_name,
+      author_name: b.author_name !== undefined ? sanitizeBlogAuthorName(b.author_name) : sanitizeBlogAuthorName(existing.author_name),
       seo_title: b.seo_title !== undefined ? b.seo_title : existing.seo_title,
       seo_description: b.seo_description !== undefined ? b.seo_description : existing.seo_description,
       keywords: b.keywords !== undefined ? (b.keywords ? String(b.keywords).trim() : null) : existing.keywords,
@@ -2338,7 +2338,7 @@ app.get('/api/v1/overview', requireAdmin, async function (c) {
       disbursedLoansCount += 1;
       const amt = Number(String(l.loan_amount || '0').replace(/[^0-9.]/g, '')) || 0;
       disbursedLoanVolume += amt;
-    } else if (st !== 'rejected') {
+    } else if (st !== 'rejected' && st !== 'customer not interested') {
       activeLoans += 1;
     }
   }
