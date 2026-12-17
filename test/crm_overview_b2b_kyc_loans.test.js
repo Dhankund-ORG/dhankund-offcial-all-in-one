@@ -111,5 +111,7 @@ test('CRM and Mobile UI include clickable compact overview, dynamic chart, Custo
   assert.ok(earningsSrc.includes('kycSendBackReason'));
   assert.ok(earningsSrc.includes('bankSendBackReason'));
 
-  assert.ok(loansPageSrc.includes("if (lower == 'rejected' || lower == 'disbursed') return false;"));
+  assert.ok(loansPageSrc.includes("lower == 'rejected'"));
+  assert.ok(loansPageSrc.includes("lower == 'disbursed'"));
+  assert.ok(loansPageSrc.includes("lower == 'customer not interested'"));
 });
