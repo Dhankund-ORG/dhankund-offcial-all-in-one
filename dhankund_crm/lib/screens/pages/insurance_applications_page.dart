@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../utils/indian_currency.dart';
 import '../../widgets/partner_id_badge.dart';
 
@@ -99,7 +100,7 @@ class _InsuranceApplicationsPageState extends State<InsuranceApplicationsPage> {
               ],
             ),
             content: SizedBox(
-              width: 620,
+              width: ResponsiveUtils.dialogWidth(ctx, 620),
               child: SingleChildScrollView(
                 child: Form(
                   key: formKey,

@@ -10,6 +10,7 @@ import '../../cloudflare_r2_service.dart';
 import '../../crm_chat_models.dart';
 import '../../crm_chat_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../widgets/document_actions.dart';
 
 /// WhatsApp-style internal office messaging app exclusively for CRM staff & admins.
@@ -467,7 +468,7 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
               ],
             ),
             content: SizedBox(
-              width: 420,
+              width: ResponsiveUtils.dialogWidth(ctx, 420),
               height: 380,
               child: Column(
                 children: [
@@ -557,7 +558,7 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
             ],
           ),
           content: SizedBox(
-            width: 460,
+            width: ResponsiveUtils.dialogWidth(ctx, 460),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -684,7 +685,7 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
               ],
             ),
             content: SizedBox(
-              width: 480,
+              width: ResponsiveUtils.dialogWidth(ctx, 480),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -843,7 +844,7 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
               ],
             ),
             content: SizedBox(
-              width: 600,
+              width: ResponsiveUtils.dialogWidth(ctx, 600),
               height: 520,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1082,20 +1083,21 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width > 920;
-    if (!wide && _selectedRoom != null) {
-      return _buildChatPane(standalone: true);
+    if (!wide) {
+      return _selectedRoom != null
+          ? _buildChatPane(standalone: true)
+          : _buildRoomsPane();
     }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          width: wide ? 360 : MediaQuery.of(context).size.width,
+          width: 360,
           child: _buildRoomsPane(),
         ),
-        if (wide)
-          Expanded(
-            child: _selectedRoom == null ? _buildWelcomePane() : _buildChatPane(standalone: false),
-          ),
+        Expanded(
+          child: _selectedRoom == null ? _buildWelcomePane() : _buildChatPane(standalone: false),
+        ),
       ],
     );
   }

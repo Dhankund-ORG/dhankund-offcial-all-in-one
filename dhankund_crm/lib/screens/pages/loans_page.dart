@@ -4,6 +4,7 @@ import '../../api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/indian_currency.dart';
 import '../../utils/loan_form_helpers.dart';
+import '../../utils/responsive_utils.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/secure_delete_dialog.dart';
 import 'loan_financial_fetch_page.dart';
@@ -27,6 +28,7 @@ class _LoansPageState extends State<LoansPage> {
   String _selectedSegment = 'All';
   String _selectedAmountRange = 'All';
   DateTimeRange? _selectedDateRange;
+  bool _mobileFiltersExpanded = false;
 
   @override
   void initState() {
@@ -267,7 +269,7 @@ class _LoansPageState extends State<LoansPage> {
                 ],
               ),
               content: SizedBox(
-                width: 450,
+                width: ResponsiveUtils.dialogWidth(context, 450),
                 child: isSending
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
@@ -486,33 +488,43 @@ class _LoansPageState extends State<LoansPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = ResponsiveUtils.isMobile(context);
+    final showFilters = !isMobile || _mobileFiltersExpanded;
+
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text('Customer Loan Pipelines'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadApplications,
-          ),
-          const SizedBox(width: 16),
-        ],
-      ),
+      appBar: isMobile
+          ? null
+          : AppBar(
+              backgroundColor: Colors.transparent,
+              title: const Text('Customer Loan Pipelines'),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.refresh),
+                  onPressed: _loadApplications,
+                ),
+                const SizedBox(width: 16),
+              ],
+            ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openLeadFormPage(),
         backgroundColor: AppTheme.royalGold,
         icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text(
-          'Add New Lead',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        label: Text(
+          isMobile ? 'New Lead' : 'Add New Lead',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
       ),
       body: Column(
         children: [
           // Filter Tabs & Summary Row
           Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: EdgeInsets.fromLTRB(
+              isMobile ? 12.0 : 16.0,
+              isMobile ? 10.0 : 16.0,
+              isMobile ? 12.0 : 16.0,
+              isMobile ? 6.0 : 16.0,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -551,10 +563,44 @@ class _LoansPageState extends State<LoansPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const SizedBox(),
-                    Text(
-                      'Showing ${_filteredApplications.length} applications',
-                      style: const TextStyle(color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
+                    if (isMobile)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => setState(() => _mobileFiltersExpanded = !_mobileFiltersExpanded),
+                            icon: Icon(
+                              _mobileFiltersExpanded ? Icons.filter_list_off : Icons.filter_list,
+                              size: 16,
+                            ),
+                            label: Text(
+                              _mobileFiltersExpanded ? 'Hide Filters' : 'Filters',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Refresh',
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.all(6),
+                            icon: const Icon(Icons.refresh, size: 18, color: AppTheme.royalGold),
+                            onPressed: _loadApplications,
+                          ),
+                        ],
+                      )
+                    else
+                      const SizedBox(),
+                    Flexible(
+                      child: Text(
+                        'Showing ${_filteredApplications.length} applications',
+                        style: const TextStyle(color: AppTheme.textSecondary, fontWeight: FontWeight.w500, fontSize: 12.5),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ),
@@ -563,10 +609,11 @@ class _LoansPageState extends State<LoansPage> {
           ),
 
           // Search & Filter Panel
+          if (showFilters)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 12.0 : 16.0, vertical: 6.0),
             child: Container(
-              padding: const EdgeInsets.all(16.0),
+              padding: EdgeInsets.all(isMobile ? 12.0 : 16.0),
               decoration: AppTheme.glassDecoration(),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -578,7 +625,7 @@ class _LoansPageState extends State<LoansPage> {
                     children: [
                       // Search box
                       SizedBox(
-                        width: 280,
+                        width: ResponsiveUtils.fieldWidth(context, 280),
                         child: TextField(
                           controller: _searchController,
                           decoration: InputDecoration(
@@ -602,7 +649,7 @@ class _LoansPageState extends State<LoansPage> {
                       ),
                       // Segment Filter Dropdown
                       SizedBox(
-                        width: 220,
+                        width: ResponsiveUtils.fieldWidth(context, 220),
                         child: DropdownButtonFormField<String>(
   isExpanded: true,
                           value: _selectedSegment,
@@ -640,7 +687,7 @@ class _LoansPageState extends State<LoansPage> {
                       ),
                       // Amount Filter Dropdown
                       SizedBox(
-                        width: 200,
+                        width: ResponsiveUtils.fieldWidth(context, 200),
                         child: DropdownButtonFormField<String>(
   isExpanded: true,
                           value: _selectedAmountRange,
@@ -773,15 +820,119 @@ class _LoansPageState extends State<LoansPage> {
                           final leadId = _resolveLeadId(app);
                           final referrerName = _resolveReferrerName(app);
 
+                          final actionsRow = Wrap(
+                            spacing: 4,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.fact_check_outlined, color: AppTheme.emeraldGreen, size: 20),
+                                onPressed: () => _openFinancialFetchPage(app),
+                                tooltip: 'Fetch CIBIL, Bank Statement & ITR',
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.mail_outline, color: AppTheme.royalGold, size: 20),
+                                onPressed: () => _showSendFileDialog(app),
+                                tooltip: 'Forward file to banker',
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.edit, color: AppTheme.textSecondary, size: 20),
+                                onPressed: () => _openLeadFormPage(existingLead: app),
+                                tooltip: 'Edit Lead Details (Full Page)',
+                              ),
+                              if (ApiClient.isPrimaryAdmin)
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 20),
+                                  onPressed: () => _deleteLoan(app),
+                                  tooltip: 'Delete Lead',
+                                ),
+                              DropdownButton<String>(
+                                value: _normalizeStatus(status),
+                                dropdownColor: AppTheme.obsidianMedium,
+                                style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: isMobile ? 12.5 : 14),
+                                underline: Container(
+                                  height: 1,
+                                  color: statusColor.withOpacity(0.5),
+                                ),
+                                items: kLoanLeadStatuses
+                                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                    .toList(),
+                                onChanged: (newVal) {
+                                  if (newVal != null && newVal != status) {
+                                    _updateStatus(app['id'], newVal);
+                                  }
+                                },
+                              ),
+                            ],
+                          );
+
+                          final applicantDetails = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('APPLICANT NAME', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(app['full_name'] ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                  PartnerIdBadge(partnerId: (app['applicant_partner_id'] ?? '').toString()),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  const Icon(Icons.person_pin_outlined, size: 15, color: AppTheme.royalGold),
+                                  Text(
+                                    'Referrer: $referrerName',
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.royalGold),
+                                  ),
+                                  PartnerIdBadge(partnerId: (app['referrer_partner_id'] ?? '').toString()),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text('Phone: ${app['mobile_number'] ?? 'N/A'}'),
+                              const SizedBox(height: 8),
+                              Text('Login Bank/Company: ${app['login_company_name'] ?? 'N/A'}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.royalGold)),
+                              Text('Bank Executive: ${app['bank_executive_name'] ?? 'N/A'}', style: const TextStyle(fontWeight: FontWeight.w500)),
+                            ],
+                          );
+
+                          final amountDetails = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('REQUESTED AMOUNT', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 4),
+                              Text(
+                                formatIndianAmount(app['loan_amount'] ?? '0'),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: AppTheme.royalGold),
+                              ),
+                              if (isPersonal && app['salary'] != null && app['salary'].toString().trim().isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                const Text('MONTHLY SALARY', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
+                                Text(formatIndianAmount(app['salary']), style: const TextStyle(fontWeight: FontWeight.w600)),
+                              ],
+                              if (isBusiness && app['turnover'] != null && app['turnover'].toString().trim().isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                const Text('ANNUAL TURNOVER', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
+                                Text(formatIndianAmount(app['turnover']), style: const TextStyle(fontWeight: FontWeight.w600)),
+                              ],
+                            ],
+                          );
+
                           return Card(
                             color: AppTheme.obsidianMedium,
-                            margin: const EdgeInsets.only(bottom: 16),
+                            margin: const EdgeInsets.only(bottom: 14),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                               side: const BorderSide(color: Color(0xFFE2E8F0)),
                             ),
                             child: Padding(
-                              padding: const EdgeInsets.all(20.0),
+                              padding: EdgeInsets.all(isMobile ? 14.0 : 20.0),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -790,7 +941,7 @@ class _LoansPageState extends State<LoansPage> {
                                     children: [
                                       Expanded(
                                         child: Wrap(
-                                          spacing: 10,
+                                          spacing: 8,
                                           runSpacing: 8,
                                           crossAxisAlignment: WrapCrossAlignment.center,
                                           children: [
@@ -874,123 +1025,31 @@ class _LoansPageState extends State<LoansPage> {
                                           ],
                                         ),
                                       ),
-                                      Row(
-                                        children: [
-                                          IconButton(
-                                            icon: const Icon(Icons.fact_check_outlined, color: AppTheme.emeraldGreen, size: 20),
-                                            onPressed: () => _openFinancialFetchPage(app),
-                                            tooltip: 'Fetch CIBIL, Bank Statement & ITR',
-                                          ),
-                                          const SizedBox(width: 4),
-                                          IconButton(
-                                            icon: const Icon(Icons.mail_outline, color: AppTheme.royalGold, size: 20),
-                                            onPressed: () => _showSendFileDialog(app),
-                                            tooltip: 'Forward file to banker',
-                                          ),
-                                          const SizedBox(width: 4),
-                                          IconButton(
-                                            icon: const Icon(Icons.edit, color: AppTheme.textSecondary, size: 20),
-                                            onPressed: () => _openLeadFormPage(existingLead: app),
-                                            tooltip: 'Edit Lead Details (Full Page)',
-                                          ),
-                                          if (ApiClient.isPrimaryAdmin) ...[
-                                            const SizedBox(width: 4),
-                                            IconButton(
-                                              icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 20),
-                                              onPressed: () => _deleteLoan(app),
-                                              tooltip: 'Delete Lead',
-                                            ),
-                                          ],
-                                          const SizedBox(width: 8),
-                                          DropdownButton<String>(
-                                            value: _normalizeStatus(status),
-                                            dropdownColor: AppTheme.obsidianMedium,
-                                            style: TextStyle(color: statusColor, fontWeight: FontWeight.bold),
-                                            underline: Container(
-                                              height: 1,
-                                              color: statusColor.withOpacity(0.5),
-                                            ),
-                                            items: kLoanLeadStatuses
-                                                .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                                                .toList(),
-                                            onChanged: (newVal) {
-                                              if (newVal != null && newVal != status) {
-                                                _updateStatus(app['id'], newVal);
-                                              }
-                                            },
-                                          ),
-                                        ],
-                                      ),
+                                      if (!isMobile) actionsRow,
                                     ],
                                   ),
-                                  const Divider(color: Colors.white10, height: 24),
-                                  Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Expanded(
-                                        flex: 2,
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            const Text('APPLICANT NAME', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
-                                            const SizedBox(height: 4),
-                                            Wrap(
-                                              spacing: 8,
-                                              runSpacing: 4,
-                                              crossAxisAlignment: WrapCrossAlignment.center,
-                                              children: [
-                                                Text(app['full_name'] ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                                PartnerIdBadge(partnerId: (app['applicant_partner_id'] ?? '').toString()),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Wrap(
-                                              spacing: 6,
-                                              runSpacing: 4,
-                                              crossAxisAlignment: WrapCrossAlignment.center,
-                                              children: [
-                                                const Icon(Icons.person_pin_outlined, size: 15, color: AppTheme.royalGold),
-                                                Text(
-                                                  'Referrer: $referrerName',
-                                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.royalGold),
-                                                ),
-                                                PartnerIdBadge(partnerId: (app['referrer_partner_id'] ?? '').toString()),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text('Phone: ${app['mobile_number'] ?? 'N/A'}'),
-                                            const SizedBox(height: 8),
-                                            Text('Login Bank/Company: ${app['login_company_name'] ?? 'N/A'}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.royalGold)),
-                                            Text('Bank Executive: ${app['bank_executive_name'] ?? 'N/A'}', style: const TextStyle(fontWeight: FontWeight.w500)),
-                                          ],
-                                        ),
-                                      ),
-                                      Expanded(
-                                        flex: 2,
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            const Text('REQUESTED AMOUNT', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              formatIndianAmount(app['loan_amount'] ?? '0'),
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: AppTheme.royalGold),
-                                            ),
-                                            if (isPersonal && app['salary'] != null && app['salary'].toString().trim().isNotEmpty) ...[
-                                              const SizedBox(height: 10),
-                                              const Text('MONTHLY SALARY', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
-                                              Text(formatIndianAmount(app['salary']), style: const TextStyle(fontWeight: FontWeight.w600)),
-                                            ],
-                                            if (isBusiness && app['turnover'] != null && app['turnover'].toString().trim().isNotEmpty) ...[
-                                              const SizedBox(height: 10),
-                                              const Text('ANNUAL TURNOVER', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
-                                              Text(formatIndianAmount(app['turnover']), style: const TextStyle(fontWeight: FontWeight.w600)),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                  if (isMobile) ...[
+                                    const SizedBox(height: 8),
+                                    actionsRow,
+                                  ],
+                                  const Divider(color: Color(0xFFE2E8F0), height: 22),
+                                  if (isMobile)
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        applicantDetails,
+                                        const SizedBox(height: 12),
+                                        amountDetails,
+                                      ],
+                                    )
+                                  else
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(flex: 2, child: applicantDetails),
+                                        Expanded(flex: 2, child: amountDetails),
+                                      ],
+                                    ),
                                 ],
                               ),
                             ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../utils/indian_currency.dart';
+import '../../utils/responsive_utils.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/secure_delete_dialog.dart';
@@ -221,7 +222,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
               ],
             ),
             content: SizedBox(
-              width: 580,
+              width: ResponsiveUtils.dialogWidth(ctx, 580),
               child: SingleChildScrollView(
                 child: Form(
                   key: formKey,
@@ -566,7 +567,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
               ],
             ),
             content: SizedBox(
-              width: 780,
+              width: ResponsiveUtils.dialogWidth(ctx, 780),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -899,11 +900,9 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
     final totalAchievedAmt = (_summary['total_achieved_loan_amount'] as num?)?.toDouble() ?? 0;
     final activeCount = (_summary['active_targets'] as num?)?.toInt() ?? 0;
 
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final isMobile = ResponsiveUtils.isMobile(context);
+
+    final headerAndFilters = <Widget>[
           // Header
           Wrap(
             spacing: 12,
@@ -914,15 +913,16 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         _isPrimaryAdmin ? 'Employee Targets & Performance Desk' : 'My Assigned Targets',
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                        style: TextStyle(fontSize: isMobile ? 18 : 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                       ),
-                      if (_isPrimaryAdmin) ...[
-                        const SizedBox(width: 10),
+                      if (_isPrimaryAdmin)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
@@ -935,7 +935,6 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                             style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: PolicyPalette.primaryFg),
                           ),
                         ),
-                      ],
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -1036,9 +1035,11 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                     children: [
                       Icon(Icons.badge_outlined, size: 16, color: PolicyPalette.primaryFg),
                       SizedBox(width: 6),
-                      Text(
-                        'Team Overview (Click an employee to filter targets or assign quickly)',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      Expanded(
+                        child: Text(
+                          'Team Overview (Click an employee to filter targets or assign quickly)',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                        ),
                       ),
                     ],
                   ),
@@ -1123,7 +1124,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
               children: [
                 if (_isPrimaryAdmin)
                   SizedBox(
-                    width: 220,
+                    width: ResponsiveUtils.fieldWidth(context, 220),
                     child: DropdownButtonFormField<String>(
                       isExpanded: true,
                       value: (_selectedEmployeeFilter == 'all' ||
@@ -1145,7 +1146,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                     ),
                   ),
                 SizedBox(
-                  width: 165,
+                  width: ResponsiveUtils.fieldWidth(context, 165),
                   child: DropdownButtonFormField<String>(
                     isExpanded: true,
                     value: _selectedPeriodFilter,
@@ -1161,7 +1162,7 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
                   ),
                 ),
                 SizedBox(
-                  width: 155,
+                  width: ResponsiveUtils.fieldWidth(context, 155),
                   child: DropdownButtonFormField<String>(
                     isExpanded: true,
                     value: _selectedStatusFilter,
@@ -1193,35 +1194,75 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
             ),
             const SizedBox(height: 14),
           ],
+    ];
 
+    final emptyStateWidget = Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.track_changes_outlined, size: 54, color: AppTheme.textSecondary.withOpacity(0.4)),
+            const SizedBox(height: 12),
+            Text(
+              _isPrimaryAdmin
+                  ? 'No employee targets assigned for the selected filters.'
+                  : 'No targets have been assigned to you yet.',
+              style: const TextStyle(color: AppTheme.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            if (_isPrimaryAdmin) ...[
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: _showAssignAllEmployeesDialog,
+                icon: const Icon(Icons.groups),
+                label: const Text('Assign Targets to All 5 Employees'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    if (isMobile) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ...headerAndFilters,
+            if (_isLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_targets.isEmpty)
+              emptyStateWidget
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _targets.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                itemBuilder: (_, idx) => _buildTargetCard(_targets[idx]),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ...headerAndFilters,
           // Target cards list
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : _targets.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.track_changes_outlined, size: 54, color: AppTheme.textSecondary.withOpacity(0.4)),
-                            const SizedBox(height: 12),
-                            Text(
-                              _isPrimaryAdmin
-                                  ? 'No employee targets assigned for the selected filters.'
-                                  : 'No targets have been assigned to you yet.',
-                              style: const TextStyle(color: AppTheme.textSecondary),
-                            ),
-                            if (_isPrimaryAdmin) ...[
-                              const SizedBox(height: 12),
-                              ElevatedButton.icon(
-                                onPressed: _showAssignAllEmployeesDialog,
-                                icon: const Icon(Icons.groups),
-                                label: const Text('Assign Targets to All 5 Employees'),
-                              ),
-                            ],
-                          ],
-                        ),
-                      )
+                    ? emptyStateWidget
                     : ListView.separated(
                         itemCount: _targets.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
@@ -1234,9 +1275,11 @@ class _EmployeeTargetsPageState extends State<EmployeeTargetsPage> {
   }
 
   Widget _kpiCard(String title, String value, IconData icon, Color color) {
+    final isMobile = ResponsiveUtils.isMobile(context);
+    final mobileWidth = ((ResponsiveUtils.screenWidth(context) - 36) / 2).clamp(140.0, 215.0);
     return Container(
-      width: 215,
-      padding: const EdgeInsets.all(14),
+      width: isMobile ? mobileWidth : 215,
+      padding: EdgeInsets.all(isMobile ? 10 : 14),
       decoration: AppTheme.glassDecoration(borderRadius: 12),
       child: Row(
         children: [

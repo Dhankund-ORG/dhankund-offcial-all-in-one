@@ -3,6 +3,7 @@ import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../utils/indian_currency.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/glass_card.dart';
@@ -147,27 +148,38 @@ class _OverviewPageState extends State<OverviewPage> {
           ],
         ),
         content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: rows.map((entry) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: PolicyPalette.subtleSurface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: PolicyPalette.cardBorder),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(entry.key, style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
-                    Text(entry.value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
-                  ],
-                ),
-              );
-            }).toList(),
+          width: ResponsiveUtils.dialogWidth(ctx, 460),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: rows.map((entry) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: PolicyPalette.subtleSurface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: PolicyPalette.cardBorder),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          entry.key,
+                          style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        entry.value,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
           ),
         ),
         actions: [
@@ -222,42 +234,82 @@ class _OverviewPageState extends State<OverviewPage> {
         ? (_metrics['pendingByRole'] as Map).cast<String, dynamic>()
         : const <String, dynamic>{};
 
+    final isMobile = ResponsiveUtils.isMobile(context);
+
     return RefreshIndicator(
       onRefresh: _loadOverviewData,
       color: AppTheme.royalGold,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(20.0),
+        padding: EdgeInsets.all(isMobile ? 12.0 : 20.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Overview Dashboard',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.3,
-                          ),
+            if (isMobile)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Overview Dashboard',
+                          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.3,
+                                fontSize: 19,
+                              ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        onPressed: _loadOverviewData,
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text('Refresh', style: TextStyle(fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Accurate real-time metrics — tap any card below for complete breakdown.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.textSecondary),
+                  ),
+                ],
+              )
+            else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Overview Dashboard',
+                          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.3,
+                              ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Accurate real-time metrics — click any card below for complete breakdown.',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.textSecondary),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Accurate real-time metrics — click any card below for complete breakdown.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.textSecondary),
-                    ),
-                  ],
-                ),
-                ElevatedButton.icon(
-                  onPressed: _loadOverviewData,
-                  icon: const Icon(Icons.refresh, size: 17),
-                  label: const Text('Refresh Data'),
-                ),
-              ],
-            ),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    onPressed: _loadOverviewData,
+                    icon: const Icon(Icons.refresh, size: 17),
+                    label: const Text('Refresh Data'),
+                  ),
+                ],
+              ),
             const SizedBox(height: 16),
 
             // Compact Clickable 4 Stat Cards Grid

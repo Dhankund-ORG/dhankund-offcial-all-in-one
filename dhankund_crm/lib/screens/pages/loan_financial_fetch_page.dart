@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../utils/indian_currency.dart';
 import '../../widgets/glass_card.dart';
 
@@ -783,7 +784,7 @@ class _LoanFinancialFetchPageState extends State<LoanFinancialFetchPage> {
                     label: Text(_fetchingKeys.contains('${key}_bank_statement') ? 'Fetching Statement...' : 'Fetch Bank Statement'),
                   ),
                   SizedBox(
-                    width: 340,
+                    width: ResponsiveUtils.fieldWidth(context, 340),
                     child: TextFormField(
                       controller: _bankRemarksCtrls[key],
                       decoration: const InputDecoration(

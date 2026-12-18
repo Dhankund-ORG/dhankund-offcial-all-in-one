@@ -7,6 +7,7 @@ import '../../cloudflare_r2_service.dart';
 import '../../widgets/loan_category_multi_select.dart';
 import '../../widgets/senp_income_programs_section.dart';
 import '../../widgets/secure_delete_dialog.dart';
+import '../../utils/responsive_utils.dart';
 
 class BankerPoliciesPage extends StatefulWidget {
   const BankerPoliciesPage({super.key});
@@ -310,7 +311,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                 ],
               ),
               content: SizedBox(
-                width: 780,
+                width: ResponsiveUtils.dialogWidth(context, 780),
                 child: SingleChildScrollView(
                   child: Form(
                     key: formKey,
@@ -1394,12 +1395,64 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
             // Header, Summary Stats & Filter Bar scroll up automatically
             // as the user scrolls down so bank policy cards are clearly visible.
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+              padding: ResponsiveUtils.isMobile(context)
+                  ? const EdgeInsets.fromLTRB(12, 12, 12, 10)
+                  : const EdgeInsets.fromLTRB(24, 24, 24, 16),
               sliver: SliverToBoxAdapter(
-                child: Column(
+                child: Builder(builder: (context) {
+                  final isMobile = ResponsiveUtils.isMobile(context);
+                  final actionButtons = Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => setState(() => _filtersExpanded = !_filtersExpanded),
+                        icon: Icon(_filtersExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 18),
+                        label: Text(_filtersExpanded ? 'Hide Filters' : 'Show Filters'),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: () => _showPolicyDialog(),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add Bank Policy'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.royalGold,
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _loadPolicies,
+                        icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
+                        tooltip: 'Refresh Policies',
+                      ),
+                    ],
+                  );
+                  return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Top Header & Actions
+                    if (isMobile) ...[
+                      const Row(
+                        children: [
+                          Icon(Icons.policy_outlined, color: PolicyPalette.primaryFg, size: 22),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Banker Credit Policies Hub',
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Live lending criteria, LTV norms, M-Profile eligibility, Min/Max ticket sizes & manager hierarchy from partner banks.',
+                        style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                      ),
+                      const SizedBox(height: 10),
+                      actionButtons,
+                    ] else
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -1411,9 +1464,12 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                                 children: [
                                   Icon(Icons.policy_outlined, color: PolicyPalette.primaryFg, size: 28),
                                   SizedBox(width: 12),
-                                  Text(
-                                    'Banker Credit Policies Hub',
-                                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                                  Expanded(
+                                    child: Text(
+                                      'Banker Credit Policies Hub',
+                                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1425,37 +1481,58 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                             ],
                           ),
                         ),
-                        Row(
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: () => setState(() => _filtersExpanded = !_filtersExpanded),
-                              icon: Icon(_filtersExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, size: 18),
-                              label: Text(_filtersExpanded ? 'Hide Filters' : 'Show Filters'),
-                            ),
-                            const SizedBox(width: 10),
-                            ElevatedButton.icon(
-                              onPressed: () => _showPolicyDialog(),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Add Bank Policy'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.royalGold,
-                                foregroundColor: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            IconButton(
-                              onPressed: _loadPolicies,
-                              icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
-                              tooltip: 'Refresh Policies',
-                            ),
-                          ],
-                        ),
+                        actionButtons,
                       ],
                     ),
                     if (_filtersExpanded) ...[
-                      const SizedBox(height: 20),
+                      SizedBox(height: isMobile ? 12 : 20),
 
                       // Live Dynamic Overview Statistics Row (updates with live data & active filters)
+                      if (isMobile)
+                        Column(
+                          children: [
+                            Row(
+                              children: [
+                                _buildMetricCard(
+                                  icon: Icons.account_balance,
+                                  title: 'Partner Banks Active',
+                                  value: summary.activeBanksLabel,
+                                  subtitle: summary.activeBanksSubtitle,
+                                  color: PolicyPalette.primaryFg,
+                                ),
+                                const SizedBox(width: 8),
+                                _buildMetricCard(
+                                  icon: Icons.pie_chart_outline,
+                                  title: 'Max Property LTV',
+                                  value: summary.maxLtvLabel,
+                                  subtitle: summary.maxLtvSubtitle,
+                                  color: PolicyPalette.positiveFg,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                _buildMetricCard(
+                                  icon: Icons.people_outline,
+                                  title: 'M-Profile Coverage',
+                                  value: summary.mProfileLabel,
+                                  subtitle: summary.mProfileSubtitle,
+                                  color: PolicyPalette.infoFg,
+                                ),
+                                const SizedBox(width: 8),
+                                _buildMetricCard(
+                                  icon: Icons.currency_rupee,
+                                  title: 'Ticket Sizes Supported',
+                                  value: summary.ticketRangeLabel,
+                                  subtitle: summary.ticketRangeSubtitle,
+                                  color: PolicyPalette.neutralFg,
+                                ),
+                              ],
+                            ),
+                          ],
+                        )
+                      else
                       Row(
                         children: [
                           _buildMetricCard(
@@ -1614,7 +1691,8 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
                       ),
                     ],
                   ],
-                ),
+                );
+                }),
               ),
             ),
 
@@ -1628,6 +1706,22 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
               const SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(child: Text('No bank policies match your filters.', style: TextStyle(color: AppTheme.textSecondary))),
+              )
+            else if (ResponsiveUtils.isCompact(context))
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final policy = filtered[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _buildPolicyCard(policy, isCompactList: true),
+                      );
+                    },
+                    childCount: filtered.length,
+                  ),
+                ),
               )
             else
               SliverPadding(
@@ -1715,7 +1809,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     );
   }
 
-  Widget _buildPolicyCard(Map<String, dynamic> policy) {
+  Widget _buildPolicyCard(Map<String, dynamic> policy, {bool isCompactList = false}) {
     final minCibil = policy['min_cibil'] ?? 700;
     final maxBounces = policy['max_allowed_bounces'] ?? 0;
     final productType = (policy['product_type'] ?? policy['vertical'] ?? 'Prime').toString();
@@ -1733,9 +1827,10 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
     final bankName = (policy['bank_name'] ?? 'Bank').toString().trim();
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: EdgeInsets.all(isCompactList ? 14 : 18),
       decoration: AppTheme.glassDecoration(borderRadius: 14),
       child: Column(
+        mainAxisSize: isCompactList ? MainAxisSize.min : MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header: Bank Name, Product & Segment & M-Profile Tags, Edit Button
@@ -2057,14 +2152,22 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
           ],
 
           // Guidelines snippet
-          Expanded(
-            child: Text(
+          if (isCompactList)
+            Text(
               policy['special_features'] ?? 'Standard underwriting guidelines apply.',
               style: const TextStyle(color: AppTheme.textSecondary, fontSize: 10.5, height: 1.25),
-              maxLines: 2,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
+            )
+          else
+            Expanded(
+              child: Text(
+                policy['special_features'] ?? 'Standard underwriting guidelines apply.',
+                style: const TextStyle(color: AppTheme.textSecondary, fontSize: 10.5, height: 1.25),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -2189,7 +2292,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
             ],
           ),
           content: SizedBox(
-            width: 740,
+            width: ResponsiveUtils.dialogWidth(context, 740),
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2336,15 +2439,20 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
           title: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.person_pin_outlined, color: Colors.blueAccent, size: 22),
-                  const SizedBox(width: 10),
-                  Text(
-                    '${policy['bank_name']} - Personal Loan Criteria',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
-                  ),
-                ],
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(Icons.person_pin_outlined, color: Colors.blueAccent, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${policy['bank_name']} - Personal Loan Criteria',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               IconButton(
                 icon: const Icon(Icons.close, color: AppTheme.textSecondary),
@@ -2353,7 +2461,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
             ],
           ),
           content: SizedBox(
-            width: 650,
+            width: ResponsiveUtils.dialogWidth(context, 650),
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2414,15 +2522,20 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
           title: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.storefront_outlined, color: AppTheme.emeraldGreen, size: 22),
-                  const SizedBox(width: 10),
-                  Text(
-                    '${policy['bank_name']} - Business Loan Criteria',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
-                  ),
-                ],
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(Icons.storefront_outlined, color: AppTheme.emeraldGreen, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${policy['bank_name']} - Business Loan Criteria',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               IconButton(
                 icon: const Icon(Icons.close, color: AppTheme.textSecondary),
@@ -2431,7 +2544,7 @@ class _BankerPoliciesPageState extends State<BankerPoliciesPage> {
             ],
           ),
           content: SizedBox(
-            width: 650,
+            width: ResponsiveUtils.dialogWidth(context, 650),
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

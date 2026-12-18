@@ -6,6 +6,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/secure_delete_dialog.dart';
+import '../../utils/responsive_utils.dart';
 
 class RegistrationsPage extends StatefulWidget {
   const RegistrationsPage({super.key});
@@ -315,7 +316,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
             ],
           ),
           content: SizedBox(
-            width: 640,
+            width: ResponsiveUtils.dialogWidth(ctx, 640),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -582,7 +583,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
             ],
           ),
           content: SizedBox(
-            width: 640,
+            width: ResponsiveUtils.dialogWidth(dialogCtx, 640),
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -824,11 +825,17 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
     final pendingPartner = (pendingByRole['partner'] as num?)?.toInt() ?? 0;
     final pendingCustomer = (pendingByRole['customer'] as num?)?.toInt() ?? 0;
 
+    final isMobile = ResponsiveUtils.isMobile(context);
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text('B2B & Customer Registrations'),
+        title: Text(
+          isMobile ? 'Registrations' : 'B2B & Customer Registrations',
+          style: TextStyle(fontSize: isMobile ? 16 : 20),
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
@@ -837,11 +844,19 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.emeraldGreen,
                 foregroundColor: Colors.white,
+                padding: isMobile
+                    ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+                    : null,
               ),
               icon: _isExporting
                   ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                   : const Icon(Icons.download, size: 17),
-              label: Text(_isExporting ? 'Preparing Excel...' : 'Export All Users (Excel)'),
+              label: Text(
+                _isExporting
+                    ? (isMobile ? 'Exporting...' : 'Preparing Excel...')
+                    : (isMobile ? 'Excel' : 'Export All Users (Excel)'),
+                style: isMobile ? const TextStyle(fontSize: 12) : null,
+              ),
             ),
           ),
           IconButton(
@@ -920,7 +935,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 SizedBox(
-                  width: 300,
+                  width: ResponsiveUtils.fieldWidth(context, 300),
                   child: TextField(
                     controller: _searchController,
                     decoration: const InputDecoration(

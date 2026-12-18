@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../bank_policy_helpers.dart';
 import '../theme/app_theme.dart';
+import '../utils/responsive_utils.dart';
 
 class BannerAspectPreset {
   final String label;
@@ -204,7 +205,7 @@ class _BannerImageEditorDialogState extends State<BannerImageEditorDialog> {
         ],
       ),
       content: SizedBox(
-        width: 680,
+        width: ResponsiveUtils.dialogWidth(context, 680),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

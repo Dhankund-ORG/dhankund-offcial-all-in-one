@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../referral_payout.dart';
 import '../../utils/indian_currency.dart';
+import '../../utils/responsive_utils.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/glass_card.dart';
@@ -221,7 +222,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
             ],
           ),
           content: SizedBox(
-            width: 650,
+            width: ResponsiveUtils.dialogWidth(context, 650),
             child: SingleChildScrollView(
               child: Form(
                 key: formKey,
@@ -643,7 +644,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
               ],
             ),
             content: SizedBox(
-              width: 460,
+              width: ResponsiveUtils.dialogWidth(context, 460),
               height: 420,
               child: Column(
                 children: [
@@ -811,7 +812,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                 ],
               ),
               content: SizedBox(
-                width: 550,
+                width: ResponsiveUtils.dialogWidth(context, 550),
                 child: SingleChildScrollView(
                   child: Form(
                     key: formKey,
@@ -1032,28 +1033,34 @@ class _ReferralsPageState extends State<ReferralsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = ResponsiveUtils.isMobile(context);
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text('Partner Referral & Commission Ledger'),
+        title: Text(
+          isMobile ? 'Referrals & Payouts' : 'Partner Referral & Commission Ledger',
+          style: TextStyle(fontSize: isMobile ? 16 : 20),
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           ElevatedButton.icon(
             onPressed: _showAddLeadDialog,
             icon: const Icon(Icons.add, size: 16),
-            label: const Text('Add Lead'),
+            label: Text(isMobile ? 'Add' : 'Add Lead'),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.royalGold,
               foregroundColor: AppTheme.obsidianDark,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 16, vertical: 8),
             ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: isMobile ? 4 : 12),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadReferralData,
           ),
-          const SizedBox(width: 16),
+          SizedBox(width: isMobile ? 6 : 16),
         ],
       ),
       body: Column(

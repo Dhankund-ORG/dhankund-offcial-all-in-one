@@ -1,7 +1,9 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../api_service.dart';
 import '../bank_policy_helpers.dart';
 import '../utils/indian_currency.dart';
+import '../utils/responsive_utils.dart';
 import '../theme/app_theme.dart';
 import 'pages/overview_page.dart';
 import 'pages/registrations_page.dart';
@@ -33,6 +35,7 @@ class DashboardLayout extends StatefulWidget {
 }
 
 class _DashboardLayoutState extends State<DashboardLayout> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final ApiService _apiService = ApiService();
   int _activeTabIndex = 0;
   int _loansRefreshVersion = 0;
@@ -40,7 +43,11 @@ class _DashboardLayoutState extends State<DashboardLayout> {
   Map<String, dynamic>? _currentMonthTarget;
   List<Map<String, dynamic>> _teamTargetSnapshots = [];
   bool _showTargetPopup = true;
+  bool _mobileTargetPopupExpanded = false;
   bool _teamPanelExpanded = true;
+
+  // Mobile bottom navigation tabs: Overview, Daily Leads, Loans, Chat + More (Drawer)
+  static const List<int> _mobileNavTabIndices = [0, 15, 3, 16];
 
   final List<String> _tabsTitles = [
     'Overview Metrics',
@@ -155,33 +162,35 @@ class _DashboardLayoutState extends State<DashboardLayout> {
             ],
           ),
           content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Email: ${emp['email'] ?? ''}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Employee Name *',
-                    prefixIcon: Icon(Icons.person_outline, size: 18),
+            width: ResponsiveUtils.dialogWidth(ctx, 440),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Email: ${emp['email'] ?? ''}',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: desigCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Designation *',
-                    hintText: 'e.g. Senior Loan Advisor, Telecaller, Team Lead',
-                    prefixIcon: Icon(Icons.work_outline, size: 18),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Employee Name *',
+                      prefixIcon: Icon(Icons.person_outline, size: 18),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: desigCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Designation *',
+                      hintText: 'e.g. Senior Loan Advisor, Telecaller, Team Lead',
+                      prefixIcon: Icon(Icons.work_outline, size: 18),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -300,17 +309,32 @@ class _DashboardLayoutState extends State<DashboardLayout> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = ResponsiveUtils.screenWidth(context);
+    final isDesktop = screenWidth > ResponsiveUtils.desktopBreakpoint;
+    final isMobile = screenWidth < ResponsiveUtils.mobileBreakpoint;
+    final showPopup = _currentMonthTarget != null &&
+        (isMobile ? _mobileTargetPopupExpanded : _showTargetPopup);
+
     return Container(
       decoration: AppTheme.backgroundGradient,
       child: Scaffold(
+        key: _scaffoldKey,
         backgroundColor: Colors.transparent,
-        drawer: MediaQuery.of(context).size.width <= 1000 ? _buildSidebar(isDrawer: true) : null,
+        drawer: !isDesktop
+            ? Drawer(
+                width: math.min(304.0, screenWidth * 0.85),
+                backgroundColor: AppTheme.obsidianMedium,
+                child: SafeArea(child: _buildSidebar(isDrawer: true)),
+              )
+            : null,
+        bottomNavigationBar: isMobile ? _buildMobileBottomNav() : null,
         body: SafeArea(
+          bottom: !isMobile,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Sidebar for Larger Screens
-              if (MediaQuery.of(context).size.width > 1000)
+              // Sidebar for Larger Screens (Desktop layout unchanged)
+              if (isDesktop)
                 SizedBox(
                   width: 280,
                   child: _buildSidebar(isDrawer: false),
@@ -321,11 +345,11 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                 child: Column(
                   children: [
                     // Top App Header bar
-                    _buildHeader(),
+                    _buildHeader(isDesktop: isDesktop, isMobile: isMobile),
 
                     // Top Motivational Current Month Target, Till-Date Achievement & Salary Popup
-                    if (_showTargetPopup && _currentMonthTarget != null)
-                      _buildTopTargetPopup(),
+                    if (showPopup)
+                      _buildTopTargetPopup(isMobile: isMobile),
 
                     // Current page panel
                     Expanded(
@@ -342,6 +366,65 @@ class _DashboardLayoutState extends State<DashboardLayout> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileBottomNav() {
+    final navMatch = _mobileNavTabIndices.indexOf(_activeTabIndex);
+    final selectedNavIndex = navMatch >= 0 ? navMatch : _mobileNavTabIndices.length;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppTheme.obsidianMedium,
+        border: Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: NavigationBar(
+          height: 62,
+          elevation: 0,
+          backgroundColor: AppTheme.obsidianMedium,
+          indicatorColor: AppTheme.royalGold.withOpacity(0.14),
+          selectedIndex: selectedNavIndex,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          onDestinationSelected: (idx) {
+            if (idx < _mobileNavTabIndices.length) {
+              _selectTab(_mobileNavTabIndices[idx]);
+            } else {
+              _scaffoldKey.currentState?.openDrawer();
+            }
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.dashboard_outlined, size: 22),
+              selectedIcon: Icon(Icons.dashboard, size: 22, color: AppTheme.royalGold),
+              label: 'Overview',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.contact_phone_outlined, size: 22),
+              selectedIcon: Icon(Icons.contact_phone, size: 22, color: AppTheme.royalGold),
+              label: 'Daily Leads',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.assignment_outlined, size: 22),
+              selectedIcon: Icon(Icons.assignment, size: 22, color: AppTheme.royalGold),
+              label: 'Loans',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.mark_chat_unread_outlined, size: 22),
+              selectedIcon: Icon(Icons.mark_chat_unread, size: 22, color: AppTheme.royalGold),
+              label: 'Chat',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.menu_rounded, size: 22),
+              selectedIcon: Icon(Icons.menu_open_rounded, size: 22, color: AppTheme.royalGold),
+              label: 'More',
+            ),
+          ],
         ),
       ),
     );
@@ -379,28 +462,32 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'DHANKUND',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary,
-                        letterSpacing: 1.0,
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'DHANKUND',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary,
+                          letterSpacing: 1.0,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    Text(
-                      'CRM CONTROL CENTER',
-                      style: TextStyle(
-                        fontSize: 9,
-                        color: AppTheme.royalGold,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
+                      Text(
+                        'CRM CONTROL CENTER',
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: AppTheme.royalGold,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.5,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -448,12 +535,15 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                             size: 20,
                           ),
                           const SizedBox(width: 16),
-                          Text(
-                            _tabsTitles[index],
-                            style: TextStyle(
-                              color: isSelected ? AppTheme.textPrimary : AppTheme.textSecondary,
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                              fontSize: 14,
+                          Expanded(
+                            child: Text(
+                              _tabsTitles[index],
+                              style: TextStyle(
+                                color: isSelected ? AppTheme.textPrimary : AppTheme.textSecondary,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                fontSize: 14,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
@@ -541,7 +631,86 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     return '${months[now.month - 1]} ${now.day}, ${now.year}';
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader({required bool isDesktop, required bool isMobile}) {
+    if (isMobile) {
+      final pct = ((_currentMonthTarget?['overall_pct'] as num?)?.toDouble() ?? 0)
+          .toStringAsFixed(0);
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 8.0),
+        decoration: const BoxDecoration(
+          color: AppTheme.obsidianMedium,
+          border: Border(
+            bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+          ),
+        ),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Open Menu',
+              icon: const Icon(Icons.menu, color: AppTheme.royalGold),
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+            Expanded(
+              child: Text(
+                _tabsTitles[_activeTabIndex],
+                style: const TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (_currentMonthTarget != null) ...[
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: () => setState(
+                  () => _mobileTargetPopupExpanded = !_mobileTargetPopupExpanded,
+                ),
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: PolicyPalette.positiveBg,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: PolicyPalette.positiveBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.emoji_events_outlined,
+                        color: PolicyPalette.positiveFg,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$pct%',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: PolicyPalette.positiveFg,
+                        ),
+                      ),
+                      Icon(
+                        _mobileTargetPopupExpanded
+                            ? Icons.keyboard_arrow_up
+                            : Icons.keyboard_arrow_down,
+                        size: 15,
+                        color: PolicyPalette.positiveFg,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: 4),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
       decoration: const BoxDecoration(
@@ -556,29 +725,34 @@ class _DashboardLayoutState extends State<DashboardLayout> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              if (MediaQuery.of(context).size.width <= 1000)
-                Builder(
-                  builder: (context) => IconButton(
+          Expanded(
+            child: Row(
+              children: [
+                if (!isDesktop)
+                  IconButton(
                     icon: const Icon(Icons.menu, color: AppTheme.royalGold),
-                    onPressed: () => Scaffold.of(context).openDrawer(),
+                    onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _tabsTitles[_activeTabIndex],
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              const SizedBox(width: 8),
-              Text(
-                _tabsTitles[_activeTabIndex],
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-          
+
           // Clock, Target Motivation Pill & Status badges
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               if (_currentMonthTarget != null) ...[
                 InkWell(
@@ -612,25 +786,27 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                 ),
                 const SizedBox(width: 10),
               ],
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+              if (isDesktop) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.lock, color: AppTheme.royalGold, size: 14),
+                      SizedBox(width: 6),
+                      Text(
+                        'SECURE CHANNEL',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.royalGold, letterSpacing: 0.5),
+                      ),
+                    ],
+                  ),
                 ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.lock, color: AppTheme.royalGold, size: 14),
-                    SizedBox(width: 6),
-                    Text(
-                      'SECURE CHANNEL',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.royalGold, letterSpacing: 0.5),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
+                const SizedBox(width: 16),
+              ],
               Text(
                 _todayLabel,
                 style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, fontWeight: FontWeight.w500),
@@ -824,7 +1000,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     );
   }
 
-  Widget _buildTopTargetPopup() {
+  Widget _buildTopTargetPopup({required bool isMobile}) {
     final cm = _currentMonthTarget!;
     final monthLabel = (cm['month_label'] ?? 'Current Month').toString();
     final hasTarget = cm['has_target'] == true;
@@ -840,8 +1016,12 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     final targetSalary = (cm['target_salary'] as num?)?.toDouble() ?? 0;
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(20, 10, 20, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: isMobile
+          ? const EdgeInsets.fromLTRB(10, 6, 10, 4)
+          : const EdgeInsets.fromLTRB(20, 10, 20, 4),
+      padding: isMobile
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+          : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFFEEF2FF), Color(0xFFECFDF5)],
@@ -862,12 +1042,16 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.emoji_events, color: Color(0xFFD97706), size: 22),
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(Icons.emoji_events, color: Color(0xFFD97706), size: 20),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Wrap(
-                  spacing: 10,
+                  spacing: 8,
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
@@ -875,7 +1059,11 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                       ApiClient.isPrimaryAdmin
                           ? '$monthLabel Team Target & Till-Date Achievement'
                           : '$monthLabel Target & Till-Date Achievement — $_displayName',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      style: TextStyle(
+                        fontSize: isMobile ? 12.5 : 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
                     ),
                     if (hasTarget)
                       Container(
@@ -911,19 +1099,45 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                 icon: const Icon(Icons.refresh, size: 17, color: AppTheme.textSecondary),
                 onPressed: _loadHeaderAndTeamContext,
               ),
-              TextButton(
-                onPressed: () => _selectTab(17),
-                child: const Text('Open Targets', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-              ),
+              if (!isMobile)
+                TextButton(
+                  onPressed: () => _selectTab(17),
+                  child: const Text('Open Targets', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                ),
               IconButton(
                 tooltip: 'Hide Popup',
                 constraints: const BoxConstraints(),
                 padding: const EdgeInsets.all(4),
                 icon: const Icon(Icons.close, size: 17, color: AppTheme.textSecondary),
-                onPressed: () => setState(() => _showTargetPopup = false),
+                onPressed: () => setState(() {
+                  if (isMobile) {
+                    _mobileTargetPopupExpanded = false;
+                  } else {
+                    _showTargetPopup = false;
+                  }
+                }),
               ),
             ],
           ),
+          if (isMobile) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () {
+                  setState(() => _mobileTargetPopupExpanded = false);
+                  _selectTab(17);
+                },
+                icon: const Icon(Icons.open_in_new, size: 13),
+                label: const Text('Open Targets', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           if (!hasTarget)
             const Text(

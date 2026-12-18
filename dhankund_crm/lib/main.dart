@@ -1,9 +1,24 @@
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'api_service.dart';
 import 'theme/app_theme.dart';
+import 'utils/responsive_utils.dart';
 import 'screens/dashboard_layout.dart';
 import 'screens/login_screen.dart';
+
+class _CrmScrollBehavior extends MaterialScrollBehavior {
+  const _CrmScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.unknown,
+      };
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,7 +38,22 @@ class DhankundCrmApp extends StatelessWidget {
     return MaterialApp(
       title: 'Dhankund CRM Control Center',
       theme: AppTheme.themeData,
+      scrollBehavior: const _CrmScrollBehavior(),
       debugShowCheckedModeBanner: false,
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        if (!ResponsiveUtils.isMobile(context)) return child;
+        final baseTheme = Theme.of(context);
+        return Theme(
+          data: baseTheme.copyWith(
+            dialogTheme: baseTheme.dialogTheme.copyWith(
+              insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+            ),
+            visualDensity: VisualDensity.standard,
+          ),
+          child: child,
+        );
+      },
       home: const AuthGate(),
     );
   }

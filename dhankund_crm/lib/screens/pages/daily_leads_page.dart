@@ -8,6 +8,7 @@ import '../../cloudflare_r2_service.dart';
 import '../../daily_leads_helpers.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/indian_currency.dart';
+import '../../utils/responsive_utils.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/secure_delete_dialog.dart';
@@ -355,7 +356,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
               ],
             ),
             content: SizedBox(
-              width: 640,
+              width: ResponsiveUtils.dialogWidth(ctx, 640),
               child: SingleChildScrollView(
                 child: Form(
                   key: formKey,
@@ -911,7 +912,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
               ],
             ),
             content: SizedBox(
-              width: 640,
+              width: ResponsiveUtils.dialogWidth(ctx, 640),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1214,7 +1215,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
               ],
             ),
             content: SizedBox(
-              width: 720,
+              width: ResponsiveUtils.dialogWidth(ctx, 720),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1593,6 +1594,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredLeads;
+    final isMobile = ResponsiveUtils.isMobile(context);
 
     return Stack(
       children: [
@@ -1603,7 +1605,9 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
             // Header, Summary Stats, Filters & Selection bar scroll up automatically
             // as the user scrolls through the leads list, maximizing visible leads.
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+              padding: isMobile
+                  ? const EdgeInsets.fromLTRB(12, 12, 12, 8)
+                  : const EdgeInsets.fromLTRB(24, 24, 24, 12),
               sliver: SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1611,7 +1615,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                     // Header + Add button
                     Wrap(
                       spacing: 12,
-                      runSpacing: 12,
+                      runSpacing: 10,
                       alignment: WrapAlignment.spaceBetween,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
@@ -1622,14 +1626,21 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                               ApiClient.isPrimaryAdmin
                                   ? 'Daily Leads Intake & Calling Distribution Desk'
                                   : 'My Assigned Daily Calling Leads',
-                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                              style: TextStyle(
+                                fontSize: isMobile ? 18 : 22,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.textPrimary,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               ApiClient.isPrimaryAdmin
                                   ? 'Capture daily enquiries, import Excel sheets, assign & split multiple leads across all employees, and convert to Loan Pipeline.'
                                   : 'Call your assigned leads, update follow-ups & call recordings, and convert interested customers to Loan Pipeline.',
-                              style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                              style: TextStyle(
+                                fontSize: isMobile ? 12 : 13,
+                                color: AppTheme.textSecondary,
+                              ),
                             ),
                           ],
                         ),
@@ -1712,7 +1723,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 SizedBox(
-                                  width: 260,
+                                  width: ResponsiveUtils.fieldWidth(context, 260),
                                   child: TextField(
                                     controller: _searchController,
                                     decoration: const InputDecoration(
@@ -1724,7 +1735,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                                   ),
                                 ),
                                 SizedBox(
-                                  width: 170,
+                                  width: ResponsiveUtils.fieldWidth(context, 170),
                                   child: DropdownButtonFormField<String>(
                                     isExpanded: true,
                                     value: _selectedLoanType,
@@ -1736,7 +1747,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                                   ),
                                 ),
                                 SizedBox(
-                                  width: 155,
+                                  width: ResponsiveUtils.fieldWidth(context, 155),
                                   child: DropdownButtonFormField<String>(
                                     isExpanded: true,
                                     value: _selectedFollowup,
@@ -1748,7 +1759,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                                   ),
                                 ),
                                 SizedBox(
-                                  width: 145,
+                                  width: ResponsiveUtils.fieldWidth(context, 145),
                                   child: DropdownButtonFormField<String>(
                                     isExpanded: true,
                                     value: _selectedAmountRange,
@@ -1971,7 +1982,9 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                padding: isMobile
+                    ? const EdgeInsets.fromLTRB(12, 0, 12, 24)
+                    : const EdgeInsets.fromLTRB(24, 0, 24, 32),
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (context, index) => Padding(
@@ -2008,26 +2021,35 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
   }
 
   Widget _miniStat(String title, String value, IconData icon, Color color) {
+    final isMobile = ResponsiveUtils.isMobile(context);
+    final mobileCardWidth = ((ResponsiveUtils.screenWidth(context) - 36) / 2).clamp(135.0, 210.0);
     return Container(
-      width: 210,
-      padding: const EdgeInsets.all(14),
+      width: isMobile ? mobileCardWidth : 210,
+      padding: EdgeInsets.all(isMobile ? 10 : 14),
       decoration: AppTheme.glassDecoration(borderRadius: 12),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: EdgeInsets.all(isMobile ? 8 : 10),
             decoration: BoxDecoration(
               color: color.withOpacity(0.1),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, color: color, size: 20),
+            child: Icon(icon, color: color, size: isMobile ? 18 : 20),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: isMobile ? 17 : 20,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
                 Text(title, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary), overflow: TextOverflow.ellipsis),
               ],
             ),
@@ -2053,11 +2075,123 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
     if (bucket == 'today' && !isConverted) followupColor = Colors.orange.shade800;
     if (bucket == 'upcoming' && !isConverted) followupColor = AppTheme.emeraldGreen;
 
+    final isMobile = ResponsiveUtils.isMobile(context);
+    final actionsWrap = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if ((lead['mobile_no'] ?? '').toString().trim().isNotEmpty)
+          OutlinedButton.icon(
+            onPressed: () => _callLeadMobile((lead['mobile_no'] ?? '').toString()),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: PolicyPalette.primaryFg,
+              side: const BorderSide(color: PolicyPalette.primaryBorder),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            ),
+            icon: const Icon(Icons.call, size: 15),
+            label: const Text('Call', style: TextStyle(fontSize: 12)),
+          ),
+        if (!isConverted)
+          ElevatedButton.icon(
+            onPressed: converting ? null : () => _convertOneClick(lead),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.emeraldGreen,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            icon: converting
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                  )
+                : const Icon(Icons.transform, size: 16),
+            label: Text(
+              isMobile ? 'Convert' : 'Convert to Loan Pipeline',
+              style: const TextStyle(fontSize: 12),
+            ),
+          )
+        else
+          OutlinedButton.icon(
+            onPressed: widget.onConvertedToLoanPipeline,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.emeraldGreen,
+              side: const BorderSide(color: AppTheme.emeraldGreen),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+            icon: const Icon(Icons.open_in_new, size: 15),
+            label: const Text('View in Loan Pipeline', style: TextStyle(fontSize: 12)),
+          ),
+        if (!isConverted)
+          PopupMenuButton<String>(
+            tooltip: 'Change Status',
+            onSelected: (val) => _quickStatusChange(lead, val),
+            itemBuilder: (_) => dailyLeadStatuses
+                .map((s) => PopupMenuItem(value: s, child: Text(s)))
+                .toList(),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Status', style: TextStyle(fontSize: 12)),
+                  Icon(Icons.arrow_drop_down, size: 18),
+                ],
+              ),
+            ),
+          ),
+        if (ApiClient.isPrimaryAdmin && _employees.isNotEmpty)
+          PopupMenuButton<String>(
+            tooltip: 'Assign / Reassign Calling Employee',
+            onSelected: (empId) => _quickAssignSingleLead(lead, empId),
+            itemBuilder: (_) => [
+              const PopupMenuItem<String>(value: '', child: Text('Unassign')),
+              ..._employees.map((e) => PopupMenuItem<String>(
+                    value: e['id'].toString(),
+                    child: Text('Assign to ${e['name']}'),
+                  )),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+              decoration: BoxDecoration(
+                color: PolicyPalette.primaryBg,
+                border: Border.all(color: PolicyPalette.primaryBorder),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.assignment_ind_outlined, size: 15, color: PolicyPalette.primaryFg),
+                  SizedBox(width: 4),
+                  Text('Assign', style: TextStyle(fontSize: 12, color: PolicyPalette.primaryFg, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+          ),
+        IconButton(
+          tooltip: 'Edit Lead & Attachments',
+          icon: const Icon(Icons.edit_outlined, size: 19, color: AppTheme.royalGold),
+          onPressed: () => _showLeadFormDialog(existing: lead),
+        ),
+        if (ApiClient.isPrimaryAdmin)
+          IconButton(
+            tooltip: 'Delete Lead',
+            icon: const Icon(Icons.delete_outline, size: 19, color: AppTheme.rubyRed),
+            onPressed: () => _confirmDelete(lead),
+          ),
+      ],
+    );
+
     return InkWell(
       onTap: () => _openLeadDetail(lead),
       borderRadius: BorderRadius.circular(16),
       child: GlassCard(
-        padding: 16.0,
+        padding: isMobile ? 12.0 : 16.0,
         color: Colors.white,
         child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2159,7 +2293,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                     ),
                     const SizedBox(height: 6),
                     Wrap(
-                      spacing: 16,
+                      spacing: 14,
                       runSpacing: 6,
                       children: [
                         _infoPill(Icons.phone, (lead['mobile_no'] ?? '-').toString()),
@@ -2182,117 +2316,16 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
-              // Actions
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if ((lead['mobile_no'] ?? '').toString().trim().isNotEmpty)
-                    OutlinedButton.icon(
-                      onPressed: () => _callLeadMobile((lead['mobile_no'] ?? '').toString()),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: PolicyPalette.primaryFg,
-                        side: const BorderSide(color: PolicyPalette.primaryBorder),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      ),
-                      icon: const Icon(Icons.call, size: 15),
-                      label: const Text('Call', style: TextStyle(fontSize: 12)),
-                    ),
-                  if (!isConverted)
-                    ElevatedButton.icon(
-                      onPressed: converting ? null : () => _convertOneClick(lead),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.emeraldGreen,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      ),
-                      icon: converting
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Icon(Icons.transform, size: 16),
-                      label: const Text('Convert to Loan Pipeline', style: TextStyle(fontSize: 12)),
-                    )
-                  else
-                    OutlinedButton.icon(
-                      onPressed: widget.onConvertedToLoanPipeline,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.emeraldGreen,
-                        side: const BorderSide(color: AppTheme.emeraldGreen),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      ),
-                      icon: const Icon(Icons.open_in_new, size: 15),
-                      label: const Text('View in Loan Pipeline', style: TextStyle(fontSize: 12)),
-                    ),
-                  if (!isConverted)
-                    PopupMenuButton<String>(
-                      tooltip: 'Change Status',
-                      onSelected: (val) => _quickStatusChange(lead, val),
-                      itemBuilder: (_) => dailyLeadStatuses
-                          .map((s) => PopupMenuItem(value: s, child: Text(s)))
-                          .toList(),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('Status', style: TextStyle(fontSize: 12)),
-                            Icon(Icons.arrow_drop_down, size: 18),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (ApiClient.isPrimaryAdmin && _employees.isNotEmpty)
-                    PopupMenuButton<String>(
-                      tooltip: 'Assign / Reassign Calling Employee',
-                      onSelected: (empId) => _quickAssignSingleLead(lead, empId),
-                      itemBuilder: (_) => [
-                        const PopupMenuItem<String>(value: '', child: Text('Unassign')),
-                        ..._employees.map((e) => PopupMenuItem<String>(
-                              value: e['id'].toString(),
-                              child: Text('Assign to ${e['name']}'),
-                            )),
-                      ],
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: PolicyPalette.primaryBg,
-                          border: Border.all(color: PolicyPalette.primaryBorder),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.assignment_ind_outlined, size: 15, color: PolicyPalette.primaryFg),
-                            SizedBox(width: 4),
-                            Text('Assign', style: TextStyle(fontSize: 12, color: PolicyPalette.primaryFg, fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: 'Edit Lead & Attachments',
-                    icon: const Icon(Icons.edit_outlined, size: 19, color: AppTheme.royalGold),
-                    onPressed: () => _showLeadFormDialog(existing: lead),
-                  ),
-                  if (ApiClient.isPrimaryAdmin)
-                    IconButton(
-                      tooltip: 'Delete Lead',
-                      icon: const Icon(Icons.delete_outline, size: 19, color: AppTheme.rubyRed),
-                      onPressed: () => _confirmDelete(lead),
-                    ),
-                ],
-              ),
+              if (!isMobile) ...[
+                const SizedBox(width: 10),
+                actionsWrap,
+              ],
             ],
           ),
+          if (isMobile) ...[
+            const Divider(color: Color(0xFFE2E8F0), height: 18),
+            actionsWrap,
+          ],
           if ((lead['description'] ?? '').toString().trim().isNotEmpty) ...[
             const SizedBox(height: 10),
             Container(
