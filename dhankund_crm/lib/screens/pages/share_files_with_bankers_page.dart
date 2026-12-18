@@ -6,6 +6,7 @@ import '../../cloudflare_r2_service.dart';
 import '../../daily_leads_helpers.dart';
 import '../../utils/indian_currency.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/glass_card.dart';
@@ -313,7 +314,7 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(title, style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
         content: SizedBox(
-          width: 480,
+          width: ResponsiveUtils.dialogWidth(ctx, 480),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -559,6 +560,7 @@ class _ShareFilesWithBankersPageState extends State<ShareFilesWithBankersPage> w
         ],
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: ResponsiveUtils.isMobile(context),
           indicatorColor: AppTheme.royalGold,
           labelColor: AppTheme.royalGold,
           unselectedLabelColor: AppTheme.textSecondary,

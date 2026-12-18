@@ -4,6 +4,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../api_service.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 
 /// Formats an API timestamp without assuming it is at least 10 characters,
 /// so a null or short value can never throw a substring RangeError.
@@ -1151,7 +1152,7 @@ class _CategoriesDialogState extends State<CategoriesDialog> {
     return AlertDialog(
       title: const Text('Blog Categories'),
       content: SizedBox(
-        width: 420,
+        width: ResponsiveUtils.dialogWidth(context, 420),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

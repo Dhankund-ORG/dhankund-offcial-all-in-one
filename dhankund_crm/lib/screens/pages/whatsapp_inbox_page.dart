@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../whatsapp_models.dart';
 import '../../whatsapp_service.dart';
 
@@ -215,19 +216,20 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width > 900;
-    if (!wide && _selected != null) {
-      return _buildConversationPane(isStandalone: true);
+    if (!wide) {
+      return _selected != null
+          ? _buildConversationPane(isStandalone: true)
+          : _buildThreadsPane();
     }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(width: wide ? 340 : MediaQuery.of(context).size.width, child: _buildThreadsPane()),
-        if (wide)
-          Expanded(
-            child: _selected == null
-                ? _buildEmptyState()
-                : _buildConversationPane(isStandalone: false),
-          ),
+        SizedBox(width: 340, child: _buildThreadsPane()),
+        Expanded(
+          child: _selected == null
+              ? _buildEmptyState()
+              : _buildConversationPane(isStandalone: false),
+        ),
       ],
     );
   }
@@ -770,7 +772,7 @@ class _TemplatePickerDialogState extends State<_TemplatePickerDialog> {
     return AlertDialog(
       title: const Text('Send a template', style: TextStyle(fontSize: 16)),
       content: SizedBox(
-        width: 460,
+        width: ResponsiveUtils.dialogWidth(context, 460),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

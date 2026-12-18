@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../whatsapp_models.dart';
 import '../../whatsapp_service.dart';
 
@@ -377,7 +378,7 @@ class _CreateTemplateDialogState extends State<_CreateTemplateDialog> {
     return AlertDialog(
       title: const Text('New template', style: TextStyle(fontSize: 16)),
       content: SizedBox(
-        width: 520,
+        width: ResponsiveUtils.dialogWidth(context, 520),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

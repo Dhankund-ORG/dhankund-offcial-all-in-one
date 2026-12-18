@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../api_service.dart';
+import '../utils/responsive_utils.dart';
 
 class SecureDeleteDialog extends StatefulWidget {
   final String title;
@@ -86,8 +87,9 @@ class _SecureDeleteDialogState extends State<SecureDeleteDialog> {
         ],
       ),
       content: SizedBox(
-        width: 400,
-        child: Column(
+        width: ResponsiveUtils.dialogWidth(context, 400),
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -135,6 +137,7 @@ class _SecureDeleteDialogState extends State<SecureDeleteDialog> {
                 ),
               ),
           ],
+        ),
         ),
       ),
       actions: [

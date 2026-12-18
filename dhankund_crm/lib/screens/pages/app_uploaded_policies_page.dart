@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
@@ -328,7 +329,7 @@ class _AppUploadedPoliciesPageState extends State<AppUploadedPoliciesPage> {
               ],
             ),
             content: SizedBox(
-              width: 780,
+              width: ResponsiveUtils.dialogWidth(ctx, 780),
               child: SingleChildScrollView(
                 child: Form(
                   key: formKey,

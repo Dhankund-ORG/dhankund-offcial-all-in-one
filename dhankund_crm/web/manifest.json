@@ -1,12 +1,12 @@
 {
-    "name": "dhankund_crm",
-    "short_name": "dhankund_crm",
+    "name": "Dhankund CRM",
+    "short_name": "Dhankund CRM",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#F8F9FC",
+    "theme_color": "#4F46E5",
+    "description": "Dhankund Global CRM Control Center",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

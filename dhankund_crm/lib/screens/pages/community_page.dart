@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/glass_card.dart';
 
@@ -203,6 +204,7 @@ class _CommunityPageState extends State<CommunityPage> with SingleTickerProvider
         title: const Text('Community Network & Announcements'),
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: ResponsiveUtils.isMobile(context),
           indicatorColor: AppTheme.royalGold,
           labelColor: AppTheme.royalGold,
           unselectedLabelColor: AppTheme.textSecondary,

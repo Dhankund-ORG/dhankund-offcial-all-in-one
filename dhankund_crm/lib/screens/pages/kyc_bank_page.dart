@@ -6,6 +6,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/partner_id_badge.dart';
 import '../../widgets/document_actions.dart';
 import '../../widgets/secure_delete_dialog.dart';
+import '../../utils/responsive_utils.dart';
 
 class KycBankPage extends StatefulWidget {
   const KycBankPage({super.key});
@@ -229,13 +230,14 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text('Update KYC Details - ${u['name'] ?? 'Partner'}', style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
           content: SizedBox(
-            width: 440,
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
+            width: ResponsiveUtils.dialogWidth(context, 440),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
                     controller: panCtrl,
                     textCapitalization: TextCapitalization.characters,
                     decoration: const InputDecoration(labelText: 'PAN Number'),
@@ -257,6 +259,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                     onChanged: (v) => setDialogState(() => markVerified = v),
                   ),
                 ],
+              ),
               ),
             ),
           ),
@@ -305,13 +308,14 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text('Update Bank Account - ${u['name'] ?? 'Partner'}', style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
           content: SizedBox(
-            width: 460,
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
+            width: ResponsiveUtils.dialogWidth(context, 460),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
                     controller: bankNameCtrl,
                     decoration: const InputDecoration(labelText: 'Bank Name'),
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Bank name is required' : null,
@@ -345,6 +349,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                     onChanged: (v) => setDialogState(() => markVerified = v),
                   ),
                 ],
+              ),
               ),
             ),
           ),
@@ -452,13 +457,14 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
             ],
           ),
           content: SizedBox(
-            width: 520,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Notify the user to upload corrected ${isKyc ? 'KYC details & proof' : 'Bank details & passbook/cheque proof'}.',
+            width: ResponsiveUtils.dialogWidth(context, 520),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Notify the user to upload corrected ${isKyc ? 'KYC details & proof' : 'Bank details & passbook/cheque proof'}.',
                   style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
                 ),
                 const SizedBox(height: 10),
@@ -483,6 +489,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
                   ),
                 ),
               ],
+              ),
             ),
           ),
           actions: [
@@ -565,7 +572,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
             ],
           ),
           content: SizedBox(
-            width: 560,
+            width: ResponsiveUtils.dialogWidth(context, 560),
             child: FutureBuilder<DocumentPreviewResult>(
               future: _r2Service.loadDocumentPreview(docKey),
               builder: (context, snapshot) {
@@ -710,6 +717,7 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = ResponsiveUtils.isMobile(context);
     final kycPendingCount = _kycPendingUsers.length;
     final bankPendingCount = _bankPendingUsers.length;
 
@@ -717,19 +725,31 @@ class _KycBankPageState extends State<KycBankPage> with SingleTickerProviderStat
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text('KYC & Bank Accounts Verification'),
+        title: Text(
+          isMobile ? 'KYC & Bank Verification' : 'KYC & Bank Accounts Verification',
+          style: TextStyle(fontSize: isMobile ? 16 : 20),
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: OutlinedButton.icon(
+          if (isMobile)
+            IconButton(
+              tooltip: 'Refresh Latest',
               onPressed: _isLoading ? null : _loadUsers,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Refresh Latest'),
+              icon: const Icon(Icons.refresh, color: AppTheme.royalGold),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: OutlinedButton.icon(
+                onPressed: _isLoading ? null : _loadUsers,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('Refresh Latest'),
+              ),
             ),
-          ),
         ],
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: isMobile,
           indicatorColor: AppTheme.royalGold,
           labelColor: AppTheme.royalGold,
           unselectedLabelColor: AppTheme.textSecondary,

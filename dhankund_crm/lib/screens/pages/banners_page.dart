@@ -5,6 +5,7 @@ import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/responsive_utils.dart';
 import '../../widgets/banner_image_editor_dialog.dart';
 import '../../widgets/glass_card.dart';
 
@@ -201,7 +202,7 @@ class _BannersPageState extends State<BannersPage> {
               ],
             ),
             content: SizedBox(
-              width: 540,
+              width: ResponsiveUtils.dialogWidth(context, 540),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
