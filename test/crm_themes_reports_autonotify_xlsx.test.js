@@ -50,9 +50,9 @@ test('buildXlsxWorkbook generates a valid PKWARE ZIP OOXML .xlsx package with co
   assert.ok(text.includes('xl/worksheets/sheet1.xml'));
   assert.ok(text.includes('Rahul Sharma'));
   assert.ok(text.includes('1500000'));
-  assert.ok(text.includes('&lt;xml&gt;'));
-  assert.ok(!text.includes('\u0000'));
-  assert.ok(!text.includes('\u0007'));
+  assert.ok(text.includes('Cleantextwith &lt;xml&gt; &amp; &quot;quotes&quot;'));
+  assert.ok(!text.includes('Clean\u0000text'));
+  assert.ok(!text.includes('text\u0007with'));
   assert.equal(
     XLSX_MIME_TYPE,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
