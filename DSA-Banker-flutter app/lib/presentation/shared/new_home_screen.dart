@@ -10,7 +10,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:my_flutter_app/services/api_service.dart';
 import 'package:my_flutter_app/services/auth_service.dart';
 import 'package:my_flutter_app/services/cloudflare_r2_service.dart';
+import 'package:my_flutter_app/services/push_notification_service.dart';
 import 'package:my_flutter_app/presentation/shared/my_profile_screen.dart';
+import 'package:my_flutter_app/presentation/shared/notifications_screen.dart';
+import 'package:my_flutter_app/presentation/b2b_network/banker_policy_upload_screen.dart';
 import 'package:my_flutter_app/presentation/partner_app/refer_friend_form_screen.dart';
 import 'package:my_flutter_app/presentation/partner_app/referral_dashboard_screen.dart';
 import 'package:my_flutter_app/presentation/b2b_network/status_stories_widget.dart';
@@ -33,10 +36,93 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
   List<Map<String, dynamic>> _announcements = [];
   bool _isAdmin = false;
   bool _isSocialLoading = true;
+  int _notificationBadgeCount = 0;
   final _api = ApiService();
 
   @override
-  void initState() { super.initState(); _detectUserRole(); }
+  void initState() {
+    super.initState();
+    _detectUserRole();
+    _initNotifications();
+  }
+
+  Future<void> _initNotifications() async {
+    PushNotificationService.onForegroundNotification = (title, body, data) {
+      if (!mounted) return;
+      _refreshNotificationBadge();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF093A7A),
+          duration: const Duration(seconds: 5),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+              if (body.isNotEmpty)
+                Text(body, style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
+            ],
+          ),
+          action: SnackBarAction(
+            label: 'OPEN',
+            textColor: const Color(0xFFF1A00E),
+            onPressed: () => _handleNotificationRoute(data['action_route']?.toString()),
+          ),
+        ),
+      );
+    };
+    PushNotificationService.onNotificationTap = (data) {
+      if (!mounted) return;
+      _handleNotificationRoute(data['action_route']?.toString());
+    };
+    await PushNotificationService.syncDeviceToken();
+    await _refreshNotificationBadge();
+  }
+
+  void _handleNotificationRoute(String? route) {
+    final r = (route ?? '').trim();
+    if (r == '/banker/upload-policy') {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => BankerPolicyUploadScreen(initialProfile: _currentUserProfile),
+        ),
+      ).then((_) => _refreshNotificationBadge());
+    } else if (r == '/profile/kyc-bank') {
+      setState(() => _selectedIndex = 4);
+    } else {
+      _openNotificationsScreen();
+    }
+  }
+
+  Future<void> _refreshNotificationBadge() async {
+    try {
+      final bundle = await _api.fetchNotifications(limit: 20);
+      if (!mounted) return;
+      final unread = (bundle['unreadCount'] as num?)?.toInt() ?? 0;
+      final pending = (bundle['pendingActions'] is List)
+          ? (bundle['pendingActions'] as List).length
+          : 0;
+      setState(() {
+        _notificationBadgeCount = unread > 0 ? unread : pending;
+      });
+    } catch (_) {}
+  }
+
+  void _openNotificationsScreen() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NotificationsScreen(
+          userProfile: _currentUserProfile,
+          onOpenProfile: () {
+            if (mounted) setState(() => _selectedIndex = 4);
+          },
+        ),
+      ),
+    ).then((_) => _refreshNotificationBadge());
+  }
 
   Future<void> _detectUserRole() async {
     try {
@@ -86,10 +172,40 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
         backgroundColor: Colors.white, elevation: 0,
         title: Text(_selectedIndex == 0 || _selectedIndex == 2 ? 'Dhankund' : _selectedIndex == 1 ? 'My Referrals' : _selectedIndex == 3 ? 'My Earnings' : 'My Profile', style: const TextStyle(color: Color(0xFF093A7A), fontWeight: FontWeight.bold, fontSize: 24, letterSpacing: -0.5)),
         actions: [
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Notifications & Reminders',
+                icon: const Icon(Icons.notifications_outlined, color: Color(0xFF093A7A), size: 26),
+                onPressed: _openNotificationsScreen,
+              ),
+              if (_notificationBadgeCount > 0)
+                Positioned(
+                  right: 7,
+                  top: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD63031),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                    child: Text(
+                      _notificationBadgeCount > 9 ? '9+' : '$_notificationBadgeCount',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           if (_selectedIndex != 4) ...[
+            const SizedBox(width: 4),
             InkWell(onTap: () => setState(() => _selectedIndex = 4), borderRadius: BorderRadius.circular(18), child: CircleAvatar(radius: 18, backgroundColor: const Color(0xFF093A7A), backgroundImage: _currentUserProfile['profilePictureUrl'] != null ? NetworkImage(_currentUserProfile['profilePictureUrl']) : null, child: _currentUserProfile['profilePictureUrl'] == null ? const Icon(Icons.person, color: Colors.white, size: 20) : null)),
-            const SizedBox(width: 16),
-          ],
+            const SizedBox(width: 14),
+          ] else
+            const SizedBox(width: 8),
         ],
       ),
       body: IndexedStack(

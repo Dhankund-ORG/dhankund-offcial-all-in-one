@@ -1,3 +1,5 @@
+import { buildXlsxWorkbook } from './xlsx_builder.js';
+
 export const B2B_PARTNER_ROLES = ['partner', 'connector', 'builder', 'broker'];
 export const B2B_ALL_ROLES = ['dsa', 'banker', ...B2B_PARTNER_ROLES];
 export const ALL_APP_REGISTRATION_ROLES = [...B2B_ALL_ROLES, 'customer'];
@@ -225,6 +227,58 @@ export function buildRegisteredUsersExcelXml(users) {
   </Table>
  </Worksheet>
 </Workbook>`;
+}
+
+export function buildRegisteredUsersXlsx(users) {
+  const headers = [
+    'Partner ID',
+    'Name',
+    'Role',
+    'Registration Status',
+    'Mobile',
+    'Email',
+    'Company / Bank',
+    'Segment',
+    'Current Exp',
+    'Total Exp',
+    'Address',
+    'KYC Status',
+    'PAN',
+    'Bank Status',
+    'Bank Name',
+    'Account Number',
+    'IFSC',
+    'Registered At',
+  ];
+
+  const rows = (Array.isArray(users) ? users : []).map((u) => [
+    u.partnerId || u.customId || '',
+    u.name || '',
+    (u.role || '').toString().toUpperCase(),
+    (u.registrationStatus || 'registered').toString().toUpperCase(),
+    u.mobile || '',
+    u.email || '',
+    u.company || u.companyName || '',
+    u.segment || '',
+    u.currentExperience || u.currentExp || '',
+    u.totalExperience || u.totalExp || '',
+    u.address || u.officeAddress || u.companyAddress || '',
+    u.kycCompleted ? 'VERIFIED' : (u.kycStatus === 'sent_back' ? 'SENT BACK' : 'PENDING'),
+    u.kycPan || u.panNumber || '',
+    u.bankDetailsCompleted ? 'VERIFIED' : (u.bankStatus === 'sent_back' ? 'SENT BACK' : 'PENDING'),
+    u.bankName || '',
+    u.bankAccountNumber || '',
+    u.bankIfsc || '',
+    u.createdAt || u.sinceDate || '',
+  ]);
+
+  return buildXlsxWorkbook([
+    {
+      name: 'Registered Users',
+      headers,
+      rows,
+    },
+  ]);
 }
 
 const PROFILE_TO_REG_COLUMNS = {

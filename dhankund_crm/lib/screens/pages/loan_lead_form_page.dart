@@ -7,6 +7,7 @@ import '../../cloudflare_r2_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/indian_currency.dart';
 import '../../utils/loan_form_helpers.dart';
+import '../../utils/responsive_utils.dart';
 import 'loan_financial_fetch_page.dart';
 
 /// Page 1 of the full-screen Loan Pipeline Lead editor / creator.
@@ -72,6 +73,18 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
   final List<Map<String, TextEditingController>> _coAppControllers = [];
   late Map<String, dynamic> _financialVerifications;
 
+  // Referrer selection (editable in Edit Lead & Add Lead)
+  String? _selectedReferrerId;
+  String _selectedReferrerName = 'Direct Application';
+  bool _referrerChanged = false;
+  List<Map<String, String>> _referrerOptions = [];
+  bool _loadingReferrers = false;
+
+  // Multi-company simultaneous login details (2+ banks/companies)
+  bool _isMultiCompanyLogin = false;
+  final List<Map<String, dynamic>> _additionalLogins = [];
+  final List<Map<String, TextEditingController>> _additionalLoginCtrls = [];
+
   bool get _isEditMode => _currentDocId != null && _currentDocId!.isNotEmpty;
 
   @override
@@ -136,6 +149,221 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
       coApp['mode_of_income'] = safeOption(coApp['mode_of_income'], kModeOfIncomeOptions, 'Account');
       _coAppControllers.add(_makeCoAppControllers(coApp));
     }
+
+    // Initialize referrer state
+    final rawRefId = existing?['referrer_id']?.toString().trim();
+    _selectedReferrerId = (rawRefId != null && rawRefId.isNotEmpty) ? rawRefId : null;
+    final rawRefName = existing?['referrer_name']?.toString().trim();
+    _selectedReferrerName = (rawRefName != null && rawRefName.isNotEmpty)
+        ? rawRefName
+        : 'Direct Application';
+
+    // Initialize multi-company simultaneous logins
+    final rawExtras = existing?['additional_company_logins'];
+    if (rawExtras is List) {
+      for (final item in rawExtras) {
+        if (item is Map) {
+          final m = Map<String, dynamic>.from(item);
+          m['status'] = normalizeLoanLeadStatus(m['status']?.toString());
+          _additionalLogins.add(m);
+          _additionalLoginCtrls.add(_makeAdditionalLoginControllers(m));
+        }
+      }
+    }
+    _isMultiCompanyLogin = existing?['is_multi_company_login'] == true ||
+        existing?['is_multi_company_login'] == 1 ||
+        _additionalLogins.isNotEmpty;
+
+    _loadReferrerOptions();
+  }
+
+  Map<String, TextEditingController> _makeAdditionalLoginControllers([Map<String, dynamic>? item]) {
+    return {
+      'company_name': TextEditingController(text: item?['company_name']?.toString() ?? ''),
+      'executive_name': TextEditingController(text: item?['executive_name']?.toString() ?? ''),
+      'executive_mobile': TextEditingController(text: item?['executive_mobile']?.toString() ?? ''),
+      'application_no': TextEditingController(text: item?['application_no']?.toString() ?? ''),
+      'login_date': TextEditingController(text: item?['login_date']?.toString() ?? ''),
+      'remarks': TextEditingController(text: item?['remarks']?.toString() ?? ''),
+    };
+  }
+
+  Future<void> _loadReferrerOptions() async {
+    setState(() => _loadingReferrers = true);
+    try {
+      final users = await _apiService.fetchKycBankUsers();
+      if (!mounted) return;
+      final built = <Map<String, String>>[
+        {'id': '', 'name': 'Direct Application', 'role': 'Direct', 'mobile': '', 'customId': '', 'label': 'Direct Application (No Referrer)'},
+        {'id': 'website', 'name': 'Website Lead (Contact Us)', 'role': 'Website', 'mobile': '', 'customId': '', 'label': 'Website Lead (Contact Us)'},
+        {'id': 'whatsapp', 'name': 'WhatsApp Lead', 'role': 'WhatsApp', 'mobile': '', 'customId': '', 'label': 'WhatsApp Lead'},
+        {'id': 'admin', 'name': 'Admin Referral', 'role': 'Admin', 'mobile': '', 'customId': '', 'label': 'Admin Referral'},
+      ];
+      for (final u in users) {
+        final id = (u['id'] ?? '').toString().trim();
+        if (id.isEmpty) continue;
+        final role = (u['role'] ?? '').toString().trim();
+        if (role.toLowerCase() == 'admin' || role.toLowerCase() == 'staff') continue;
+        final name = (u['name'] ?? u['email'] ?? id).toString().trim();
+        final mobile = (u['mobile'] ?? '').toString().trim();
+        final customId = (u['customId'] ?? u['custom_id'] ?? u['partnerId'] ?? '').toString().trim();
+        final roleLabel = role.isNotEmpty ? role : 'User';
+        final label = '$name ($roleLabel)${customId.isNotEmpty ? ' • $customId' : ''}${mobile.isNotEmpty ? ' • $mobile' : ''}';
+        built.add({
+          'id': id,
+          'name': '$name ($roleLabel)',
+          'role': roleLabel,
+          'mobile': mobile,
+          'customId': customId,
+          'label': label,
+        });
+      }
+      setState(() => _referrerOptions = built);
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingReferrers = false);
+    }
+  }
+
+  Future<void> _showReferrerPickerDialog() async {
+    if (_referrerOptions.isEmpty && !_loadingReferrers) {
+      await _loadReferrerOptions();
+    }
+    if (!mounted) return;
+    final searchCtrl = TextEditingController();
+    String query = '';
+
+    final picked = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setPickerState) {
+          final q = query.trim().toLowerCase();
+          final filtered = q.isEmpty
+              ? _referrerOptions
+              : _referrerOptions.where((opt) {
+                  return (opt['label'] ?? '').toLowerCase().contains(q) ||
+                      (opt['name'] ?? '').toLowerCase().contains(q) ||
+                      (opt['role'] ?? '').toLowerCase().contains(q) ||
+                      (opt['mobile'] ?? '').toLowerCase().contains(q) ||
+                      (opt['customId'] ?? '').toLowerCase().contains(q);
+                }).toList();
+
+          return AlertDialog(
+            backgroundColor: AppTheme.obsidianMedium,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.person_search, color: AppTheme.royalGold, size: 22),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Change Lead Referrer',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: ResponsiveUtils.dialogWidth(ctx, 480),
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: searchCtrl,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      hintText: 'Search by name, Partner ID, role, or mobile...',
+                      prefixIcon: const Icon(Icons.search, size: 19),
+                      suffixIcon: query.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () {
+                                searchCtrl.clear();
+                                setPickerState(() => query = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setPickerState(() => query = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const Center(
+                            child: Text('No matching referrer found.', style: TextStyle(color: AppTheme.textSecondary)),
+                          )
+                        : ListView.separated(
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                            itemBuilder: (_, idx) {
+                              final item = filtered[idx];
+                              final isCur = (item['id'] ?? '') == (_selectedReferrerId ?? '');
+                              return ListTile(
+                                dense: true,
+                                selected: isCur,
+                                selectedTileColor: AppTheme.royalGold.withOpacity(0.08),
+                                title: Text(
+                                  item['label'] ?? '',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: isCur ? FontWeight.bold : FontWeight.w500,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                trailing: isCur ? const Icon(Icons.check_circle, color: AppTheme.royalGold, size: 18) : null,
+                                onTap: () => Navigator.of(ctx).pop(item),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
+
+    if (picked != null && mounted) {
+      setState(() {
+        final id = (picked['id'] ?? '').trim();
+        _selectedReferrerId = id.isEmpty ? null : id;
+        _selectedReferrerName = (picked['name'] ?? 'Direct Application').trim();
+        _referrerChanged = true;
+      });
+    }
+  }
+
+  void _addAdditionalCompanyLogin() {
+    setState(() {
+      final entry = <String, dynamic>{
+        'company_name': '',
+        'executive_name': '',
+        'executive_mobile': '',
+        'application_no': '',
+        'login_date': '',
+        'status': 'Login done',
+        'remarks': '',
+      };
+      _additionalLogins.add(entry);
+      _additionalLoginCtrls.add(_makeAdditionalLoginControllers(entry));
+    });
+  }
+
+  void _removeAdditionalCompanyLogin(int idx) {
+    setState(() {
+      for (final c in _additionalLoginCtrls[idx].values) {
+        c.dispose();
+      }
+      _additionalLoginCtrls.removeAt(idx);
+      _additionalLogins.removeAt(idx);
+    });
   }
 
   Map<String, TextEditingController> _makeCoAppControllers([Map<String, dynamic>? coApp]) {
@@ -179,6 +407,11 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
     _loginCompanyController.dispose();
     _bankExecutiveController.dispose();
     for (final map in _coAppControllers) {
+      for (final ctrl in map.values) {
+        ctrl.dispose();
+      }
+    }
+    for (final map in _additionalLoginCtrls) {
       for (final ctrl in map.values) {
         ctrl.dispose();
       }
@@ -825,6 +1058,29 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
       String savedDocId = _currentDocId ?? '';
       String savedLeadId = _currentLeadId ?? '';
 
+      final additionalLoginsPayload = <Map<String, dynamic>>[];
+      if (_isMultiCompanyLogin) {
+        for (int i = 0; i < _additionalLogins.length; i++) {
+          final ctrls = _additionalLoginCtrls[i];
+          final comp = ctrls['company_name']!.text.trim();
+          final exec = ctrls['executive_name']!.text.trim();
+          final mob = ctrls['executive_mobile']!.text.trim();
+          final appNo = ctrls['application_no']!.text.trim();
+          final loginDate = ctrls['login_date']!.text.trim();
+          final remarks = ctrls['remarks']!.text.trim();
+          if (comp.isEmpty && exec.isEmpty && appNo.isEmpty) continue;
+          additionalLoginsPayload.add({
+            'company_name': comp,
+            'executive_name': exec,
+            'executive_mobile': mob,
+            'application_no': appNo,
+            'login_date': loginDate,
+            'status': _additionalLogins[i]['status'] ?? 'Login done',
+            'remarks': remarks,
+          });
+        }
+      }
+
       if (_isEditMode) {
         await _apiService.updateLoanApplication(
           docId: _currentDocId!,
@@ -855,10 +1111,15 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
           status: _status,
           loginCompanyName: loginCompanyName.isNotEmpty ? loginCompanyName : null,
           bankExecutiveName: bankExecutiveName.isNotEmpty ? bankExecutiveName : null,
+          isMultiCompanyLogin: _isMultiCompanyLogin && additionalLoginsPayload.isNotEmpty,
+          additionalCompanyLogins: additionalLoginsPayload,
           gender: _gender,
           applicantCibil: _applicantCibil,
           panNumber: panNumber.isNotEmpty ? panNumber : null,
           aadhaarNumber: aadhaarNumber.isNotEmpty ? aadhaarNumber : null,
+          referrerId: _referrerChanged ? _selectedReferrerId : null,
+          referrerName: _referrerChanged ? _selectedReferrerName : null,
+          updateReferrer: _referrerChanged,
           salarySlip3mAvailable: salarySlipVal,
           itr3yAvailable: itr3yVal,
           modeOfSalary: modeOfSalaryVal,
@@ -893,10 +1154,14 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
           status: _status,
           loginCompanyName: loginCompanyName.isNotEmpty ? loginCompanyName : null,
           bankExecutiveName: bankExecutiveName.isNotEmpty ? bankExecutiveName : null,
+          isMultiCompanyLogin: _isMultiCompanyLogin && additionalLoginsPayload.isNotEmpty,
+          additionalCompanyLogins: additionalLoginsPayload,
           gender: _gender,
           applicantCibil: _applicantCibil,
           panNumber: panNumber.isNotEmpty ? panNumber : null,
           aadhaarNumber: aadhaarNumber.isNotEmpty ? aadhaarNumber : null,
+          referrerId: _selectedReferrerId,
+          referrerName: _selectedReferrerName,
           salarySlip3mAvailable: salarySlipVal,
           itr3yAvailable: itr3yVal,
           modeOfSalary: modeOfSalaryVal,
@@ -948,7 +1213,7 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    final referrerName = (widget.existingLead?['referrer_name'] ?? 'Direct Application').toString();
+    final referrerName = _selectedReferrerName;
 
     return Scaffold(
       backgroundColor: AppTheme.obsidianDark,
@@ -1049,8 +1314,53 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
                       ),
                     ),
 
-                    // SECTION 1: Loan Details
-                    _buildSectionHeader('Loan Details'),
+                    // SECTION 1: Loan Details & Lead Referrer
+                    _buildSectionHeader('Loan Details & Lead Referrer'),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: AppTheme.royalGold.withOpacity(0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.royalGold.withOpacity(0.25)),
+                      ),
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.person_pin_outlined, color: AppTheme.royalGold, size: 22),
+                              const SizedBox(width: 10),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'LEAD REFERRER (DSA / BANKER / CONNECTOR / DIRECT)',
+                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _selectedReferrerName,
+                                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _loadingReferrers ? null : _showReferrerPickerDialog,
+                            icon: _loadingReferrers
+                                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                                : const Icon(Icons.swap_horiz, size: 17),
+                            label: const Text('Change Referrer'),
+                          ),
+                        ],
+                      ),
+                    ),
                     DropdownButtonFormField<String>(
                       isExpanded: true,
                       value: _loanType,
@@ -1434,7 +1744,7 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
                           child: TextFormField(
                             controller: _loginCompanyController,
                             decoration: const InputDecoration(
-                              labelText: 'Login Bank / Company Name',
+                              labelText: 'Primary Login Bank / Company Name',
                               hintText: 'e.g. HDFC Bank, SBI',
                             ),
                           ),
@@ -1444,12 +1754,192 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
                           child: TextFormField(
                             controller: _bankExecutiveController,
                             decoration: const InputDecoration(
-                              labelText: 'Bank Executive Name',
+                              labelText: 'Primary Bank Executive Name',
                               hintText: 'e.g. Amit Verma',
                             ),
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 18),
+
+                    // Simultaneous Multi-Company Login (2+ Banks / Companies)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: _isMultiCompanyLogin
+                            ? AppTheme.royalGold.withOpacity(0.05)
+                            : AppTheme.obsidianLight,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _isMultiCompanyLogin
+                              ? AppTheme.royalGold.withOpacity(0.32)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Material(
+                            type: MaterialType.transparency,
+                            child: SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: _isMultiCompanyLogin,
+                              activeColor: AppTheme.royalGold,
+                              title: const Text(
+                                'Simultaneous Multi-Company Login (2+ Companies/Banks)?',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimary),
+                              ),
+                              subtitle: const Text(
+                                'क्या यह फ़ाइल २ या अधिक अलग-अलग बैंकों/कंपनियों में एक साथ लॉगिन की गई है? हाँ होने पर सभी अतिरिक्त कंपनियों का विवरण जोड़ें।',
+                                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                              ),
+                              onChanged: (val) {
+                                setState(() {
+                                  _isMultiCompanyLogin = val;
+                                  if (val && _additionalLogins.isEmpty) {
+                                    _addAdditionalCompanyLogin();
+                                  }
+                                });
+                              },
+                            ),
+                          ),
+                          if (_isMultiCompanyLogin) ...[
+                            const Divider(height: 20),
+                            ...List.generate(_additionalLogins.length, (idx) {
+                              final ctrls = _additionalLoginCtrls[idx];
+                              final statusVal = normalizeLoanLeadStatus(_additionalLogins[idx]['status']?.toString());
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          'Additional Login Company #${idx + 1}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: AppTheme.royalGold,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Remove Company',
+                                          icon: const Icon(Icons.delete_outline, color: AppTheme.rubyRed, size: 19),
+                                          onPressed: () => _removeAdditionalCompanyLogin(idx),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 12,
+                                      runSpacing: 12,
+                                      children: [
+                                        SizedBox(
+                                          width: ResponsiveUtils.fieldWidth(context, 260),
+                                          child: TextFormField(
+                                            controller: ctrls['company_name'],
+                                            decoration: const InputDecoration(
+                                              labelText: 'Bank / NBFC / Company Name *',
+                                              hintText: 'e.g. ICICI Bank, Bajaj Finance',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: ResponsiveUtils.fieldWidth(context, 220),
+                                          child: TextFormField(
+                                            controller: ctrls['executive_name'],
+                                            decoration: const InputDecoration(
+                                              labelText: 'Bank Executive Name',
+                                              hintText: 'e.g. Rahul Sharma',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: ResponsiveUtils.fieldWidth(context, 180),
+                                          child: TextFormField(
+                                            controller: ctrls['executive_mobile'],
+                                            keyboardType: TextInputType.phone,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Executive Mobile',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: ResponsiveUtils.fieldWidth(context, 190),
+                                          child: TextFormField(
+                                            controller: ctrls['application_no'],
+                                            decoration: const InputDecoration(
+                                              labelText: 'Application / Login No.',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: ResponsiveUtils.fieldWidth(context, 160),
+                                          child: TextFormField(
+                                            controller: ctrls['login_date'],
+                                            decoration: const InputDecoration(
+                                              labelText: 'Login Date',
+                                              hintText: 'DD/MM/YYYY',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: ResponsiveUtils.fieldWidth(context, 210),
+                                          child: DropdownButtonFormField<String>(
+                                            isExpanded: true,
+                                            value: statusVal,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Company Login Status',
+                                              isDense: true,
+                                            ),
+                                            items: kLoanLeadStatuses
+                                                .map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)))
+                                                .toList(),
+                                            onChanged: (v) {
+                                              if (v != null) {
+                                                setState(() => _additionalLogins[idx]['status'] = v);
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: ResponsiveUtils.fieldWidth(context, 360),
+                                          child: TextFormField(
+                                            controller: ctrls['remarks'],
+                                            decoration: const InputDecoration(
+                                              labelText: 'Remarks / Query Details',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                            OutlinedButton.icon(
+                              onPressed: _addAdditionalCompanyLogin,
+                              icon: const Icon(Icons.add_business_outlined, size: 18),
+                              label: const Text('Add Another Login Company'),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 28),
                     const Divider(),

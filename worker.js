@@ -20,8 +20,11 @@ import {
   syncMissingB2bRegistrations,
   syncMissingCustomerRegistrations,
   syncProfilePatchToRegistration,
-  buildRegisteredUsersExcelXml,
+  buildRegisteredUsersXlsx,
 } from './worker/b2b_registrations.js';
+import { XLSX_MIME_TYPE } from './worker/xlsx_builder.js';
+import { registerMonthlyReportRoutes } from './worker/monthly_reports.js';
+import { registerAutoNotificationRoutes, runAutomatedReminders } from './worker/auto_notifications.js';
 
 const app = new Hono();
 
@@ -210,6 +213,8 @@ function rowToLoan(row) {
     applicant_documents: safeJson(row.applicant_documents, null),
     co_applicants: safeJson(row.co_applicants, null),
     financial_verifications: safeJson(row.financial_verifications, {}),
+    is_multi_company_login: row.is_multi_company_login === 1 || row.is_multi_company_login === true,
+    additional_company_logins: safeJson(row.additional_company_logins, []),
   });
 }
 function boolify(rows, fields) { return rows.map(function (r) { const o = Object.assign({}, r); for (const f of fields) { if (f in o) o[f] = !!o[f]; } return o; }); }
@@ -365,6 +370,10 @@ function loanColumnsRaw(b) {
     status: b.status || 'Pending',
     login_company_name: b.login_company_name || null,
     bank_executive_name: b.bank_executive_name || null,
+    is_multi_company_login: (b.is_multi_company_login === true || b.is_multi_company_login === 1 || b.is_multi_company_login === '1' || b.is_multi_company_login === 'true') ? 1 : 0,
+    additional_company_logins: Array.isArray(b.additional_company_logins)
+      ? JSON.stringify(b.additional_company_logins)
+      : (typeof b.additional_company_logins === 'string' && b.additional_company_logins.trim() ? b.additional_company_logins : null),
     gender: b.gender || null,
     applicant_cibil: (b.applicant_cibil != null) ? b.applicant_cibil : null,
     salary_slip_3m_available: b.salary_slip_3m_available || null,
@@ -478,6 +487,8 @@ async function ensureLoanSchema(env) {
       if (!colNames.has('mode_of_salary')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN mode_of_salary TEXT');
       if (!colNames.has('mode_of_income')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN mode_of_income TEXT');
       if (!colNames.has('financial_verifications')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN financial_verifications TEXT');
+      if (!colNames.has('is_multi_company_login')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN is_multi_company_login INTEGER NOT NULL DEFAULT 0');
+      if (!colNames.has('additional_company_logins')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN additional_company_logins TEXT');
       await run(env, 'CREATE INDEX IF NOT EXISTS idx_loans_lead_id ON loan_applications (lead_id)');
       await run(env, 'CREATE INDEX IF NOT EXISTS idx_loans_referrer ON loan_applications (referrer_id)');
     }
@@ -2498,12 +2509,12 @@ app.get('/api/v1/admin/registered-users/export', async function (c) {
     u.registrationStatus = statusByUid.get(String(row.id)) || (u.profileCompleted ? 'approved' : 'pending');
     return u;
   });
-  const xml = buildRegisteredUsersExcelXml(enriched);
+  const xlsxBytes = buildRegisteredUsersXlsx(enriched);
   const dateStr = nowIso().slice(0, 10);
-  return new Response(xml, {
+  return new Response(xlsxBytes, {
     headers: {
-      'Content-Type': 'application/vnd.ms-excel; charset=utf-8',
-      'Content-Disposition': `attachment; filename="dhankund_registered_users_${dateStr}.xls"`,
+      'Content-Type': XLSX_MIME_TYPE,
+      'Content-Disposition': `attachment; filename="dhankund_registered_users_${dateStr}.xlsx"`,
       'Cache-Control': 'private, no-store',
     },
   });
@@ -2673,19 +2684,34 @@ app.put('/api/v1/loans/:id', requireAdmin, async function (c) {
   await ensureLoanSchema(c.env);
   const id = c.req.param('id');
   const b = await readJson(c);
-  const existing = await first(c.env, 'SELECT lead_id, referral_id, referrer_id, referrer_name, financial_verifications FROM loan_applications WHERE id = ?', [id]);
+  const existing = await first(c.env, 'SELECT lead_id, referral_id, referrer_id, referrer_name, financial_verifications, is_multi_company_login, additional_company_logins FROM loan_applications WHERE id = ?', [id]);
   const cols = loanColumns(b);
   if (existing) {
     if (!cols.lead_id && existing.lead_id) cols.lead_id = existing.lead_id;
     if (!cols.referral_id && existing.referral_id) cols.referral_id = existing.referral_id;
-    if (!cols.referrer_id && existing.referrer_id) cols.referrer_id = existing.referrer_id;
-    if (!cols.referrer_name && existing.referrer_name) cols.referrer_name = existing.referrer_name;
+    // Allow admins/staff to explicitly update or clear referrer_id & referrer_name
+    const hasExplicitReferrerId = Object.prototype.hasOwnProperty.call(b, 'referrer_id');
+    const hasExplicitReferrerName = Object.prototype.hasOwnProperty.call(b, 'referrer_name');
+    if (!hasExplicitReferrerId && !cols.referrer_id && existing.referrer_id) cols.referrer_id = existing.referrer_id;
+    if (!hasExplicitReferrerName && !cols.referrer_name && existing.referrer_name) cols.referrer_name = existing.referrer_name;
     if (b.financial_verifications === undefined && existing.financial_verifications) {
       cols.financial_verifications = existing.financial_verifications;
+    }
+    if (b.is_multi_company_login === undefined && existing.is_multi_company_login != null) {
+      cols.is_multi_company_login = existing.is_multi_company_login;
+    }
+    if (b.additional_company_logins === undefined && existing.additional_company_logins) {
+      cols.additional_company_logins = existing.additional_company_logins;
     }
   }
   cols.updated_at = nowIso();
   await updateRow(c.env, 'loan_applications', 'id', id, cols);
+  // Keep linked referral's referrer_id in sync if referrer was changed on the loan
+  if (existing && existing.referral_id && Object.prototype.hasOwnProperty.call(b, 'referrer_id')) {
+    try {
+      await updateRow(c.env, 'referrals', 'id', existing.referral_id, { referrer_id: cols.referrer_id || null });
+    } catch (_) {}
+  }
   return c.json({ success: true });
 });
 
@@ -3578,12 +3604,37 @@ registerCrmChatRoutes(app, {
   ensureUserSchema,
 });
 
+// ---------- Monthly Excel (.xlsx) Reports ----------
+registerMonthlyReportRoutes(app, {
+  requireAdmin,
+  verifyAdminRequest: async (c) => {
+    const me = await _verify(c);
+    return !!(me && isAdminRole(me.role));
+  },
+  signFileKey,
+  verifyFileKey,
+  readJson,
+  ensureLoanSchema,
+});
+
+// ---------- Automated Mobile App Notifications (KYC/Bank & Banker Policy) ----------
+registerAutoNotificationRoutes(app, {
+  auth,
+  requireAdmin,
+  readJson,
+});
+
 export { WhatsappBroadcastSender, CrmChatRoom };
 
 // Cron Trigger (every 5 minutes in wrangler.toml) restarts any campaign that
-// stopped half way, for example because the isolate was recycled mid-batch.
+// stopped half way and dispatches daily automated mobile reminders with cooldown.
 export async function scheduled(event, env, ctx) {
-  ctx.waitUntil(resumePendingBroadcasts(env, { limit: 20 }));
+  ctx.waitUntil(
+    Promise.allSettled([
+      resumePendingBroadcasts(env, { limit: 20 }),
+      runAutomatedReminders(env),
+    ])
+  );
 }
 
 export default app;

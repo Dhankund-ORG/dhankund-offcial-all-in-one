@@ -114,6 +114,8 @@ CREATE TABLE IF NOT EXISTS loan_applications (
   status TEXT NOT NULL DEFAULT 'Pending',
   login_company_name TEXT,
   bank_executive_name TEXT,
+  is_multi_company_login INTEGER NOT NULL DEFAULT 0,
+  additional_company_logins TEXT,
   gender TEXT,
   applicant_cibil INTEGER,
   salary_slip_3m_available TEXT,
@@ -760,3 +762,39 @@ CREATE TABLE IF NOT EXISTS employee_targets (
 
 CREATE INDEX IF NOT EXISTS idx_employee_targets_employee ON employee_targets (employee_id, start_date, end_date);
 CREATE INDEX IF NOT EXISTS idx_employee_targets_period ON employee_targets (period_type, status);
+
+-- ============================================================
+-- Automated Mobile App Notifications (KYC/Bank & Banker Policy Reminders)
+-- Additive only: no existing table is altered destructively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  action_route TEXT,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user ON user_notifications (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_unread ON user_notifications (user_id, is_read);
+
+CREATE TABLE IF NOT EXISTS auto_notification_log (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  category TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error_message TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_auto_notif_log_lookup ON auto_notification_log (user_id, category, sent_at DESC);
+
+CREATE TABLE IF NOT EXISTS auto_notification_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT,
+  updated_at TEXT
+);

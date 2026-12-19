@@ -991,7 +991,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
                           foregroundColor: Colors.white,
                         ),
                         icon: const Icon(Icons.table_chart_outlined, size: 17),
-                        label: const Text('Download Excel (.xls)'),
+                        label: const Text('Download Excel (.xlsx)'),
                       ),
                     ],
                   ),
