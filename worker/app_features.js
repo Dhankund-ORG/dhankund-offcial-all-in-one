@@ -59,20 +59,20 @@ export function buildGroundedLoanReply(rawQuestion, options = {}) {
     return bank.length >= 3 && ql.includes(bank);
   });
 
-  // 2. Match loan category
-  const isPersonal = /\b(personal|pl|salaried loan|व्यक्तिगत|पर्सनल)\b/i.test(ql);
-  const isBusiness = /\b(business|bl|msme|udyam|vyapar|व्यापार|बिजनेस|बिज़नेस)\b/i.test(ql);
-  const isHome = /\b(home|housing|flat|house|ghar|होम|गृह|मकान)\b/i.test(ql);
-  const isLap = /\b(lap|mortgage|property|plot|मॉर्गेज|प्रॉपर्टी|प्लॉट|संपत्ति)\b/i.test(ql);
-  const isCar = /\b(car|auto|vehicle|गाड़ी|कार|वाहन)\b/i.test(ql);
-  const isCv = /\b(commercial vehicle|cv|truck|bus|taxi|कमर्शियल)\b/i.test(ql);
-  const isCcOd = /\b(cc|od|overdraft|cash credit|credit card|क्रेडिट कार्ड|ओवरड्राफ्ट)\b/i.test(ql);
-  const isBt = /\b(balance transfer|bt|top up|topup|transfer|बैलेंस ट्रांसफर)\b/i.test(ql);
-  const isDocs = /\b(document|documents|doc|paper|papers|kagaz|dastavez|दस्तावेज़|दस्तावेज|कागज|कागजात)\b/i.test(ql);
-  const isCibil = /\b(cibil|credit score|score|bureau|सिबिल|स्कोर|बाउंस|bounce)\b/i.test(ql);
-  const isEmi = /\b(emi|interest|rate|roi|byaj|tenure|calculate|ईएमआई|ब्याज|किस्त)\b/i.test(ql);
-  const isEligibility = /\b(eligib|foir|ltv|salary|income|itr|age|पात्रता|आयु|इनकम|सैलरी)\b/i.test(ql);
-  const isPartner = /\b(dsa|banker|connector|partner|commission|payout|kyc|code|कोड|कमीशन|पार्टनर|धंकुंड|dhankund)\b/i.test(ql);
+  // 2. Match loan category (separate ASCII word boundaries from Devanagari script)
+  const isPersonal = /\b(personal|pl|salaried loan)\b|(व्यक्तिगत|पर्सनल)/i.test(ql);
+  const isBusiness = /\b(business|bl|msme|udyam|vyapar)\b|(व्यापार|बिजनेस|बिज़नेस)/i.test(ql);
+  const isHome = /\b(home|housing|flat|house|ghar)\b|(होम|गृह|मकान)/i.test(ql);
+  const isLap = /\b(lap|mortgage|property|plot)\b|(मॉर्गेज|प्रॉपर्टी|प्लॉट|संपत्ति)/i.test(ql);
+  const isCar = /\b(car|auto|vehicle)\b|(गाड़ी|कार|वाहन)/i.test(ql);
+  const isCv = /\b(commercial vehicle|cv|truck|bus|taxi)\b|(कमर्शियल)/i.test(ql);
+  const isCcOd = /\b(cc|od|overdraft|cash credit|credit card)\b|(क्रेडिट कार्ड|ओवरड्राफ्ट)/i.test(ql);
+  const isBt = /\b(balance transfer|bt|top up|topup|transfer)\b|(बैलेंस ट्रांसफर)/i.test(ql);
+  const isDocs = /\b(document|documents|doc|paper|papers|kagaz|dastavez)\b|(दस्तावेज़|दस्तावेज|कागज|कागजात)/i.test(ql);
+  const isCibil = /\b(cibil|credit score|score|bureau|bounce)\b|(सिबिल|स्कोर|बाउंस)/i.test(ql);
+  const isEmi = /\b(emi|interest|rate|roi|byaj|tenure|calculate)\b|(ईएमआई|ब्याज|किस्त)/i.test(ql);
+  const isEligibility = /\b(eligib|foir|ltv|salary|income|itr|age)\b|(पात्रता|आयु|इनकम|सैलरी)/i.test(ql);
+  const isPartner = /\b(dsa|banker|connector|partner|commission|payout|kyc|code|dhankund)\b|(कोड|कमीशन|पार्टनर|धंकुंड|धनकुंड)/i.test(ql);
 
   const lines = [];
 

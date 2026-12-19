@@ -2208,6 +2208,17 @@ app.post('/api/v1/files/sign', auth, async function (c) {
   });
 });
 
+function parseByteRange(rangeHeader) {
+  if (!rangeHeader || !/^bytes=\d*-\d*$/i.test(rangeHeader.trim())) return undefined;
+  const parts = rangeHeader.trim().replace(/^bytes=/i, '').split('-');
+  const start = parts[0] !== '' ? parseInt(parts[0], 10) : 0;
+  const end = parts[1] !== '' ? parseInt(parts[1], 10) : undefined;
+  if (Number.isNaN(start) || start < 0) return undefined;
+  return (end !== undefined && !Number.isNaN(end) && end >= start)
+    ? { offset: start, length: (end - start) + 1 }
+    : { offset: start };
+}
+
 app.get('/api/v1/download/:filename{.*}', async function (c) {
   let filename = normalizeFileKey(c.req.param('filename') || '');
   try {
@@ -2228,18 +2239,7 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
       return c.json({ error: 'Forbidden' }, 403);
     }
   }
-  const rangeHeader = c.req.header('Range');
-  let rangeOpts = undefined;
-  if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {
-    const parts = rangeHeader.trim().replace(/^bytes=/i, '').split('-');
-    const start = parts[0] !== '' ? parseInt(parts[0], 10) : 0;
-    const end = parts[1] !== '' ? parseInt(parts[1], 10) : undefined;
-    if (!Number.isNaN(start) && start >= 0) {
-      rangeOpts = (end !== undefined && !Number.isNaN(end) && end >= start)
-        ? { offset: start, length: (end - start) + 1 }
-        : { offset: start };
-    }
-  }
+  const rangeOpts = parseByteRange(c.req.header('Range'));
   let object = await c.env.R2_BUCKET.get(filename, rangeOpts ? { range: rangeOpts } : undefined);
   if (!object) {
     try {
