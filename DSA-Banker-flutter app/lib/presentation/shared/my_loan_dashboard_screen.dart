@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
 import 'package:my_flutter_app/services/api_service.dart';
+import 'package:my_flutter_app/services/app_locale_controller.dart';
 import 'dart:math';
 import 'dart:async';
 import 'package:my_flutter_app/presentation/customer_app/personal_loan_form_screen.dart';
@@ -57,6 +59,7 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
 
   List<Map<String, dynamic>> _dynamicBanners = [];
   bool _isBannersLoading = true;
+  Map<String, dynamic>? _activePromoVideo;
   List<Map<String, dynamic>> _recentLoans = [];
   bool _isLoansLoading = true;
   String? _loansError;
@@ -70,6 +73,7 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
     _isBanker = isBankerRole(cachedRole: widget.userRole ?? ApiClient.currentUserRole);
     _fetchUserName();
     _fetchBanners();
+    _fetchPromoVideo();
     _fetchRecentLoans();
     if (_isBanker) {
       _fetchBankerSharedFilesCount();
@@ -122,6 +126,21 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
           _dynamicBanners = [];
           _isBannersLoading = false;
         });
+      }
+    }
+  }
+
+  Future<void> _fetchPromoVideo() async {
+    try {
+      final video = await _api.fetchActivePromoVideo();
+      if (!mounted) return;
+      final rawUrl = video?['video_url']?.toString().trim() ?? '';
+      setState(() {
+        _activePromoVideo = rawUrl.isNotEmpty ? video : null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _activePromoVideo = null);
       }
     }
   }
@@ -203,14 +222,44 @@ class _MyLoanDashboardScreenState extends State<MyLoanDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _buildHeader(), const SizedBox(height: 20), _buildUtilityBanner(), const SizedBox(height: 24),
-        _buildSectionTitle('Apply For Loan'), _buildLoanGrid(), const SizedBox(height: 24),
-        _buildSectionTitle('Apply For Insurance'), _buildInsuranceGrid(), const SizedBox(height: 24),
-        _buildSectionTitle('Recent Applications'), _buildApplicationsList(), const SizedBox(height: 40),
-      ]),
+    final promoVideoUrl = ApiService.resolveMediaUrl(_activePromoVideo?['video_url']);
+    final hasPromoVideo = promoVideoUrl != null && promoVideoUrl.isNotEmpty;
+
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLocaleController.current,
+      builder: (context, _, __) {
+        final hi = AppLocaleController.isHindi;
+        return SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _buildHeader(),
+            if (hasPromoVideo) ...[
+              const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: HomePromoVideoCard(
+                  key: ValueKey(promoVideoUrl),
+                  videoUrl: promoVideoUrl,
+                  title: (_activePromoVideo?['title'] ?? '').toString(),
+                  subtitle: (_activePromoVideo?['subtitle'] ?? '').toString(),
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            _buildUtilityBanner(),
+            const SizedBox(height: 24),
+            _buildSectionTitle(hi ? 'लोन के लिए आवेदन करें' : 'Apply For Loan'),
+            _buildLoanGrid(),
+            const SizedBox(height: 24),
+            _buildSectionTitle(hi ? 'बीमा के लिए आवेदन करें' : 'Apply For Insurance'),
+            _buildInsuranceGrid(),
+            const SizedBox(height: 24),
+            _buildSectionTitle(hi ? 'हाल के आवेदन' : 'Recent Applications'),
+            _buildApplicationsList(),
+            const SizedBox(height: 40),
+          ]),
+        );
+      },
     );
   }
 
@@ -484,5 +533,204 @@ class _EmiCalculatorBottomSheetState extends State<EmiCalculatorBottomSheet> {
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(title, style: const TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)), Text(displayValue, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF093A7A)))]),
       Slider(value: value, min: min, max: max, activeColor: const Color(0xFF093A7A), inactiveColor: const Color(0xFF093A7A).withOpacity(0.1), onChanged: onChanged),
     ]);
+  }
+}
+
+/// Auto-playing promotional video card rendered directly below the App Banner
+/// on the My Loan dashboard ONLY when an active video is configured in CRM.
+class HomePromoVideoCard extends StatefulWidget {
+  final String videoUrl;
+  final String title;
+  final String subtitle;
+
+  const HomePromoVideoCard({
+    super.key,
+    required this.videoUrl,
+    this.title = '',
+    this.subtitle = '',
+  });
+
+  @override
+  State<HomePromoVideoCard> createState() => _HomePromoVideoCardState();
+}
+
+class _HomePromoVideoCardState extends State<HomePromoVideoCard> {
+  VideoPlayerController? _controller;
+  bool _initialized = false;
+  bool _failed = false;
+  bool _isMuted = true;
+  bool _isPlaying = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _initVideo();
+  }
+
+  Future<void> _initVideo() async {
+    try {
+      final uri = Uri.tryParse(widget.videoUrl);
+      if (uri == null) {
+        if (mounted) setState(() => _failed = true);
+        return;
+      }
+      final ctrl = VideoPlayerController.networkUrl(uri);
+      _controller = ctrl;
+      await ctrl.initialize();
+      await ctrl.setLooping(true);
+      await ctrl.setVolume(0.0);
+      await ctrl.play();
+      if (!mounted) {
+        ctrl.dispose();
+        return;
+      }
+      setState(() {
+        _initialized = true;
+        _isPlaying = true;
+        _isMuted = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  void _toggleMute() {
+    final c = _controller;
+    if (c == null || !_initialized) return;
+    final nextMuted = !_isMuted;
+    c.setVolume(nextMuted ? 0.0 : 1.0);
+    setState(() => _isMuted = nextMuted);
+  }
+
+  void _togglePlayPause() {
+    final c = _controller;
+    if (c == null || !_initialized) return;
+    if (_isPlaying) {
+      c.pause();
+      setState(() => _isPlaying = false);
+    } else {
+      c.play();
+      setState(() => _isPlaying = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return const SizedBox.shrink();
+
+    final aspect = (_initialized && _controller != null && _controller!.value.aspectRatio > 0)
+        ? _controller!.value.aspectRatio.clamp(1.25, 2.2)
+        : 16 / 9;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12, offset: const Offset(0, 4)),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: aspect,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_initialized && _controller != null)
+                  GestureDetector(
+                    onTap: _togglePlayPause,
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      clipBehavior: Clip.hardEdge,
+                      child: SizedBox(
+                        width: _controller!.value.size.width > 0 ? _controller!.value.size.width : 16,
+                        height: _controller!.value.size.height > 0 ? _controller!.value.size.height : 9,
+                        child: VideoPlayer(_controller!),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    color: const Color(0xFF0F172A),
+                    alignment: Alignment.center,
+                    child: const CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                  ),
+                Positioned(
+                  right: 10,
+                  bottom: 10,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _overlayControl(
+                        icon: _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                        onTap: _togglePlayPause,
+                      ),
+                      const SizedBox(width: 8),
+                      _overlayControl(
+                        icon: _isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                        onTap: _toggleMute,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (widget.title.trim().isNotEmpty || widget.subtitle.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (widget.title.trim().isNotEmpty)
+                    Text(
+                      widget.title.trim(),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF093A7A),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (widget.subtitle.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.subtitle.trim(),
+                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _overlayControl({required IconData icon, required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: Colors.black.withOpacity(0.55),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, color: Colors.white, size: 18),
+      ),
+    );
   }
 }

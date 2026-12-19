@@ -4,6 +4,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_flutter_app/services/auth_service.dart';
 import 'package:my_flutter_app/services/api_service.dart';
+import 'package:my_flutter_app/presentation/auth/welcome_screen.dart';
 
 class BiometricAuthWrapper extends StatefulWidget {
   final Widget child;
@@ -131,7 +132,18 @@ class _BiometricAuthWrapperState extends State<BiometricAuthWrapper> with Single
       BiometricAuthWrapper.authenticatedThisSession = false;
       await AuthService().logout();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error logging out. ' + friendlyErrorMessage(e))));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error logging out. ' + friendlyErrorMessage(e))),
+        );
+      }
+    } finally {
+      if (mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+          (route) => false,
+        );
+      }
     }
   }
 
@@ -141,17 +153,32 @@ class _BiometricAuthWrapperState extends State<BiometricAuthWrapper> with Single
         const Text('Unlock with Password', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
         const SizedBox(height: 16),
         Container(
-          decoration: BoxDecoration(color: Colors.white.withOpacity(0.08), borderRadius: BorderRadius.circular(30), border: Border.all(color: Colors.white24)),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.14),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: Colors.white30),
+          ),
           child: TextField(
             controller: _passwordController,
             obscureText: !_isPasswordVisible,
-            style: const TextStyle(color: Colors.white),
+            cursorColor: Colors.white,
+            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500),
+            onSubmitted: (_) => _verifyPassword(),
             decoration: InputDecoration(
+              filled: false,
+              fillColor: Colors.transparent,
               hintText: 'Enter your password',
-              hintStyle: const TextStyle(color: Colors.white38),
+              hintStyle: const TextStyle(color: Colors.white54),
               prefixIcon: const Icon(Icons.lock_outline, color: Colors.white70),
-              suffixIcon: IconButton(icon: Icon(_isPasswordVisible ? Icons.visibility : Icons.visibility_off, color: Colors.white70), onPressed: () => setState(() => _isPasswordVisible = !_isPasswordVisible)),
+              suffixIcon: IconButton(
+                icon: Icon(_isPasswordVisible ? Icons.visibility : Icons.visibility_off, color: Colors.white70),
+                onPressed: () => setState(() => _isPasswordVisible = !_isPasswordVisible),
+              ),
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              errorBorder: InputBorder.none,
+              focusedErrorBorder: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             ),
           ),

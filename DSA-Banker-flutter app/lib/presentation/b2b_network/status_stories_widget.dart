@@ -63,13 +63,17 @@ class StatusCircle extends StatelessWidget {
                       backgroundImage: profilePictureUrl != null ? CachedNetworkImageProvider(profilePictureUrl!) : null,
                       child: profilePictureUrl == null ? const Icon(Icons.person, color: Color(0xFF4A3AFF)) : null,
                     ),
-                    if (isMe && !hasActiveStatus)
+                    if (isMe)
                       Positioned(
                         bottom: 0,
                         right: 0,
                         child: Container(
                           padding: const EdgeInsets.all(3),
-                          decoration: const BoxDecoration(color: Color(0xFF4A3AFF), shape: BoxShape.circle),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF4A3AFF),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1.5),
+                          ),
                           child: const Icon(Icons.add, color: Colors.white, size: 12),
                         ),
                       ),
@@ -229,7 +233,12 @@ class _AddStatusDialogState extends State<AddStatusDialog> {
               const Divider(),
               const SizedBox(height: 12),
 
-              // Status Text Editor with Gradient
+              // Status Text Editor with Gradient (Text-only or Caption for Photo)
+              const Text(
+                'Write a Text Status or add a Photo below:',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -238,13 +247,19 @@ class _AddStatusDialogState extends State<AddStatusDialog> {
                 ),
                 child: TextField(
                   controller: _textController,
-                  minLines: 2,
-                  maxLines: 4,
-                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500),
+                  minLines: 3,
+                  maxLines: 5,
+                  cursorColor: Colors.white,
+                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
                   decoration: const InputDecoration(
-                    hintText: 'Type your message or announcement...',
+                    filled: false,
+                    fillColor: Colors.transparent,
+                    hintText: 'Write your text status or announcement here...',
                     hintStyle: TextStyle(color: Colors.white70),
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
                   ),
                 ),
               ),
@@ -361,6 +376,7 @@ class StatusViewerDialog extends StatefulWidget {
   final List<Map<String, dynamic>> statuses;
   final String currentUid;
   final VoidCallback? onDeleted;
+  final VoidCallback? onAddMore;
 
   const StatusViewerDialog({
     super.key,
@@ -370,6 +386,7 @@ class StatusViewerDialog extends StatefulWidget {
     required this.statuses,
     required this.currentUid,
     this.onDeleted,
+    this.onAddMore,
   });
 
   @override
@@ -467,17 +484,55 @@ class _StatusViewerDialogState extends State<StatusViewerDialog> {
 
                 final statusUid = (status['uid'] ?? status['userId'] ?? '').toString();
                 final isOwn = currentUid.isNotEmpty && (statusUid == currentUid);
+                final isPhotoStatus = mediaUrl != null && mediaType == 'image';
 
                 return Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(colors: gradient, begin: Alignment.topCenter, end: Alignment.bottomCenter),
-                  ),
+                  decoration: isPhotoStatus
+                      ? const BoxDecoration(color: Colors.black)
+                      : BoxDecoration(
+                          gradient: LinearGradient(colors: gradient, begin: Alignment.topCenter, end: Alignment.bottomCenter),
+                        ),
                   child: Stack(
+                    fit: StackFit.expand,
                     children: [
+                      // Dynamic photo-matched ambient background instead of static blue
+                      if (isPhotoStatus) ...[
+                        Positioned.fill(
+                          child: ClipRect(
+                            child: ImageFiltered(
+                              imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                              child: Transform.scale(
+                                scale: 1.18,
+                                child: CachedNetworkImage(
+                                  imageUrl: mediaUrl,
+                                  fit: BoxFit.cover,
+                                  placeholder: (_, __) => Container(color: const Color(0xFF111827)),
+                                  errorWidget: (_, __, ___) => Container(color: const Color(0xFF111827)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black.withOpacity(0.45),
+                                  Colors.black.withOpacity(0.24),
+                                  Colors.black.withOpacity(0.5),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                       Column(
                         children: [
                           const SizedBox(height: 100),
-                          if (mediaUrl != null && mediaType == 'image')
+                          if (isPhotoStatus)
                             Expanded(
                               child: Center(
                                 child: CachedNetworkImage(
@@ -494,14 +549,19 @@ class _StatusViewerDialogState extends State<StatusViewerDialog> {
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                              decoration: BoxDecoration(color: (mediaUrl != null) ? Colors.black54 : Colors.transparent),
+                              decoration: BoxDecoration(color: isPhotoStatus ? Colors.black54 : Colors.transparent),
                               child: Text(
                                 text,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w500),
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: isPhotoStatus ? 18 : 24,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.35,
+                                ),
                               ),
                             ),
-                          if (mediaUrl != null && mediaType == 'image')
+                          if (isPhotoStatus)
                             const SizedBox(height: 32)
                           else if (text.isNotEmpty)
                             const Spacer(),
@@ -527,6 +587,15 @@ class _StatusViewerDialogState extends State<StatusViewerDialog> {
                                     ],
                                   ),
                                 ),
+                                if (isOwn && widget.onAddMore != null)
+                                  IconButton(
+                                    icon: const Icon(Icons.add_circle_outline, color: Colors.white),
+                                    tooltip: 'Add Another Status',
+                                    onPressed: () {
+                                      Navigator.pop(context);
+                                      widget.onAddMore!.call();
+                                    },
+                                  ),
                                 if (isOwn)
                                   IconButton(
                                     icon: const Icon(Icons.delete_outline, color: Colors.white),

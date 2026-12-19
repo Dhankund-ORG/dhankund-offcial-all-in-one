@@ -25,6 +25,7 @@ import {
 import { XLSX_MIME_TYPE } from './worker/xlsx_builder.js';
 import { registerMonthlyReportRoutes } from './worker/monthly_reports.js';
 import { registerAutoNotificationRoutes, runAutomatedReminders } from './worker/auto_notifications.js';
+import { registerAppFeatureRoutes } from './worker/app_features.js';
 
 const app = new Hono();
 
@@ -2207,6 +2208,17 @@ app.post('/api/v1/files/sign', auth, async function (c) {
   });
 });
 
+function parseByteRange(rangeHeader) {
+  if (!rangeHeader || !/^bytes=\d*-\d*$/i.test(rangeHeader.trim())) return undefined;
+  const parts = rangeHeader.trim().replace(/^bytes=/i, '').split('-');
+  const start = parts[0] !== '' ? parseInt(parts[0], 10) : 0;
+  const end = parts[1] !== '' ? parseInt(parts[1], 10) : undefined;
+  if (Number.isNaN(start) || start < 0) return undefined;
+  return (end !== undefined && !Number.isNaN(end) && end >= start)
+    ? { offset: start, length: (end - start) + 1 }
+    : { offset: start };
+}
+
 app.get('/api/v1/download/:filename{.*}', async function (c) {
   let filename = normalizeFileKey(c.req.param('filename') || '');
   try {
@@ -2227,11 +2239,12 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
       return c.json({ error: 'Forbidden' }, 403);
     }
   }
-  let object = await c.env.R2_BUCKET.get(filename);
+  const rangeOpts = parseByteRange(c.req.header('Range'));
+  let object = await c.env.R2_BUCKET.get(filename, rangeOpts ? { range: rangeOpts } : undefined);
   if (!object) {
     try {
       const decoded = decodeURIComponent(filename);
-      if (decoded !== filename) object = await c.env.R2_BUCKET.get(decoded);
+      if (decoded !== filename) object = await c.env.R2_BUCKET.get(decoded, rangeOpts ? { range: rangeOpts } : undefined);
     } catch (_) {}
   }
   if (!object) return c.json({ error: 'Not found' }, 404);
@@ -2246,6 +2259,7 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
   const headers = {
     'X-Content-Type-Options': 'nosniff',
     'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Accept-Ranges': 'bytes',
     'Cache-Control': publicKey ? 'public, max-age=300' : 'private, no-store',
   };
   const origin = (c.req.header('Origin') || '').trim();
@@ -2258,8 +2272,19 @@ app.get('/api/v1/download/:filename{.*}', async function (c) {
   }
   const contentType = inferContentType(filename, object.httpMetadata && object.httpMetadata.contentType);
   headers['Content-Type'] = contentType;
-  if (!/^(image\/|audio\/|application\/pdf)/i.test(contentType)) {
+  if (!/^(image\/|audio\/|video\/|application\/pdf)/i.test(contentType)) {
     headers['Content-Disposition'] = 'attachment';
+  }
+  if (rangeOpts && typeof object.size === 'number' && object.size > 0) {
+    const start = Math.min(rangeOpts.offset || 0, Math.max(0, object.size - 1));
+    const reqLen = rangeOpts.length != null ? rangeOpts.length : (object.size - start);
+    const end = Math.min(object.size - 1, start + reqLen - 1);
+    headers['Content-Range'] = `bytes ${start}-${end}/${object.size}`;
+    headers['Content-Length'] = String((end - start) + 1);
+    return new Response(object.body, { status: 206, headers: headers });
+  }
+  if (typeof object.size === 'number') {
+    headers['Content-Length'] = String(object.size);
   }
   return new Response(object.body, { headers: headers });
 });
@@ -3108,12 +3133,15 @@ app.get('/api/v1/banker/my-policy', auth, async function (c) {
   const userRow = await first(c.env, 'SELECT * FROM users WHERE id = ?', [me.sub]);
   const regRow = await first(c.env, 'SELECT * FROM registrations WHERE uid = ? ORDER BY created_at DESC LIMIT 1', [me.sub]);
   const mobile = (userRow && userRow.mobile) || (regRow && regRow.mobile) || me.mobile || '';
+  const email = (userRow && userRow.email) || (regRow && regRow.email) || me.email || '';
   const bankName = (userRow && (userRow.company || userRow.bank_name)) || (regRow && regRow.company) || '';
 
+  // Strictly match ONLY policies actually uploaded by this specific banker (never match
+  // another banker's or admin's approved policy solely by shared bank_name).
   const rows = await all(
     c.env,
-    'SELECT * FROM bank_policies WHERE uploaded_by_uid = ? OR (banker_mobile = ? AND banker_mobile IS NOT NULL AND banker_mobile != "") OR (lower(trim(bank_name)) = lower(trim(?)) AND ? != "") ORDER BY updated_at DESC',
-    [me.sub, mobile, bankName, bankName]
+    'SELECT * FROM bank_policies WHERE uploaded_by_uid = ? OR (banker_mobile = ? AND banker_mobile IS NOT NULL AND banker_mobile != "") OR (lower(trim(coalesce(banker_official_email, ""))) = lower(trim(?)) AND ? != "") ORDER BY updated_at DESC',
+    [me.sub, mobile, email, email]
   );
   const row = (rows && rows.length > 0) ? rows[0] : null;
   const bankerInfo = {
@@ -3619,6 +3647,13 @@ registerMonthlyReportRoutes(app, {
 
 // ---------- Automated Mobile App Notifications (KYC/Bank & Banker Policy) ----------
 registerAutoNotificationRoutes(app, {
+  auth,
+  requireAdmin,
+  readJson,
+});
+
+// ---------- Bank/NBFC Code List, Home Promo Video & AI Loan Chat ----------
+registerAppFeatureRoutes(app, {
   auth,
   requireAdmin,
   readJson,

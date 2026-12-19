@@ -24,6 +24,7 @@ import 'pages/insurance_applications_page.dart';
 import 'pages/daily_leads_page.dart';
 import 'pages/office_chat_page.dart';
 import 'pages/employee_targets_page.dart';
+import 'pages/code_list_page.dart';
 
 class DashboardLayout extends StatefulWidget {
   final Map<String, dynamic>? user;
@@ -69,6 +70,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     'Daily Leads',
     'Office Chat',
     'Employee Targets',
+    'Code List',
   ];
 
   final List<IconData> _tabsIcons = [
@@ -90,6 +92,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.contact_phone_outlined,
     Icons.mark_chat_unread_outlined,
     Icons.track_changes_outlined,
+    Icons.qr_code_2_outlined,
   ];
 
   // Pages are built lazily: building all up front fired every page's
@@ -303,6 +306,8 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         return OfficeChatPage(currentUser: widget.user);
       case 17:
         return const EmployeeTargetsPage();
+      case 18:
+        return const CodeListPage();
       default:
         return const SizedBox.shrink();
     }

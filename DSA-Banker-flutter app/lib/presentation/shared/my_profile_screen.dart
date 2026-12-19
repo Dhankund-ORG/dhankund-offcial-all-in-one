@@ -9,13 +9,30 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:my_flutter_app/services/api_service.dart';
+import 'package:my_flutter_app/services/app_locale_controller.dart';
 import 'package:my_flutter_app/services/auth_service.dart';
 import 'package:my_flutter_app/services/cloudflare_r2_service.dart';
 import 'package:my_flutter_app/presentation/auth/welcome_screen.dart';
 import 'package:my_flutter_app/presentation/shared/edit_profile_screen.dart';
+import 'package:my_flutter_app/presentation/shared/about_us_screen.dart';
+import 'package:my_flutter_app/presentation/shared/code_list_screen.dart';
 import 'package:my_flutter_app/presentation/shared/manage_banners_screen.dart' as manage_banners;
 import 'package:my_flutter_app/presentation/b2b_network/banker_policy_upload_screen.dart';
 import 'package:my_flutter_app/presentation/b2b_network/banker_new_customers_screen.dart';
+
+String formatPartnerSinceDate(dynamic dateVal) {
+  if (dateVal == null || dateVal.toString().trim().isEmpty) return '--';
+  final raw = dateVal.toString().trim();
+  try {
+    final dt = DateTime.parse(raw).toLocal();
+    final dd = dt.day.toString().padLeft(2, '0');
+    final mm = dt.month.toString().padLeft(2, '0');
+    final yyyy = dt.year.toString();
+    return '$dd-$mm-$yyyy';
+  } catch (_) {
+    return raw;
+  }
+}
 
 class MyProfileScreen extends StatefulWidget {
   final VoidCallback? onProfileUpdated;
@@ -233,15 +250,76 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     }
   }
 
-  String _formatSinceDate(dynamic dateVal) {
-    if (dateVal == null || dateVal.toString().isEmpty) return 'Nov 2026';
-    try {
-      final dt = DateTime.parse(dateVal.toString());
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      return '${months[dt.month - 1]} ${dt.year}';
-    } catch (_) {
-      return dateVal.toString();
-    }
+  String _formatSinceDate(dynamic dateVal) => formatPartnerSinceDate(dateVal);
+
+  void _showLanguagePickerSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => ValueListenableBuilder<String>(
+        valueListenable: AppLocaleController.current,
+        builder: (ctx, activeLang, _) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  AppLocaleController.pick('Select App Language', 'ऐप की भाषा चुनें'),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF093A7A)),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  AppLocaleController.pick(
+                    'Switch between English and Hindi across the app instantly.',
+                    'पूरे ऐप को तुरंत अंग्रेज़ी या हिंदी में चलाएँ।',
+                  ),
+                  style: const TextStyle(fontSize: 12.5, color: Colors.black54),
+                ),
+                const SizedBox(height: 14),
+                RadioListTile<String>(
+                  value: 'en',
+                  groupValue: activeLang,
+                  activeColor: const Color(0xFF093A7A),
+                  title: const Text('English', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('Use app in English'),
+                  onChanged: (val) async {
+                    if (val != null) {
+                      await AppLocaleController.setLanguage(val);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    }
+                  },
+                ),
+                const Divider(height: 1),
+                RadioListTile<String>(
+                  value: 'hi',
+                  groupValue: activeLang,
+                  activeColor: const Color(0xFF093A7A),
+                  title: const Text('हिन्दी (Hindi)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('ऐप को हिंदी भाषा में चलाएँ'),
+                  onChanged: (val) async {
+                    if (val != null) {
+                      await AppLocaleController.setLanguage(val);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _showUpdateMpinDialog() {
@@ -488,7 +566,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLocaleController.current,
+      builder: (context, _, __) => Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: Color(0xFF093A7A)))
@@ -542,6 +622,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 ),
               ),
             ),
+      ),
     );
   }
 
@@ -550,8 +631,8 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     final role = (_profile['role'] ?? ApiClient.currentUserRole ?? 'Partner').toString();
     final isCustomer = role.toLowerCase().contains('customer');
 
-    final String idLabel = isCustomer ? 'Customer ID' : 'Partner ID';
-    final String sinceLabel = isCustomer ? 'Customer Since' : 'Partner Since';
+    final String idLabel = isCustomer ? AppLocaleController.tr('customer_id') : AppLocaleController.tr('partner_id');
+    final String sinceLabel = isCustomer ? AppLocaleController.tr('customer_since') : AppLocaleController.tr('partner_since');
 
     final String uniqueId = isCustomer
         ? (_profile['customerId'] ?? _profile['customId'] ?? 'CUST-100234').toString()
@@ -572,17 +653,13 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
           BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 3)),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(20, 50, 20, 24),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
       child: Column(
         children: [
-          // Top action bar
+          // Top action bar (bold "My Profile" already lives in top AppBar)
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              const Text(
-                'My Profile',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF093A7A)),
-              ),
               ElevatedButton.icon(
                 onPressed: () async {
                   final updated = await Navigator.push(
@@ -601,7 +678,10 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                   }
                 },
                 icon: const Icon(Icons.edit, size: 16, color: Colors.white),
-                label: const Text('Edit Profile', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white)),
+                label: Text(
+                  AppLocaleController.tr('edit_profile'),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF093A7A),
                   elevation: 0,
@@ -611,7 +691,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
 
           // Profile Picture with Camera Badge
           GestureDetector(
@@ -862,12 +942,16 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
   }
 
   Widget _buildOtherSection() {
+    final hi = AppLocaleController.isHindi;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('OTHER PREFERENCES & SUPPORT', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF093A7A), letterSpacing: 1)),
+          Text(
+            AppLocaleController.tr('other_preferences'),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF093A7A), letterSpacing: 1),
+          ),
           const SizedBox(height: 12),
           Container(
             decoration: BoxDecoration(
@@ -878,11 +962,69 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
             ),
             child: Column(
               children: [
+                // App Language (English / Hindi)
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: const Color(0xFF6C5CE7).withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                    child: const Icon(Icons.translate_rounded, color: Color(0xFF6C5CE7), size: 20),
+                  ),
+                  title: Text(AppLocaleController.tr('language'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  subtitle: Text(
+                    hi ? 'वर्तमान भाषा: हिन्दी (English / हिन्दी)' : 'Current: English (Switch to हिन्दी)',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF093A7A).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      hi ? 'हिन्दी' : 'English',
+                      style: const TextStyle(color: Color(0xFF093A7A), fontWeight: FontWeight.bold, fontSize: 12),
+                    ),
+                  ),
+                  onTap: _showLanguagePickerSheet,
+                ),
+                const Divider(height: 1, indent: 60),
+
+                // Code List (Dhankund Bank & NBFC Codes linked from CRM)
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: const Color(0xFF093A7A).withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                    child: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF093A7A), size: 20),
+                  ),
+                  title: Text(AppLocaleController.tr('code_list'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  subtitle: Text(AppLocaleController.tr('code_list_sub'), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CodeListScreen())),
+                ),
+                const Divider(height: 1, indent: 60),
+
+                // About Us (Dhankund Loan Services & Dhankund Global Private Limited)
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: const Color(0xFF16A34A).withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                    child: const Icon(Icons.info_outline_rounded, color: Color(0xFF16A34A), size: 20),
+                  ),
+                  title: Text(AppLocaleController.tr('about_us'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  subtitle: Text(AppLocaleController.tr('about_us_sub'), style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutUsScreen())),
+                ),
+                const Divider(height: 1, indent: 60),
+
                 // FAQs
                 ListTile(
                   leading: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFF0984E3).withOpacity(0.1), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.help_outline, color: Color(0xFF0984E3), size: 20)),
-                  title: const Text('FAQs', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  subtitle: const Text('Frequently asked questions & solutions', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  title: Text(AppLocaleController.tr('faqs'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  subtitle: Text(
+                    hi ? 'सामान्य प्रश्न एवं उनके समाधान' : 'Frequently asked questions & solutions',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
                   onTap: _showFaqsDialog,
                 ),
@@ -891,8 +1033,11 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 // Help & Support
                 ListTile(
                   leading: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFFE17055).withOpacity(0.1), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.support_agent, color: Color(0xFFE17055), size: 20)),
-                  title: const Text('Help & Support', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  subtitle: const Text('Contact helpline or email info@dhankund.com', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  title: Text(AppLocaleController.tr('help_support'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  subtitle: Text(
+                    hi ? 'हेल्पलाइन पर संपर्क करें या info@dhankund.com पर ईमेल करें' : 'Contact helpline or email info@dhankund.com',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
                   onTap: _showHelpSupportDialog,
                 ),
@@ -901,8 +1046,11 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 // Invite Friends
                 ListTile(
                   leading: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFFE84393).withOpacity(0.1), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.card_giftcard, color: Color(0xFFE84393), size: 20)),
-                  title: const Text('Invite Friends', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  subtitle: const Text('Share Dhankund app with peers and earn rewards', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  title: Text(AppLocaleController.tr('invite_friends'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  subtitle: Text(
+                    hi ? 'धनकुंड ऐप शेयर करें और रिवॉर्ड पाएँ' : 'Share Dhankund app with peers and earn rewards',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
                   trailing: const Icon(Icons.share, size: 18, color: Color(0xFF093A7A)),
                   onTap: _inviteFriends,
                 ),

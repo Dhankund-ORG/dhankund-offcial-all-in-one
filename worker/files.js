@@ -13,6 +13,7 @@ export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 export const PUBLIC_DOWNLOAD_PREFIXES = [
   'blog/',
   'banners/',
+  'app_videos/',
   'bank_policies/',
   'admin_posts_images/',
   'news_feed_images/',
@@ -41,6 +42,7 @@ const BLOCKED_CONTENT_TYPES = new Set([
 const ALLOWED_CONTENT_TYPE_PREFIXES = [
   'image/',
   'audio/',
+  'video/',
   'application/pdf',
   'application/msword',
   'application/vnd.ms-excel',
@@ -71,6 +73,9 @@ const EXTENSION_CONTENT_TYPES = {
   opus: 'audio/opus',
   amr: 'audio/amr',
   webm: 'audio/webm',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  m4v: 'video/x-m4v',
 };
 
 // Flutter uploads send application/octet-stream for every file. Without this the

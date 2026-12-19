@@ -18,7 +18,10 @@ test('the loan dashboard does not invent loan offers when no banner exists', () 
 });
 
 test('News Feed uses common Announcements tab for all roles without DSA/Banker directory listing', () => {
-  assert.ok(homeSrc.includes("Tab(text: 'Announcements')"), 'News Feed must expose a common Announcements tab');
+  assert.ok(
+    homeSrc.includes("Tab(text: 'Announcements')") || homeSrc.includes("Tab(text: AppLocaleController.tr('announcements'))"),
+    'News Feed must expose a common Announcements tab'
+  );
   assert.ok(homeSrc.includes('fetchAdminPosts()'), 'Announcements tab must load admin posts');
   assert.equal(homeSrc.includes('dsa_registrations'), false, 'News Feed must not load DSA directory list');
   assert.equal(homeSrc.includes('banker_registrations'), false, 'News Feed must not load Banker directory list');
