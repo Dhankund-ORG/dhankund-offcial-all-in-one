@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:my_flutter_app/services/api_service.dart';
+import 'package:my_flutter_app/services/app_locale_controller.dart';
 import 'package:my_flutter_app/services/push_notification_service.dart';
 import 'package:my_flutter_app/presentation/shared/root_wrapper.dart';
 
@@ -14,6 +15,7 @@ Future<void> main() async {
   }
   ApiClient.init();
   await ApiClient.loadSession();
+  await AppLocaleController.load();
   await PushNotificationService.initialize();
   runApp(const MyApp());
 }

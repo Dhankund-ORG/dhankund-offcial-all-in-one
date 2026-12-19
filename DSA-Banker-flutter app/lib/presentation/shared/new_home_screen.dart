@@ -8,9 +8,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:my_flutter_app/services/api_service.dart';
+import 'package:my_flutter_app/services/app_locale_controller.dart';
 import 'package:my_flutter_app/services/auth_service.dart';
 import 'package:my_flutter_app/services/cloudflare_r2_service.dart';
 import 'package:my_flutter_app/services/push_notification_service.dart';
+import 'package:my_flutter_app/presentation/shared/ai_loan_chatbot_sheet.dart';
 import 'package:my_flutter_app/presentation/shared/my_profile_screen.dart';
 import 'package:my_flutter_app/presentation/shared/notifications_screen.dart';
 import 'package:my_flutter_app/presentation/b2b_network/banker_policy_upload_screen.dart';
@@ -166,17 +168,28 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLocaleController.current,
+      builder: (context, _, __) => Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         backgroundColor: Colors.white, elevation: 0,
-        title: Text(_selectedIndex == 0 || _selectedIndex == 2 ? 'Dhankund' : _selectedIndex == 1 ? 'My Referrals' : _selectedIndex == 3 ? 'My Earnings' : 'My Profile', style: const TextStyle(color: Color(0xFF093A7A), fontWeight: FontWeight.bold, fontSize: 24, letterSpacing: -0.5)),
+        title: Text(
+          _selectedIndex == 0 || _selectedIndex == 2
+              ? AppLocaleController.tr('app_name')
+              : _selectedIndex == 1
+                  ? AppLocaleController.tr('my_referrals')
+                  : _selectedIndex == 3
+                      ? AppLocaleController.tr('my_earnings')
+                      : AppLocaleController.tr('my_profile'),
+          style: const TextStyle(color: Color(0xFF093A7A), fontWeight: FontWeight.bold, fontSize: 24, letterSpacing: -0.5),
+        ),
         actions: [
           Stack(
             alignment: Alignment.center,
             children: [
               IconButton(
-                tooltip: 'Notifications & Reminders',
+                tooltip: AppLocaleController.tr('notifications'),
                 icon: const Icon(Icons.notifications_outlined, color: Color(0xFF093A7A), size: 26),
                 onPressed: _openNotificationsScreen,
               ),
@@ -208,27 +221,122 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
             const SizedBox(width: 8),
         ],
       ),
-      body: IndexedStack(
-        index: _selectedIndex,
+      body: Stack(
         children: [
-          MyLoanDashboardScreen(userRole: _userRole == 'Discover' ? null : _userRole),
-          const ReferralDashboardScreen(),
-          DefaultTabController(length: 2, child: Column(children: [
-            _buildStatusBar(),
-            Container(color: Colors.white, child: const TabBar(indicatorColor: Color(0xFF093A7A), labelColor: Color(0xFF093A7A), unselectedLabelColor: Colors.grey, labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 14), tabs: [Tab(text: 'Social Wall'), Tab(text: 'Announcements')])),
-            Expanded(child: TabBarView(children: [_buildSocialWallFeedTab(), _buildAnnouncementsTab()])),
-          ])),
-          const MyEarningsScreen(),
-          MyProfileScreen(onProfileUpdated: _detectUserRole),
+          IndexedStack(
+            index: _selectedIndex,
+            children: [
+              MyLoanDashboardScreen(userRole: _userRole == 'Discover' ? null : _userRole),
+              const ReferralDashboardScreen(),
+              DefaultTabController(length: 2, child: Column(children: [
+                _buildStatusBar(),
+                Container(
+                  color: Colors.white,
+                  child: TabBar(
+                    indicatorColor: const Color(0xFF093A7A),
+                    labelColor: const Color(0xFF093A7A),
+                    unselectedLabelColor: Colors.grey,
+                    labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    tabs: [
+                      Tab(text: AppLocaleController.tr('social_wall')),
+                      Tab(text: AppLocaleController.tr('announcements')),
+                    ],
+                  ),
+                ),
+                Expanded(child: TabBarView(children: [_buildSocialWallFeedTab(), _buildAnnouncementsTab()])),
+              ])),
+              const MyEarningsScreen(),
+              MyProfileScreen(onProfileUpdated: _detectUserRole),
+            ],
+          ),
+          // Small circular AI Loan Chatbot popup right above the My Profile tab at bottom-right
+          Positioned(
+            right: 14,
+            bottom: _selectedIndex == 0 ? 12 : 76,
+            child: Tooltip(
+              message: AppLocaleController.tr('ai_assistant'),
+              child: Material(
+                color: Colors.transparent,
+                elevation: 6,
+                shape: const CircleBorder(),
+                shadowColor: const Color(0xFF093A7A).withOpacity(0.45),
+                child: InkWell(
+                  key: const Key('ai_chatbot_fab'),
+                  customBorder: const CircleBorder(),
+                  onTap: () => AiLoanChatbotSheet.show(context),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF093A7A), Color(0xFF2563EB)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: const Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Icon(Icons.smart_toy_rounded, color: Colors.white, size: 22),
+                        Positioned(
+                          right: 6,
+                          top: 6,
+                          child: Icon(Icons.auto_awesome, color: Color(0xFFFDE047), size: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       floatingActionButton: _selectedIndex == 0 ? null : (_isAdmin && _selectedIndex == 2
-        ? FloatingActionButton.extended(onPressed: () => _showAddAdminPostDialog(context), backgroundColor: const Color(0xFF093A7A), icon: const Icon(Icons.campaign, color: Colors.white), label: const Text('Add Announcement', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))
-        : FloatingActionButton.extended(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const ReferFriendFormScreen())), backgroundColor: const Color(0xFF093A7A), icon: const Icon(Icons.add, color: Colors.white), label: const Text('Refer a Lead', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))),
+        ? FloatingActionButton.extended(onPressed: () => _showAddAdminPostDialog(context), backgroundColor: const Color(0xFF093A7A), icon: const Icon(Icons.campaign, color: Colors.white), label: Text(AppLocaleController.tr('add_announcement'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))
+        : FloatingActionButton.extended(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const ReferFriendFormScreen())), backgroundColor: const Color(0xFF093A7A), icon: const Icon(Icons.add, color: Colors.white), label: Text(AppLocaleController.tr('refer_a_lead'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex, onTap: (i) { setState(() => _selectedIndex = i); if (i == 2) { _refreshSocial(); _refreshAnnouncements(); } },
         selectedItemColor: const Color(0xFF093A7A), unselectedItemColor: const Color(0xFF94A3B8), type: BottomNavigationBarType.fixed,
-        items: const [BottomNavigationBarItem(icon: Icon(Icons.account_balance_outlined), label: 'My Loan'), BottomNavigationBarItem(icon: Icon(Icons.group_add_outlined), label: 'My Referral'), BottomNavigationBarItem(icon: Icon(Icons.feed_outlined), label: 'News Feed'), BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet_outlined), label: 'My Earnings'), BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'My Profile')],
+        items: [
+          BottomNavigationBarItem(icon: const Icon(Icons.account_balance_outlined), label: AppLocaleController.tr('my_loan')),
+          BottomNavigationBarItem(icon: const Icon(Icons.group_add_outlined), label: AppLocaleController.tr('my_referral')),
+          BottomNavigationBarItem(icon: const Icon(Icons.feed_outlined), label: AppLocaleController.tr('news_feed')),
+          BottomNavigationBarItem(icon: const Icon(Icons.account_balance_wallet_outlined), label: AppLocaleController.tr('my_earnings')),
+          BottomNavigationBarItem(icon: const Icon(Icons.person_outline), label: AppLocaleController.tr('my_profile')),
+        ],
+      ),
+      ),
+    );
+  }
+
+  void _openAddStatusDialog(String myUid) {
+    showDialog(
+      context: context,
+      builder: (context) => AddStatusDialog(
+        userProfile: _currentUserProfile,
+        uid: myUid,
+        onStatusAdded: _refreshSocial,
+      ),
+    );
+  }
+
+  void _openMyStatusViewer(List<Map<String, dynamic>> myStatuses, String myUid) {
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Status',
+      barrierColor: Colors.black,
+      pageBuilder: (context, _, __) => StatusViewerDialog(
+        userName: (_currentUserProfile['name'] ?? 'Me').toString(),
+        userRole: (_currentUserProfile['role'] ?? 'User').toString(),
+        userCompany: (_currentUserProfile['company'] ?? '').toString(),
+        statuses: myStatuses,
+        currentUid: myUid,
+        onDeleted: _refreshSocial,
+        onAddMore: () => _openAddStatusDialog(myUid),
       ),
     );
   }
@@ -249,11 +357,53 @@ class _NewHomeScreenState extends State<NewHomeScreen> {
     final hasMyStatus = myStatuses.isNotEmpty;
     final otherUids = grouped.keys.where((u) => u != myUid).toList();
     return Container(height: 122, padding: const EdgeInsets.symmetric(vertical: 8), decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Color(0xFFEFEFEF), width: 1))), child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-      StatusCircle(label: 'My Status', hasActiveStatus: hasMyStatus, isMe: true, profilePictureUrl: _currentUserProfile['profilePictureUrl'], onTap: () {
+      StatusCircle(label: AppLocaleController.tr('my_status'), hasActiveStatus: hasMyStatus, isMe: true, profilePictureUrl: _currentUserProfile['profilePictureUrl'], onTap: () {
         if (hasMyStatus) {
-          showGeneralDialog(context: context, barrierDismissible: true, barrierLabel: 'Status', barrierColor: Colors.black, pageBuilder: (context, _, __) => StatusViewerDialog(userName: (_currentUserProfile['name'] ?? 'Me').toString(), userRole: (_currentUserProfile['role'] ?? 'User').toString(), userCompany: (_currentUserProfile['company'] ?? '').toString(), statuses: myStatuses, currentUid: myUid));
+          showModalBottomSheet(
+            context: context,
+            backgroundColor: Colors.white,
+            shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+            builder: (ctx) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.play_circle_outline, color: Color(0xFF093A7A)),
+                      title: Text(
+                        AppLocaleController.pick(
+                          'View My Status (${myStatuses.length})',
+                          'मेरा स्टेटस देखें (${myStatuses.length})',
+                        ),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _openMyStatusViewer(myStatuses, myUid);
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.add_circle_outline, color: Color(0xFF27AE60)),
+                      title: Text(
+                        AppLocaleController.pick(
+                          'Add Another Status (Text or Photo)',
+                          'नया स्टेटस जोड़ें (टेक्स्ट या फ़ोटो)',
+                        ),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _openAddStatusDialog(myUid);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
         } else {
-          showDialog(context: context, builder: (context) => AddStatusDialog(userProfile: _currentUserProfile, uid: myUid, onStatusAdded: _refreshSocial));
+          _openAddStatusDialog(myUid);
         }
       }),
       ...otherUids.map((uid) {

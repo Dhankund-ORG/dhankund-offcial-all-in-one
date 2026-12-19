@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:my_flutter_app/services/api_service.dart';
+import 'package:my_flutter_app/presentation/customer_app/loan_documents_widget.dart';
 
 class PersonalLoanFormScreen extends StatefulWidget {
   const PersonalLoanFormScreen({super.key});
@@ -86,7 +87,7 @@ class _PersonalLoanFormScreenState extends State<PersonalLoanFormScreen> {
       appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0, leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.black87), onPressed: () => Navigator.of(context).pop())),
       body: SafeArea(child: SingleChildScrollView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0), child: Form(key: _formKey, child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
         _buildHeader(),
-        const SizedBox(height: 32),
+        const LoanRequiredDocumentsCard(loanType: 'Personal Loan'),
         _buildFormCard(),
         const SizedBox(height: 24),
       ])))),

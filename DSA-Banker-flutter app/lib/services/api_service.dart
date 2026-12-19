@@ -351,6 +351,46 @@ class ApiService {
     return {'success': true};
   }
 
+  Future<List<Map<String, dynamic>>> fetchBankCodes() async {
+    final res = await ApiClient.get('/api/v1/bank-codes');
+    if (res is List) {
+      return res.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>?> fetchActivePromoVideo() async {
+    final res = await ApiClient.get('/api/v1/promo-video');
+    if (res is Map && res['video'] is Map) {
+      return (res['video'] as Map).cast<String, dynamic>();
+    }
+    return null;
+  }
+
+  Future<String> askLoanAiChatbot(String message, {String lang = 'en'}) async {
+    final res = await ApiClient.post('/api/v1/ai/loan-chat', {
+      'message': message,
+      'lang': lang,
+    });
+    if (res is Map && res['reply'] != null) {
+      return res['reply'].toString();
+    }
+    return '';
+  }
+
+  static String? resolveMediaUrl(dynamic raw) {
+    if (raw == null) return null;
+    final trimmed = raw.toString().trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+      return '${ApiClient.baseUrl}$trimmed';
+    }
+    return '${ApiClient.baseUrl}/api/v1/download/${Uri.encodeComponent(trimmed)}';
+  }
+
   Future<List<String>> parsePincodesFromFile(List<int> bytes) async {
     final pins = <String>{};
     try {

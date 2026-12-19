@@ -1149,6 +1149,62 @@ class ApiService {
     await ApiClient.delete('/api/v1/employee-targets/' + id);
   }
 
+  // ==================== BANK / NBFC CODE LIST ====================
+
+  Future<List<Map<String, dynamic>>> fetchAdminBankCodes() async {
+    final data = await ApiClient.get('/api/v1/admin/bank-codes');
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> createBankCode(Map<String, dynamic> payload) async {
+    final res = await ApiClient.post('/api/v1/admin/bank-codes', payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<void> updateBankCode(String id, Map<String, dynamic> payload) async {
+    await ApiClient.put('/api/v1/admin/bank-codes/' + id, payload);
+  }
+
+  Future<void> deleteBankCode(String id) async {
+    await ApiClient.delete('/api/v1/admin/bank-codes/' + id);
+  }
+
+  // ==================== HOME PROMO VIDEO (MY LOAN) ====================
+
+  Future<List<Map<String, dynamic>>> fetchAdminPromoVideos() async {
+    final data = await ApiClient.get('/api/v1/admin/promo-videos');
+    return _asList(data);
+  }
+
+  Future<Map<String, dynamic>> createPromoVideo({
+    required String title,
+    String? subtitle,
+    required String videoUrl,
+    bool isActive = true,
+  }) async {
+    final res = await ApiClient.post('/api/v1/admin/promo-videos', {
+      'title': title,
+      'subtitle': subtitle ?? '',
+      'video_url': videoUrl,
+      'is_active': isActive,
+    });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<void> updatePromoVideo(String id, {String? title, String? subtitle, bool? isActive}) async {
+    final body = <String, dynamic>{};
+    if (title != null) body['title'] = title;
+    if (subtitle != null) body['subtitle'] = subtitle;
+    if (isActive != null) body['is_active'] = isActive;
+    await ApiClient.patch('/api/v1/admin/promo-videos/' + id, body);
+  }
+
+  Future<void> deletePromoVideo(String id) async {
+    await ApiClient.delete('/api/v1/admin/promo-videos/' + id);
+  }
+
   Future<List<String>> parsePincodesFromFile(List<int> bytes) async {
     final pins = <String>{};
     try {

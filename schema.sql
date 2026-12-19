@@ -798,3 +798,36 @@ CREATE TABLE IF NOT EXISTS auto_notification_settings (
   value TEXT,
   updated_at TEXT
 );
+
+-- ============================================================
+-- Bank & NBFC Code List (CRM <-> Mobile App) + Home Promo Video
+-- Additive only: no existing table is altered destructively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS bank_codes (
+  id TEXT PRIMARY KEY,
+  bank_name TEXT NOT NULL,
+  code TEXT NOT NULL,
+  product_type TEXT,
+  branch_city TEXT,
+  rm_name TEXT,
+  rm_mobile TEXT,
+  remarks TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_bank_codes_active ON bank_codes (is_active, display_order, bank_name);
+
+CREATE TABLE IF NOT EXISTS app_promo_videos (
+  id TEXT PRIMARY KEY,
+  title TEXT,
+  subtitle TEXT,
+  video_url TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_promo_videos_active ON app_promo_videos (is_active, updated_at DESC);
