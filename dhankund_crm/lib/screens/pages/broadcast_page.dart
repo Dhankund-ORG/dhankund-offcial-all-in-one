@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../api_service.dart';
+import '../../utils/responsive_utils.dart';
 
 class BroadcastPage extends StatefulWidget {
   const BroadcastPage({super.key});
@@ -30,14 +31,93 @@ class _BroadcastPageState extends State<BroadcastPage> {
   List<Map<String, dynamic>> _broadcastHistory = [];
   bool _isLoadingHistory = true;
 
+  // Automatic Mobile App Reminders state (KYC/Bank + Banker Policy)
+  bool _loadingAutoNotify = true;
+  bool _savingAutoNotify = false;
+  bool _runningAutoNotify = false;
+  bool _autoEnabled = true;
+  bool _autoKycBankEnabled = true;
+  bool _autoBankerPolicyEnabled = true;
+  int _autoCooldownHours = 24;
+  int _kycBankEligible = 0;
+  int _bankerPolicyEligible = 0;
+  String? _lastAutoRunAt;
+
   @override
   void initState() {
     super.initState();
     _loadHistory();
+    _loadAutoNotificationStatus();
     // Rebuild UI when text changes for live preview
     _messageController.addListener(() {
       setState(() {});
     });
+  }
+
+  Future<void> _loadAutoNotificationStatus() async {
+    setState(() => _loadingAutoNotify = true);
+    try {
+      final res = await _apiService.fetchAutoNotificationStatus();
+      if (!mounted) return;
+      final s = (res['settings'] is Map) ? (res['settings'] as Map) : const {};
+      final c = (res['eligibleCounts'] is Map) ? (res['eligibleCounts'] as Map) : const {};
+      setState(() {
+        _autoEnabled = s['enabled'] != false;
+        _autoKycBankEnabled = s['kycBankEnabled'] != false;
+        _autoBankerPolicyEnabled = s['bankerPolicyEnabled'] != false;
+        _autoCooldownHours = (s['cooldownHours'] as num?)?.toInt() ?? 24;
+        _lastAutoRunAt = s['lastRunAt']?.toString();
+        _kycBankEligible = (c['kycBankIncomplete'] as num?)?.toInt() ?? 0;
+        _bankerPolicyEligible = (c['bankersWithoutPolicy'] as num?)?.toInt() ?? 0;
+      });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingAutoNotify = false);
+    }
+  }
+
+  Future<void> _saveAutoNotifySettings({
+    bool? enabled,
+    bool? kycBankEnabled,
+    bool? bankerPolicyEnabled,
+    int? cooldownHours,
+  }) async {
+    setState(() => _savingAutoNotify = true);
+    try {
+      await _apiService.updateAutoNotificationSettings({
+        'enabled': enabled ?? _autoEnabled,
+        'kycBankEnabled': kycBankEnabled ?? _autoKycBankEnabled,
+        'bankerPolicyEnabled': bankerPolicyEnabled ?? _autoBankerPolicyEnabled,
+        'cooldownHours': cooldownHours ?? _autoCooldownHours,
+      });
+      await _loadAutoNotificationStatus();
+    } catch (e) {
+      if (mounted) _showError('Could not update auto-notification settings: $e');
+    } finally {
+      if (mounted) setState(() => _savingAutoNotify = false);
+    }
+  }
+
+  Future<void> _triggerAutoRemindersNow() async {
+    setState(() => _runningAutoNotify = true);
+    try {
+      final res = await _apiService.runAutoNotificationsNow();
+      if (!mounted) return;
+      final sum = (res['summary'] is Map) ? (res['summary'] as Map) : const {};
+      final inApp = sum['inAppCreated'] ?? 0;
+      final push = sum['pushSent'] ?? 0;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Automated reminders sent! In-App: $inApp • FCM Push: $push'),
+          backgroundColor: AppTheme.emeraldGreen,
+        ),
+      );
+      await _loadAutoNotificationStatus();
+    } catch (e) {
+      if (mounted) _showError('Auto reminder trigger failed: $e');
+    } finally {
+      if (mounted) setState(() => _runningAutoNotify = false);
+    }
   }
 
   @override
@@ -185,30 +265,170 @@ class _BroadcastPageState extends State<BroadcastPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Row(
+  Widget _buildAutoNotificationPanel() {
+    return Container(
+      padding: const EdgeInsets.all(20.0),
+      margin: const EdgeInsets.only(bottom: 20),
+      decoration: AppTheme.glassDecoration(),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Left Column: Compose Form
-          Expanded(
-            flex: 3,
-            child: SingleChildScrollView(
-              child: Container(
-                padding: const EdgeInsets.all(24.0),
-                decoration: AppTheme.glassDecoration(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.campaign, color: AppTheme.royalGold, size: 28),
-                        SizedBox(width: 12),
-                        Text('Compose Broadcast', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
-                      ],
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.notifications_active_outlined, color: AppTheme.royalGold, size: 24),
+                  SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Automatic Mobile App Reminders (FCM + In-App)',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
+                      Text(
+                        'Automatically notifies users with incomplete KYC/Bank linking & bankers who have not uploaded bank policy.',
+                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              ElevatedButton.icon(
+                onPressed: (_runningAutoNotify || _loadingAutoNotify) ? null : _triggerAutoRemindersNow,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.emeraldGreen,
+                  foregroundColor: Colors.white,
+                ),
+                icon: _runningAutoNotify
+                    ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Icon(Icons.send_rounded, size: 17),
+                label: Text(_runningAutoNotify ? 'Sending...' : 'Run Reminders Now'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (_loadingAutoNotify)
+            const LinearProgressIndicator()
+          else ...[
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                Chip(
+                  avatar: const Icon(Icons.verified_user_outlined, size: 16, color: Colors.orange),
+                  label: Text(
+                    'Pending KYC / Bank Users: $_kycBankEligible',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                ),
+                Chip(
+                  avatar: const Icon(Icons.policy_outlined, size: 16, color: AppTheme.royalGold),
+                  label: Text(
+                    'Bankers Without Policy: $_bankerPolicyEligible',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                ),
+                if (_lastAutoRunAt != null && _lastAutoRunAt!.isNotEmpty)
+                  Chip(
+                    avatar: const Icon(Icons.schedule, size: 16, color: AppTheme.emeraldGreen),
+                    label: Text(
+                      'Last Run: ${_lastAutoRunAt!.replaceFirst('T', ' ').split('.').first}',
+                      style: const TextStyle(fontSize: 11.5),
                     ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 18,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Switch(
+                      value: _autoEnabled,
+                      activeColor: AppTheme.royalGold,
+                      onChanged: _savingAutoNotify ? null : (v) => _saveAutoNotifySettings(enabled: v),
+                    ),
+                    const Text('Auto Cron Active', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Switch(
+                      value: _autoKycBankEnabled,
+                      activeColor: AppTheme.royalGold,
+                      onChanged: _savingAutoNotify ? null : (v) => _saveAutoNotifySettings(kycBankEnabled: v),
+                    ),
+                    const Text('KYC & Bank Reminders', style: TextStyle(fontSize: 13)),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Switch(
+                      value: _autoBankerPolicyEnabled,
+                      activeColor: AppTheme.royalGold,
+                      onChanged: _savingAutoNotify ? null : (v) => _saveAutoNotifySettings(bankerPolicyEnabled: v),
+                    ),
+                    const Text('Banker Policy Reminders', style: TextStyle(fontSize: 13)),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Repeat Every: ', style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+                    DropdownButton<int>(
+                      value: const [12, 24, 48, 72].contains(_autoCooldownHours) ? _autoCooldownHours : 24,
+                      items: const [
+                        DropdownMenuItem(value: 12, child: Text('12 Hours')),
+                        DropdownMenuItem(value: 24, child: Text('24 Hours (Daily)')),
+                        DropdownMenuItem(value: 48, child: Text('48 Hours')),
+                        DropdownMenuItem(value: 72, child: Text('72 Hours')),
+                      ],
+                      onChanged: _savingAutoNotify
+                          ? null
+                          : (v) {
+                              if (v != null) _saveAutoNotifySettings(cooldownHours: v);
+                            },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isMobile = ResponsiveUtils.isMobile(context);
+    final composeCard = Container(
+      padding: EdgeInsets.all(isMobile ? 14.0 : 24.0),
+      decoration: AppTheme.glassDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.campaign, color: AppTheme.royalGold, size: 28),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text('Compose Broadcast', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+              ),
+            ],
+          ),
                     const SizedBox(height: 8),
                     const Text(
                       'Email the selected partner and customer groups. WhatsApp campaigns are sent from the WhatsApp section.',
@@ -313,76 +533,64 @@ class _BroadcastPageState extends State<BroadcastPage> {
                         ),
                       ),
                     ),
-                  ],
+        ],
+      ),
+    );
+
+    final previewCard = Container(
+      padding: EdgeInsets.all(isMobile ? 14.0 : 24.0),
+      decoration: AppTheme.glassDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.preview_outlined, color: AppTheme.textSecondary, size: 20),
+              SizedBox(width: 8),
+              Text('EMAIL PREVIEW', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textSecondary, letterSpacing: 1.0)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _subjectController.text.isEmpty ? 'Your subject will appear here' : _subjectController.text,
+                  style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.bold),
                 ),
-              ),
+                const Divider(height: 20),
+                Text(
+                  _messageController.text.isEmpty ? 'Your message will appear here...' : _messageController.text,
+                  style: const TextStyle(color: Colors.black87, fontSize: 14),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 24),
-          
-          // Right Column: Preview & History
-          Expanded(
-            flex: 2,
-            child: Column(
-              children: [
-                // Preview Panel
-                Container(
-                  padding: const EdgeInsets.all(24.0),
-                  decoration: AppTheme.glassDecoration(),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.preview_outlined, color: AppTheme.textSecondary, size: 20),
-                          SizedBox(width: 8),
-                          Text('EMAIL PREVIEW', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textSecondary, letterSpacing: 1.0)),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _subjectController.text.isEmpty ? 'Your subject will appear here' : _subjectController.text,
-                              style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.bold),
-                            ),
-                            const Divider(height: 20),
-                            Text(
-                              _messageController.text.isEmpty ? 'Your message will appear here...' : _messageController.text,
-                              style: const TextStyle(color: Colors.black87, fontSize: 14),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
+        ],
+      ),
+    );
 
-                // History Panel
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(24.0),
-                    decoration: AppTheme.glassDecoration(),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('RECENT BROADCASTS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.royalGold, letterSpacing: 1.0)),
-                            Icon(Icons.history, color: AppTheme.royalGold, size: 18),
-                          ],
-                        ),
+    final historyListContent = Container(
+      padding: EdgeInsets.all(isMobile ? 14.0 : 24.0),
+      decoration: AppTheme.glassDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('RECENT BROADCASTS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.royalGold, letterSpacing: 1.0)),
+              Icon(Icons.history, color: AppTheme.royalGold, size: 18),
+            ],
+          ),
                         const SizedBox(height: 16),
                         Expanded(
                           child: _isLoadingHistory
@@ -444,8 +652,49 @@ class _BroadcastPageState extends State<BroadcastPage> {
                                       },
                                     ),
                         ),
-                      ],
-                    ),
+        ],
+      ),
+    );
+
+    if (isMobile) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildAutoNotificationPanel(),
+            composeCard,
+            const SizedBox(height: 16),
+            previewCard,
+            const SizedBox(height: 16),
+            SizedBox(height: 360, child: historyListContent),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(24.0),
+      child: Column(
+        children: [
+          _buildAutoNotificationPanel(),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: SingleChildScrollView(child: composeCard),
+                ),
+                const SizedBox(width: 24),
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    children: [
+                      previewCard,
+                      const SizedBox(height: 20),
+                      Expanded(child: historyListContent),
+                    ],
                   ),
                 ),
               ],

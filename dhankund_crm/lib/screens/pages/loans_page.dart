@@ -899,6 +899,45 @@ class _LoansPageState extends State<LoansPage> {
                               const SizedBox(height: 8),
                               Text('Login Bank/Company: ${app['login_company_name'] ?? 'N/A'}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.royalGold)),
                               Text('Bank Executive: ${app['bank_executive_name'] ?? 'N/A'}', style: const TextStyle(fontWeight: FontWeight.w500)),
+                              if (app['is_multi_company_login'] == true &&
+                                  app['additional_company_logins'] is List &&
+                                  (app['additional_company_logins'] as List).isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.royalGold.withOpacity(0.07),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: AppTheme.royalGold.withOpacity(0.28)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.account_tree_outlined, size: 14, color: AppTheme.royalGold),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'Multi-Company Login (+${(app['additional_company_logins'] as List).length} more)',
+                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.royalGold),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      ...(app['additional_company_logins'] as List).whereType<Map>().map((entry) {
+                                        final comp = (entry['company_name'] ?? '').toString().trim();
+                                        final exec = (entry['executive_name'] ?? '').toString().trim();
+                                        final st = (entry['status'] ?? '').toString().trim();
+                                        return Text(
+                                          '• ${comp.isEmpty ? 'Company' : comp}${exec.isNotEmpty ? ' ($exec)' : ''}${st.isNotEmpty ? ' — $st' : ''}',
+                                          style: const TextStyle(fontSize: 11.5, color: AppTheme.textPrimary),
+                                        );
+                                      }),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           );
 

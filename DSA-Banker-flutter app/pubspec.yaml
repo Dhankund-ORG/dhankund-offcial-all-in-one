@@ -21,6 +21,9 @@ dependencies:
   http: ^1.6.0
   cached_network_image: ^3.3.1
   shimmer: ^3.0.0
+  # Firebase is strictly restricted to Firebase Cloud Messaging (FCM) push notifications only.
+  firebase_core: ^3.12.1
+  firebase_messaging: ^15.2.4
 
 dev_dependencies:
   flutter_test:

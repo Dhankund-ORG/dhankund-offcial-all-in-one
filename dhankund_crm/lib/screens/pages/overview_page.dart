@@ -27,6 +27,70 @@ class _OverviewPageState extends State<OverviewPage> {
   List<double> _signupSeries = [];
   List<String> _signupLabels = [];
 
+  int _reportYear = DateTime.now().year;
+  int _reportMonth = DateTime.now().month;
+  String _selectedReportType = 'complete_monthly';
+  String? _downloadingReportType;
+
+  static const List<Map<String, String>> _monthlyReportOptions = [
+    {
+      'id': 'complete_monthly',
+      'title': 'Complete Monthly Master Report',
+      'subtitle': 'All-in-One multi-sheet workbook (Summary, Channel, Disbursed, Sanctioned, Leads, Staff)',
+    },
+    {
+      'id': 'leads_generated',
+      'title': 'Monthly Total Leads Generated',
+      'subtitle': 'Loan Pipeline + Daily Calling Leads + App Referrals created in selected month',
+    },
+    {
+      'id': 'disbursed_cases',
+      'title': 'Monthly Disbursed Cases',
+      'subtitle': 'All Disbursed & Partially Disbursed loan cases with Bank, Referrer & Volume',
+    },
+    {
+      'id': 'sanctioned_cases',
+      'title': 'Monthly Sanctioned Cases',
+      'subtitle': 'All Sanctioned files with CIBIL, Bank, Executive & Sanctioned Amount',
+    },
+    {
+      'id': 'channel_disbursement',
+      'title': 'Channel Disbursement (Connector, Banker & DSA)',
+      'subtitle': 'Channel-wise summary, Partner Leaderboard & Disbursed Case breakdown',
+    },
+    {
+      'id': 'pipeline_funnel',
+      'title': 'Pipeline Stage & Loan Product Breakdown',
+      'subtitle': 'Stage-wise funnel and Product mix (HL, LAP, PL, BL, Car, CV, CC/OD)',
+    },
+    {
+      'id': 'employee_performance',
+      'title': 'Employee Calling & Targets Performance',
+      'subtitle': 'Staff-wise assigned leads, conversions, targets & loan volumes',
+    },
+    {
+      'id': 'monthly_registrations',
+      'title': 'Monthly New Registrations (B2B & Customer)',
+      'subtitle': 'New DSAs, Bankers, Connectors & Customers with KYC/Bank verification status',
+    },
+  ];
+
+  static const List<String> _monthLabels = [
+    'All Months (Full Year)',
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -107,6 +171,34 @@ class _OverviewPageState extends State<OverviewPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Excel export failed: $e'), backgroundColor: AppTheme.rubyRed),
       );
+    }
+  }
+
+  Future<void> _downloadMonthlyReport(String reportType) async {
+    if (_downloadingReportType != null) return;
+    setState(() => _downloadingReportType = reportType);
+    try {
+      final url = await _apiService.createMonthlyReportExportUrl(
+        reportType: reportType,
+        year: _reportYear,
+        month: _reportMonth,
+      );
+      if (!mounted) return;
+      await openDocumentLink(context, url);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Monthly Excel (.xlsx) report download started!'),
+          backgroundColor: AppTheme.emeraldGreen,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Report download failed: $e'), backgroundColor: AppTheme.rubyRed),
+      );
+    } finally {
+      if (mounted) setState(() => _downloadingReportType = null);
     }
   }
 
@@ -418,6 +510,10 @@ class _OverviewPageState extends State<OverviewPage> {
             ),
             const SizedBox(height: 18),
 
+            // Monthly Excel Reports Download Center (.xlsx)
+            _buildMonthlyReportsPanel(isMobile: isMobile),
+            const SizedBox(height: 18),
+
             // Chart & Action Row
             LayoutBuilder(
               builder: (context, constraints) {
@@ -450,6 +546,169 @@ class _OverviewPageState extends State<OverviewPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildMonthlyReportsPanel({required bool isMobile}) {
+    final currentYear = DateTime.now().year;
+    final years = List<int>.generate(6, (i) => currentYear + 1 - i);
+    final selectedMeta = _monthlyReportOptions.firstWhere(
+      (o) => o['id'] == _selectedReportType,
+      orElse: () => _monthlyReportOptions.first,
+    );
+    final isBusy = _downloadingReportType != null;
+
+    return GlassCard(
+      padding: isMobile ? 14.0 : 20.0,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: AppTheme.emeraldGreen.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.emeraldGreen.withOpacity(0.3)),
+                ),
+                child: const Icon(Icons.table_chart_outlined, color: AppTheme.emeraldGreen, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Monthly Excel Reports (.xlsx)',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textPrimary,
+                          ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Download genuine .xlsx Excel workbooks for leads, disbursements, sanctions & channel-wise performance.',
+                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: ResponsiveUtils.fieldWidth(context, 195),
+                child: DropdownButtonFormField<int>(
+                  isExpanded: true,
+                  value: _reportMonth,
+                  decoration: const InputDecoration(
+                    labelText: 'Month',
+                    isDense: true,
+                    prefixIcon: Icon(Icons.calendar_month_outlined, size: 18),
+                  ),
+                  items: List.generate(
+                    _monthLabels.length,
+                    (idx) => DropdownMenuItem(value: idx, child: Text(_monthLabels[idx], overflow: TextOverflow.ellipsis)),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _reportMonth = v);
+                  },
+                ),
+              ),
+              SizedBox(
+                width: ResponsiveUtils.fieldWidth(context, 130),
+                child: DropdownButtonFormField<int>(
+                  isExpanded: true,
+                  value: years.contains(_reportYear) ? _reportYear : currentYear,
+                  decoration: const InputDecoration(
+                    labelText: 'Year',
+                    isDense: true,
+                  ),
+                  items: years.map((y) => DropdownMenuItem(value: y, child: Text('$y'))).toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _reportYear = v);
+                  },
+                ),
+              ),
+              SizedBox(
+                width: ResponsiveUtils.fieldWidth(context, 340),
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  value: _selectedReportType,
+                  decoration: const InputDecoration(
+                    labelText: 'Report Type',
+                    isDense: true,
+                    prefixIcon: Icon(Icons.assessment_outlined, size: 18),
+                  ),
+                  items: _monthlyReportOptions
+                      .map((opt) => DropdownMenuItem<String>(
+                            value: opt['id'],
+                            child: Text(opt['title']!, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selectedReportType = v);
+                  },
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: isBusy ? null : () => _downloadMonthlyReport(_selectedReportType),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.emeraldGreen,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                ),
+                icon: _downloadingReportType == _selectedReportType
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Icon(Icons.download_rounded, size: 18),
+                label: Text(_downloadingReportType == _selectedReportType ? 'Generating...' : 'Download Excel (.xlsx)'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            selectedMeta['subtitle'] ?? '',
+            style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary, fontStyle: FontStyle.italic),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _quickReportChip('complete_monthly', 'Master Summary', Icons.dashboard_customize_outlined),
+              _quickReportChip('leads_generated', 'Total Leads', Icons.leaderboard_outlined),
+              _quickReportChip('disbursed_cases', 'Disbursed Cases', Icons.payments_outlined),
+              _quickReportChip('sanctioned_cases', 'Sanctioned Cases', Icons.verified_outlined),
+              _quickReportChip('channel_disbursement', 'Connector / Banker / DSA', Icons.hub_outlined),
+              _quickReportChip('pipeline_funnel', 'Product & Funnel', Icons.pie_chart_outline),
+              _quickReportChip('employee_performance', 'Staff Targets', Icons.groups_outlined),
+              _quickReportChip('monthly_registrations', 'New Registrations', Icons.person_add_outlined),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickReportChip(String id, String label, IconData icon) {
+    final loadingThis = _downloadingReportType == id;
+    return ActionChip(
+      avatar: loadingThis
+          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+          : Icon(icon, size: 15, color: Theme.of(context).colorScheme.primary),
+      label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      onPressed: _downloadingReportType != null
+          ? null
+          : () {
+              setState(() => _selectedReportType = id);
+              _downloadMonthlyReport(id);
+            },
     );
   }
 

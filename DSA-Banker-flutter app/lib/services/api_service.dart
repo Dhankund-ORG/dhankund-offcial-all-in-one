@@ -303,6 +303,20 @@ class ApiService {
 
   Future<void> registerDevice(String token, {String? platform}) async { await ApiClient.post('/api/v1/devices', {'token': token, 'platform': platform}); }
 
+  Future<Map<String, dynamic>> fetchNotifications({int limit = 40}) async {
+    final res = await ApiClient.get('/api/v1/notifications?limit=$limit');
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'notifications': [], 'unreadCount': 0, 'pendingActions': []};
+  }
+
+  Future<void> markNotificationRead(String id) async {
+    await ApiClient.patch('/api/v1/notifications/$id/read', const {});
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    await ApiClient.post('/api/v1/notifications/read-all', const {});
+  }
+
   Future<Map<String, dynamic>> forgotPassword(String email) async {
     return (await ApiClient.post('/api/v1/auth/forgot-password', {'email': email}) as Map<String, dynamic>).cast<String, dynamic>();
   }

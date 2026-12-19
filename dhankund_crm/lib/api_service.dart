@@ -308,6 +308,41 @@ class ApiService {
     throw ApiException('Could not generate Excel export link.');
   }
 
+  Future<String> createMonthlyReportExportUrl({
+    required String reportType,
+    required int year,
+    required int month,
+  }) async {
+    final data = await ApiClient.post('/api/v1/admin/reports/monthly/export-link', {
+      'reportType': reportType,
+      'year': year,
+      'month': month,
+    });
+    if (data is Map && data['url'] != null) {
+      final raw = data['url'].toString();
+      return raw.startsWith('http') ? raw : ApiClient.baseUrl + raw;
+    }
+    throw ApiException('Could not generate monthly report export link.');
+  }
+
+  Future<Map<String, dynamic>> fetchAutoNotificationStatus() async {
+    final data = await ApiClient.get('/api/v1/admin/auto-notifications/status');
+    if (data is Map) return data.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> updateAutoNotificationSettings(Map<String, dynamic> payload) async {
+    final data = await ApiClient.put('/api/v1/admin/auto-notifications/settings', payload);
+    if (data is Map) return data.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> runAutoNotificationsNow() async {
+    final data = await ApiClient.post('/api/v1/admin/auto-notifications/run-now', const {});
+    if (data is Map) return data.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
   Future<Map<String, dynamic>> sendBackKyc(String uid, String reason) async {
     final data = await ApiClient.post('/api/v1/users/' + uid + '/kyc/send-back', {'reason': reason});
     if (data is Map) return data.cast<String, dynamic>();
@@ -425,6 +460,8 @@ class ApiService {
     String status = 'Pending',
     String? loginCompanyName,
     String? bankExecutiveName,
+    bool isMultiCompanyLogin = false,
+    List<Map<String, dynamic>>? additionalCompanyLogins,
     String? gender,
     int? applicantCibil,
     String? panNumber,
@@ -471,6 +508,8 @@ class ApiService {
       'status': status,
       'login_company_name': loginCompanyName,
       'bank_executive_name': bankExecutiveName,
+      'is_multi_company_login': isMultiCompanyLogin,
+      'additional_company_logins': additionalCompanyLogins ?? const [],
       'gender': gender,
       'applicant_cibil': applicantCibil,
       'salary_slip_3m_available': salarySlip3mAvailable,
@@ -512,6 +551,8 @@ class ApiService {
     required String status,
     String? loginCompanyName,
     String? bankExecutiveName,
+    bool isMultiCompanyLogin = false,
+    List<Map<String, dynamic>>? additionalCompanyLogins,
     String? gender,
     int? applicantCibil,
     String? panNumber,
@@ -519,6 +560,7 @@ class ApiService {
     String? leadId,
     String? referrerId,
     String? referrerName,
+    bool updateReferrer = false,
     String? salarySlip3mAvailable,
     String? itr3yAvailable,
     String? modeOfSalary,
@@ -527,8 +569,8 @@ class ApiService {
   }) async {
     await ApiClient.put('/api/v1/loans/' + docId, {
       if (leadId != null) 'lead_id': leadId,
-      if (referrerId != null) 'referrer_id': referrerId,
-      if (referrerName != null) 'referrer_name': referrerName,
+      if (updateReferrer || referrerId != null) 'referrer_id': referrerId,
+      if (updateReferrer || referrerName != null) 'referrer_name': referrerName,
       'loan_type': loanType,
       'full_name': fullName,
       'pan_number': panNumber,
@@ -558,6 +600,8 @@ class ApiService {
       'status': status,
       'login_company_name': loginCompanyName,
       'bank_executive_name': bankExecutiveName,
+      'is_multi_company_login': isMultiCompanyLogin,
+      'additional_company_logins': additionalCompanyLogins ?? const [],
       'gender': gender,
       'applicant_cibil': applicantCibil,
       'salary_slip_3m_available': salarySlip3mAvailable,

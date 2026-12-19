@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'api_service.dart';
 import 'theme/app_theme.dart';
+import 'theme/crm_theme_controller.dart';
 import 'utils/responsive_utils.dart';
 import 'screens/dashboard_layout.dart';
 import 'screens/login_screen.dart';
@@ -27,6 +28,7 @@ Future<void> main() async {
   } catch (_) {}
   ApiClient.init();
   await ApiClient.loadSession();
+  await CrmThemeController.loadSavedTheme();
   runApp(const DhankundCrmApp());
 }
 
@@ -35,26 +37,31 @@ class DhankundCrmApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Dhankund CRM Control Center',
-      theme: AppTheme.themeData,
-      scrollBehavior: const _CrmScrollBehavior(),
-      debugShowCheckedModeBanner: false,
-      builder: (context, child) {
-        if (child == null) return const SizedBox.shrink();
-        if (!ResponsiveUtils.isMobile(context)) return child;
-        final baseTheme = Theme.of(context);
-        return Theme(
-          data: baseTheme.copyWith(
-            dialogTheme: baseTheme.dialogTheme.copyWith(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-            ),
-            visualDensity: VisualDensity.standard,
-          ),
-          child: child,
+    return ValueListenableBuilder<CrmThemePreset>(
+      valueListenable: CrmThemeController.current,
+      builder: (context, preset, _) {
+        return MaterialApp(
+          title: 'Dhankund CRM Control Center',
+          theme: AppTheme.buildThemeData(preset),
+          scrollBehavior: const _CrmScrollBehavior(),
+          debugShowCheckedModeBanner: false,
+          builder: (context, child) {
+            if (child == null) return const SizedBox.shrink();
+            if (!ResponsiveUtils.isMobile(context)) return child;
+            final baseTheme = Theme.of(context);
+            return Theme(
+              data: baseTheme.copyWith(
+                dialogTheme: baseTheme.dialogTheme.copyWith(
+                  insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+                ),
+                visualDensity: VisualDensity.standard,
+              ),
+              child: child,
+            );
+          },
+          home: const AuthGate(),
         );
       },
-      home: const AuthGate(),
     );
   }
 }

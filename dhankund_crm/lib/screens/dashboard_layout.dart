@@ -5,6 +5,7 @@ import '../bank_policy_helpers.dart';
 import '../utils/indian_currency.dart';
 import '../utils/responsive_utils.dart';
 import '../theme/app_theme.dart';
+import '../theme/crm_theme_controller.dart';
 import 'pages/overview_page.dart';
 import 'pages/registrations_page.dart';
 import 'pages/kyc_bank_page.dart';
@@ -315,71 +316,76 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     final showPopup = _currentMonthTarget != null &&
         (isMobile ? _mobileTargetPopupExpanded : _showTargetPopup);
 
-    return Container(
-      decoration: AppTheme.backgroundGradient,
-      child: Scaffold(
-        key: _scaffoldKey,
-        backgroundColor: Colors.transparent,
-        drawer: !isDesktop
-            ? Drawer(
-                width: math.min(304.0, screenWidth * 0.85),
-                backgroundColor: AppTheme.obsidianMedium,
-                child: SafeArea(child: _buildSidebar(isDrawer: true)),
-              )
-            : null,
-        bottomNavigationBar: isMobile ? _buildMobileBottomNav() : null,
-        body: SafeArea(
-          bottom: !isMobile,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Sidebar for Larger Screens (Desktop layout unchanged)
-              if (isDesktop)
-                SizedBox(
-                  width: 280,
-                  child: _buildSidebar(isDrawer: false),
-                ),
-
-              // Main content region
-              Expanded(
-                child: Column(
-                  children: [
-                    // Top App Header bar
-                    _buildHeader(isDesktop: isDesktop, isMobile: isMobile),
-
-                    // Top Motivational Current Month Target, Till-Date Achievement & Salary Popup
-                    if (showPopup)
-                      _buildTopTargetPopup(isMobile: isMobile),
-
-                    // Current page panel
-                    Expanded(
-                      child: IndexedStack(
-                        index: _activeTabIndex,
-                        children: List.generate(
-                          _tabsTitles.length,
-                          (i) => _pages[i] ?? const SizedBox.shrink(),
-                        ),
-                      ),
+    return ValueListenableBuilder<CrmThemePreset>(
+      valueListenable: CrmThemeController.current,
+      builder: (context, preset, _) {
+        return CrmPatternBackground(
+          preset: preset,
+          child: Scaffold(
+            key: _scaffoldKey,
+            backgroundColor: Colors.transparent,
+            drawer: !isDesktop
+                ? Drawer(
+                    width: math.min(304.0, screenWidth * 0.85),
+                    backgroundColor: preset.sidebarBg,
+                    child: SafeArea(child: _buildSidebar(isDrawer: true, preset: preset)),
+                  )
+                : null,
+            bottomNavigationBar: isMobile ? _buildMobileBottomNav(preset) : null,
+            body: SafeArea(
+              bottom: !isMobile,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Sidebar for Larger Screens
+                  if (isDesktop)
+                    SizedBox(
+                      width: 280,
+                      child: _buildSidebar(isDrawer: false, preset: preset),
                     ),
-                  ],
-                ),
+
+                  // Main content region
+                  Expanded(
+                    child: Column(
+                      children: [
+                        // Top App Header bar
+                        _buildHeader(isDesktop: isDesktop, isMobile: isMobile, preset: preset),
+
+                        // Top Motivational Current Month Target, Till-Date Achievement & Salary Popup
+                        if (showPopup)
+                          _buildTopTargetPopup(isMobile: isMobile),
+
+                        // Current page panel
+                        Expanded(
+                          child: IndexedStack(
+                            index: _activeTabIndex,
+                            children: List.generate(
+                              _tabsTitles.length,
+                              (i) => _pages[i] ?? const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildMobileBottomNav() {
+  Widget _buildMobileBottomNav(CrmThemePreset preset) {
     final navMatch = _mobileNavTabIndices.indexOf(_activeTabIndex);
     final selectedNavIndex = navMatch >= 0 ? navMatch : _mobileNavTabIndices.length;
 
     return Container(
-      decoration: const BoxDecoration(
-        color: AppTheme.obsidianMedium,
+      decoration: BoxDecoration(
+        color: preset.headerBg,
         border: Border(
-          top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+          top: BorderSide(color: preset.cardBorder, width: 1.0),
         ),
       ),
       child: SafeArea(
@@ -387,8 +393,8 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         child: NavigationBar(
           height: 62,
           elevation: 0,
-          backgroundColor: AppTheme.obsidianMedium,
-          indicatorColor: AppTheme.royalGold.withOpacity(0.14),
+          backgroundColor: preset.headerBg,
+          indicatorColor: preset.primary.withOpacity(0.16),
           selectedIndex: selectedNavIndex,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           onDestinationSelected: (idx) {
@@ -398,30 +404,30 @@ class _DashboardLayoutState extends State<DashboardLayout> {
               _scaffoldKey.currentState?.openDrawer();
             }
           },
-          destinations: const [
+          destinations: [
             NavigationDestination(
-              icon: Icon(Icons.dashboard_outlined, size: 22),
-              selectedIcon: Icon(Icons.dashboard, size: 22, color: AppTheme.royalGold),
+              icon: const Icon(Icons.dashboard_outlined, size: 22),
+              selectedIcon: Icon(Icons.dashboard, size: 22, color: preset.primary),
               label: 'Overview',
             ),
             NavigationDestination(
-              icon: Icon(Icons.contact_phone_outlined, size: 22),
-              selectedIcon: Icon(Icons.contact_phone, size: 22, color: AppTheme.royalGold),
+              icon: const Icon(Icons.contact_phone_outlined, size: 22),
+              selectedIcon: Icon(Icons.contact_phone, size: 22, color: preset.primary),
               label: 'Daily Leads',
             ),
             NavigationDestination(
-              icon: Icon(Icons.assignment_outlined, size: 22),
-              selectedIcon: Icon(Icons.assignment, size: 22, color: AppTheme.royalGold),
+              icon: const Icon(Icons.assignment_outlined, size: 22),
+              selectedIcon: Icon(Icons.assignment, size: 22, color: preset.primary),
               label: 'Loans',
             ),
             NavigationDestination(
-              icon: Icon(Icons.mark_chat_unread_outlined, size: 22),
-              selectedIcon: Icon(Icons.mark_chat_unread, size: 22, color: AppTheme.royalGold),
+              icon: const Icon(Icons.mark_chat_unread_outlined, size: 22),
+              selectedIcon: Icon(Icons.mark_chat_unread, size: 22, color: preset.primary),
               label: 'Chat',
             ),
             NavigationDestination(
-              icon: Icon(Icons.menu_rounded, size: 22),
-              selectedIcon: Icon(Icons.menu_open_rounded, size: 22, color: AppTheme.royalGold),
+              icon: const Icon(Icons.menu_rounded, size: 22),
+              selectedIcon: Icon(Icons.menu_open_rounded, size: 22, color: preset.primary),
               label: 'More',
             ),
           ],
@@ -430,13 +436,21 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     );
   }
 
-  Widget _buildSidebar({required bool isDrawer}) {
+  Widget _buildSidebar({required bool isDrawer, required CrmThemePreset preset}) {
+    final accentOnSidebar = preset.sidebarIsDark ? Colors.white : preset.primary;
+    final activeBg = preset.sidebarIsDark
+        ? Colors.white.withOpacity(0.14)
+        : preset.primary.withOpacity(0.09);
+    final activeBorder = preset.sidebarIsDark
+        ? Colors.white.withOpacity(0.28)
+        : preset.primary.withOpacity(0.24);
+
     return Container(
       decoration: BoxDecoration(
-        color: AppTheme.obsidianMedium,
-        border: const Border(
+        color: preset.sidebarBg,
+        border: Border(
           right: BorderSide(
-            color: Color(0xFFE2E8F0),
+            color: preset.sidebarBorder,
             width: 1.0,
           ),
         ),
@@ -451,18 +465,18 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: AppTheme.royalGold.withOpacity(0.1),
+                    color: accentOnSidebar.withOpacity(0.14),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTheme.royalGold.withOpacity(0.3)),
+                    border: Border.all(color: accentOnSidebar.withOpacity(0.32)),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.account_balance,
-                    color: AppTheme.royalGold,
+                    color: accentOnSidebar,
                     size: 24,
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -471,7 +485,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
-                          color: AppTheme.textPrimary,
+                          color: preset.sidebarText,
                           letterSpacing: 1.0,
                         ),
                         overflow: TextOverflow.ellipsis,
@@ -480,7 +494,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                         'CRM CONTROL CENTER',
                         style: TextStyle(
                           fontSize: 9,
-                          color: AppTheme.royalGold,
+                          color: preset.sidebarIsDark ? preset.sidebarTextMuted : preset.primary,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.5,
                         ),
@@ -492,11 +506,11 @@ class _DashboardLayoutState extends State<DashboardLayout> {
               ],
             ),
           ),
-          const Divider(color: Color(0xFFE2E8F0), height: 1),
+          Divider(color: preset.sidebarBorder, height: 1),
 
           // Employees Name & Designation panel directly below DHANKUND CRM CONTROL CENTER
           _buildSidebarTeamPanel(),
-          const Divider(color: Color(0xFFE2E8F0), height: 1),
+          Divider(color: preset.sidebarBorder, height: 1),
           const SizedBox(height: 10),
 
           // Sidebar Tab items
@@ -519,10 +533,10 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       decoration: isSelected
                           ? BoxDecoration(
-                              color: AppTheme.royalGold.withOpacity(0.08),
+                              color: activeBg,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: AppTheme.royalGold.withOpacity(0.2),
+                                color: activeBorder,
                                 width: 1.0,
                               ),
                             )
@@ -531,7 +545,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                         children: [
                           Icon(
                             _tabsIcons[index],
-                            color: isSelected ? AppTheme.royalGold : AppTheme.textSecondary,
+                            color: isSelected ? accentOnSidebar : preset.sidebarTextMuted,
                             size: 20,
                           ),
                           const SizedBox(width: 16),
@@ -539,7 +553,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                             child: Text(
                               _tabsTitles[index],
                               style: TextStyle(
-                                color: isSelected ? AppTheme.textPrimary : AppTheme.textSecondary,
+                                color: isSelected ? preset.sidebarText : preset.sidebarTextMuted,
                                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                                 fontSize: 14,
                               ),
@@ -556,17 +570,17 @@ class _DashboardLayoutState extends State<DashboardLayout> {
           ),
 
           // Admin profile card at bottom of sidebar
-          const Divider(color: Color(0xFFE2E8F0), height: 1),
+          Divider(color: preset.sidebarBorder, height: 1),
           Padding(
             padding: const EdgeInsets.all(20.0),
             child: Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: AppTheme.royalGold.withOpacity(0.1),
+                  backgroundColor: accentOnSidebar.withOpacity(0.16),
                   child: Text(
                     _initials,
-                    style: const TextStyle(
-                      color: AppTheme.royalGold,
+                    style: TextStyle(
+                      color: accentOnSidebar,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -578,20 +592,32 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                     children: [
                       Text(
                         _displayName,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: preset.sidebarText,
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
                         _displayEmail,
-                        style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+                        style: TextStyle(color: preset.sidebarTextMuted, fontSize: 11),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Change Theme',
+                  icon: Icon(Icons.palette_outlined, size: 18, color: preset.sidebarTextMuted),
+                  onPressed: () {
+                    if (isDrawer) Navigator.of(context).pop();
+                    showCrmThemePickerDialog(context);
+                  },
+                ),
+                IconButton(
                   tooltip: 'Sign out',
-                  icon: const Icon(Icons.logout, size: 18, color: AppTheme.textSecondary),
+                  icon: Icon(Icons.logout, size: 18, color: preset.sidebarTextMuted),
                   onPressed: _signOut,
                 ),
               ],
@@ -631,23 +657,23 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     return '${months[now.month - 1]} ${now.day}, ${now.year}';
   }
 
-  Widget _buildHeader({required bool isDesktop, required bool isMobile}) {
+  Widget _buildHeader({required bool isDesktop, required bool isMobile, required CrmThemePreset preset}) {
     if (isMobile) {
       final pct = ((_currentMonthTarget?['overall_pct'] as num?)?.toDouble() ?? 0)
           .toStringAsFixed(0);
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 8.0),
-        decoration: const BoxDecoration(
-          color: AppTheme.obsidianMedium,
+        decoration: BoxDecoration(
+          color: preset.headerBg,
           border: Border(
-            bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+            bottom: BorderSide(color: preset.cardBorder, width: 1.0),
           ),
         ),
         child: Row(
           children: [
             IconButton(
               tooltip: 'Open Menu',
-              icon: const Icon(Icons.menu, color: AppTheme.royalGold),
+              icon: Icon(Icons.menu, color: preset.primary),
               onPressed: () => _scaffoldKey.currentState?.openDrawer(),
             ),
             Expanded(
@@ -662,8 +688,13 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            IconButton(
+              tooltip: 'Change CRM Theme',
+              icon: Icon(Icons.palette_outlined, color: preset.primary, size: 21),
+              onPressed: () => showCrmThemePickerDialog(context),
+            ),
             if (_currentMonthTarget != null) ...[
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               InkWell(
                 onTap: () => setState(
                   () => _mobileTargetPopupExpanded = !_mobileTargetPopupExpanded,
@@ -713,11 +744,11 @@ class _DashboardLayoutState extends State<DashboardLayout> {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-      decoration: const BoxDecoration(
-        color: AppTheme.obsidianMedium,
+      decoration: BoxDecoration(
+        color: preset.headerBg,
         border: Border(
           bottom: BorderSide(
-            color: Color(0xFFE2E8F0),
+            color: preset.cardBorder,
             width: 1.0,
           ),
         ),
@@ -730,7 +761,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
               children: [
                 if (!isDesktop)
                   IconButton(
-                    icon: const Icon(Icons.menu, color: AppTheme.royalGold),
+                    icon: Icon(Icons.menu, color: preset.primary),
                     onPressed: () => _scaffoldKey.currentState?.openDrawer(),
                   ),
                 const SizedBox(width: 8),
@@ -750,10 +781,34 @@ class _DashboardLayoutState extends State<DashboardLayout> {
             ),
           ),
 
-          // Clock, Target Motivation Pill & Status badges
+          // Clock, Theme Switcher, Target Motivation Pill & Status badges
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              InkWell(
+                onTap: () => showCrmThemePickerDialog(context),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: preset.primary.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: preset.primary.withOpacity(0.28)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.palette_outlined, color: preset.primary, size: 15),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Theme',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: preset.primary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
               if (_currentMonthTarget != null) ...[
                 InkWell(
                   onTap: () => setState(() => _showTargetPopup = !_showTargetPopup),
@@ -790,17 +845,17 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
+                    color: preset.primary.withOpacity(0.06),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: preset.cardBorder),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.lock, color: AppTheme.royalGold, size: 14),
-                      SizedBox(width: 6),
+                      Icon(Icons.lock, color: preset.primary, size: 14),
+                      const SizedBox(width: 6),
                       Text(
                         'SECURE CHANNEL',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.royalGold, letterSpacing: 0.5),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: preset.primary, letterSpacing: 0.5),
                       ),
                     ],
                   ),
