@@ -25,6 +25,9 @@ import 'pages/daily_leads_page.dart';
 import 'pages/office_chat_page.dart';
 import 'pages/employee_targets_page.dart';
 import 'pages/code_list_page.dart';
+import 'pages/attendance_leaves_page.dart';
+import 'pages/salary_slips_page.dart';
+import 'pages/career_applications_page.dart';
 
 class DashboardLayout extends StatefulWidget {
   final Map<String, dynamic>? user;
@@ -71,6 +74,9 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     'Office Chat',
     'Employee Targets',
     'Code List',
+    'Attendance & Leaves',
+    'Salary Slips',
+    'Career Applications',
   ];
 
   final List<IconData> _tabsIcons = [
@@ -93,6 +99,9 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.mark_chat_unread_outlined,
     Icons.track_changes_outlined,
     Icons.qr_code_2_outlined,
+    Icons.fingerprint,
+    Icons.receipt_long_outlined,
+    Icons.work_outline,
   ];
 
   // Pages are built lazily: building all up front fired every page's
@@ -308,6 +317,12 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         return const EmployeeTargetsPage();
       case 18:
         return const CodeListPage();
+      case 19:
+        return const AttendanceLeavesPage();
+      case 20:
+        return const SalarySlipsPage();
+      case 21:
+        return const CareerApplicationsPage();
       default:
         return const SizedBox.shrink();
     }
@@ -523,6 +538,9 @@ class _DashboardLayoutState extends State<DashboardLayout> {
             child: ListView.builder(
               itemCount: _tabsTitles.length,
               itemBuilder: (context, index) {
+                if (index == 21 && !_isAdminUser) {
+                  return const SizedBox.shrink();
+                }
                 final isSelected = _activeTabIndex == index;
                 return Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),

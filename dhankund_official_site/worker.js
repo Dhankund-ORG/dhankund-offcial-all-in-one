@@ -179,6 +179,7 @@ ${opts.author ? `<meta name="author" content="${escapeHtml(opts.author)}" />` : 
     { href: "/", label: "Home", key: "home" },
     { href: "/blog", label: "Blog", key: "blog" },
     { href: "/about", label: "About Us", key: "about" },
+    { href: "/career", label: "Career", key: "career" },
     { href: "/contact", label: "Contact", key: "contact" },
     { href: "/privacy", label: "Privacy Policy", key: "privacy" },
     { href: "/terms", label: "Terms", key: "terms" },
@@ -251,8 +252,6 @@ a { text-decoration:none; color:inherit; }
 .nav-link:hover { color:var(--accent); }
 .nav-link.active { color:var(--primary); font-weight:700; }
 .header-actions { display:flex; align-items:center; gap:12px; }
-.btn-author { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:10px; font-size:13px; font-weight:600; color:var(--primary); background:#eff6ff; border:1px solid #bfdbfe; transition:all .2s; }
-.btn-author:hover { background:#dbeafe; }
 .btn-primary { display:inline-flex; align-items:center; gap:6px; padding:9px 20px; border-radius:10px; font-weight:600; color:#fff; background:var(--primary); transition:all .2s; font-size:14px; }
 .btn-primary:hover { background:var(--primary-light); transform:translateY(-1px); box-shadow:0 4px 12px rgba(9,58,122,0.25); }
 .btn-outline { display:inline-block; padding:10px 22px; border-radius:10px; font-weight:600; color:var(--primary); border:2px solid var(--primary); transition:all .2s; font-size:14px; }
@@ -359,10 +358,7 @@ main { flex:1; }
     <a class="brand" href="/"><img src="/images/dhankund-logo-96.png" alt="Dhankund Global Private Limited logo" width="38" height="38" style="width:38px;height:38px;border-radius:50%;object-fit:contain;" />${SITE_NAME}</a>
     <nav class="nav">${nav}</nav>
     <div class="header-actions">
-      <a class="btn-author" href="/blog/admin" title="ब्लॉग एडमिन लॉगिन (केवल 6268147177)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-        लेखक लॉगिन
-      </a>
+      <a class="btn-outline" style="padding:7px 14px;font-size:13px;" href="/partner">Partner Login</a>
       <a class="btn-primary" href="https://play.google.com/store/apps/details?id=com.dhankund.banker" target="_blank" rel="noopener noreferrer">Get App</a>
     </div>
   </div>
@@ -383,7 +379,7 @@ main { flex:1; }
     </div>
     <div class="footer-links">
       <div style="font-weight:600;color:#fff;margin-bottom:12px;">Quick Links</div>
-      <a href="/">Home</a><a href="/blog">Blog</a><a href="/about">About Us</a><a href="/contact">Contact</a>
+      <a href="/">Home</a><a href="/blog">Blog</a><a href="/about">About Us</a><a href="/career">Career</a><a href="/partner">Partner Login</a><a href="/contact">Contact</a>
     </div>
     <div class="footer-links">
       <div style="font-weight:600;color:#fff;margin-bottom:12px;">Legal</div>
@@ -779,6 +775,8 @@ async function renderSitemap(request) {
     { loc: `${siteUrl}/`, lastmod: todayIso, priority: "1.0", changefreq: "daily" },
     { loc: `${siteUrl}/about`, lastmod: todayIso, priority: "0.9", changefreq: "weekly" },
     { loc: `${siteUrl}/blog`, lastmod: todayIso, priority: "0.9", changefreq: "hourly" },
+    { loc: `${siteUrl}/career`, lastmod: todayIso, priority: "0.8", changefreq: "weekly" },
+    { loc: `${siteUrl}/partner`, lastmod: todayIso, priority: "0.8", changefreq: "weekly" },
     { loc: `${siteUrl}/contact`, lastmod: todayIso, priority: "0.8", changefreq: "monthly" },
     { loc: `${siteUrl}/privacy`, priority: "0.5", changefreq: "yearly" },
     { loc: `${siteUrl}/terms`, priority: "0.5", changefreq: "yearly" },

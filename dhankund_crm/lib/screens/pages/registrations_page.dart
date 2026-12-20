@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../api_service.dart';
 import '../../bank_policy_helpers.dart';
 import '../../cloudflare_r2_service.dart';
@@ -251,6 +252,403 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
         ),
       );
     }
+  }
+
+  /// Allows ONLY Admin (role == 'admin') to add a new DSA, Banker, Connector, or Customer
+  /// directly from CRM B2B Registrations with all role-specific details.
+  Future<void> _showAddNewRegistrationDialog() async {
+    if (!ApiClient.isAdmin) return;
+
+    String selectedRole = 'dsa';
+    if (_tabController.index == 1) selectedRole = 'banker';
+    if (_tabController.index == 2) selectedRole = 'connector';
+    if (_tabController.index == 3) selectedRole = 'customer';
+
+    String selectedStatus = 'approved';
+    String selectedGender = 'Male';
+
+    final nameCtrl = TextEditingController();
+    final mobileCtrl = TextEditingController();
+    final altMobileCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final passwordCtrl = TextEditingController();
+    final dobCtrl = TextEditingController();
+    final panCtrl = TextEditingController();
+    final companyCtrl = TextEditingController();
+    final segmentCtrl = TextEditingController();
+    final currentExpCtrl = TextEditingController();
+    final totalExpCtrl = TextEditingController();
+    final professionCtrl = TextEditingController();
+    final partnerNameCtrl = TextEditingController();
+    final partnerMobileCtrl = TextEditingController();
+    final managerNameCtrl = TextEditingController();
+    final managerMobileCtrl = TextEditingController();
+    final areaManagerNameCtrl = TextEditingController();
+    final areaManagerMobileCtrl = TextEditingController();
+    final nomineeCtrl = TextEditingController();
+    final addressCtrl = TextEditingController();
+    final officeAddrCtrl = TextEditingController();
+    final aboutCtrl = TextEditingController();
+
+    String? idCardUrl;
+    String? idCardLabel;
+    String? gumastaUrl;
+    String? gumastaLabel;
+    bool uploadingDoc = false;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final isB2b = selectedRole != 'customer';
+          final isBanker = selectedRole == 'banker';
+          final isDsa = selectedRole == 'dsa';
+
+          Future<void> pickAndUploadDoc({required bool isIdCard}) async {
+            final file = await FilePicker.pickFile(
+              type: FileType.custom,
+              allowedExtensions: const ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+            );
+            if (file == null) return;
+            setDlg(() => uploadingDoc = true);
+            try {
+              final bytes = await file.readAsBytes();
+              final prefix = isIdCard ? 'banker_ids' : 'dsa_gumasta';
+              final safeName = file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+              final key = '$prefix/${DateTime.now().millisecondsSinceEpoch}_$safeName';
+              final url = await _r2Service.uploadDocument(key, bytes);
+              if (url != null) {
+                setDlg(() {
+                  if (isIdCard) {
+                    idCardUrl = url;
+                    idCardLabel = file.name;
+                  } else {
+                    gumastaUrl = url;
+                    gumastaLabel = file.name;
+                  }
+                });
+              }
+            } finally {
+              setDlg(() => uploadingDoc = false);
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: AppTheme.obsidianMedium,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.person_add_alt_1, color: AppTheme.royalGold),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Add New DSA / Banker / Connector / Customer',
+                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
+                      Text(
+                        'Admin-only registration — syncs immediately to CRM, App & Partner Portal.',
+                        style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: saving ? null : () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: ResponsiveUtils.dialogWidth(ctx, 680),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: selectedRole,
+                            dropdownColor: AppTheme.obsidianMedium,
+                            decoration: const InputDecoration(
+                              labelText: 'Category / Role *',
+                              prefixIcon: Icon(Icons.badge_outlined, size: 18),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 'dsa', child: Text('DSA (Direct Sales Agent)')),
+                              DropdownMenuItem(value: 'banker', child: Text('Banker')),
+                              DropdownMenuItem(value: 'connector', child: Text('Connector')),
+                              DropdownMenuItem(value: 'customer', child: Text('Customer')),
+                            ],
+                            onChanged: (v) => setDlg(() => selectedRole = v ?? 'dsa'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: selectedStatus,
+                            dropdownColor: AppTheme.obsidianMedium,
+                            decoration: const InputDecoration(
+                              labelText: 'Status',
+                              prefixIcon: Icon(Icons.verified_outlined, size: 18),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 'approved', child: Text('Approved (Active)')),
+                              DropdownMenuItem(value: 'pending', child: Text('Pending Approval')),
+                            ],
+                            onChanged: (v) => setDlg(() => selectedStatus = v ?? 'approved'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name *'))),
+                        const SizedBox(width: 12),
+                        Expanded(child: TextField(controller: mobileCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile Number *'))),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email ID (for Login)'))),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: passwordCtrl,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Login Password (Optional, min 6 chars)',
+                              hintText: 'Leave blank if user will reset via OTP',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: selectedGender,
+                            dropdownColor: AppTheme.obsidianMedium,
+                            decoration: const InputDecoration(labelText: 'Gender'),
+                            items: const [
+                              DropdownMenuItem(value: 'Male', child: Text('Male')),
+                              DropdownMenuItem(value: 'Female', child: Text('Female')),
+                              DropdownMenuItem(value: 'Other', child: Text('Other')),
+                            ],
+                            onChanged: (v) => setDlg(() => selectedGender = v ?? 'Male'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(child: TextField(controller: dobCtrl, decoration: const InputDecoration(labelText: 'DOB (YYYY-MM-DD)'))),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: panCtrl, decoration: const InputDecoration(labelText: 'PAN Number'))),
+                        const SizedBox(width: 12),
+                        Expanded(child: TextField(controller: altMobileCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Alternate Mobile'))),
+                      ],
+                    ),
+                    if (isB2b) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: companyCtrl,
+                              decoration: InputDecoration(labelText: isBanker ? 'Bank / NBFC Name' : 'Company / Firm Name'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(child: TextField(controller: segmentCtrl, decoration: const InputDecoration(labelText: 'Segment (HL/LAP/PL/BL)'))),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(child: TextField(controller: currentExpCtrl, decoration: const InputDecoration(labelText: 'Current Experience'))),
+                          const SizedBox(width: 12),
+                          Expanded(child: TextField(controller: totalExpCtrl, decoration: const InputDecoration(labelText: 'Total Experience'))),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(child: TextField(controller: partnerNameCtrl, decoration: const InputDecoration(labelText: 'Partner / Co-Owner Name'))),
+                          const SizedBox(width: 12),
+                          Expanded(child: TextField(controller: partnerMobileCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Partner Mobile'))),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(child: TextField(controller: managerNameCtrl, decoration: const InputDecoration(labelText: 'L1 Manager Name'))),
+                          const SizedBox(width: 12),
+                          Expanded(child: TextField(controller: managerMobileCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'L1 Manager Mobile'))),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(child: TextField(controller: areaManagerNameCtrl, decoration: const InputDecoration(labelText: 'L2 Area Manager Name'))),
+                          const SizedBox(width: 12),
+                          Expanded(child: TextField(controller: areaManagerMobileCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'L2 Area Manager Mobile'))),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: uploadingDoc ? null : () => pickAndUploadDoc(isIdCard: true),
+                            icon: const Icon(Icons.badge_outlined, size: 16),
+                            label: Text(idCardLabel != null ? 'ID Card: $idCardLabel' : 'Upload ID Card (Optional)'),
+                          ),
+                          if (isDsa || selectedRole == 'connector')
+                            OutlinedButton.icon(
+                              onPressed: uploadingDoc ? null : () => pickAndUploadDoc(isIdCard: false),
+                              icon: const Icon(Icons.storefront_outlined, size: 16),
+                              label: Text(gumastaLabel != null ? 'Gumasta: $gumastaLabel' : 'Upload Gumasta / Shop Doc'),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: professionCtrl, decoration: const InputDecoration(labelText: 'Profession / Occupation'))),
+                        const SizedBox(width: 12),
+                        Expanded(child: TextField(controller: nomineeCtrl, decoration: const InputDecoration(labelText: 'Nominee Name'))),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(controller: addressCtrl, decoration: const InputDecoration(labelText: 'Residential / Primary Address')),
+                    const SizedBox(height: 10),
+                    TextField(controller: officeAddrCtrl, decoration: const InputDecoration(labelText: 'Office / Branch Address')),
+                    const SizedBox(height: 10),
+                    TextField(controller: aboutCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'About / Notes')),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              ElevatedButton.icon(
+                onPressed: (saving || uploadingDoc)
+                    ? null
+                    : () async {
+                        final name = nameCtrl.text.trim();
+                        final mobile = mobileCtrl.text.trim();
+                        if (name.isEmpty || mobile.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Full Name and Mobile Number are required.'), backgroundColor: AppTheme.rubyRed),
+                          );
+                          return;
+                        }
+                        setDlg(() => saving = true);
+                        try {
+                          final res = await _apiService.createAdminRegistration({
+                            'role': selectedRole,
+                            'status': selectedStatus,
+                            'name': name,
+                            'mobile': mobile,
+                            'alternateMobile': altMobileCtrl.text.trim(),
+                            'email': emailCtrl.text.trim(),
+                            if (passwordCtrl.text.trim().isNotEmpty) 'password': passwordCtrl.text.trim(),
+                            'gender': selectedGender,
+                            'dob': dobCtrl.text.trim(),
+                            'panNumber': panCtrl.text.trim().toUpperCase(),
+                            'company': companyCtrl.text.trim(),
+                            'segment': segmentCtrl.text.trim(),
+                            'currentExp': currentExpCtrl.text.trim(),
+                            'totalExp': totalExpCtrl.text.trim(),
+                            'profession': professionCtrl.text.trim(),
+                            'partnerName': partnerNameCtrl.text.trim(),
+                            'partnerMobile': partnerMobileCtrl.text.trim(),
+                            'managerName': managerNameCtrl.text.trim(),
+                            'managerMobile': managerMobileCtrl.text.trim(),
+                            'areaManagerName': areaManagerNameCtrl.text.trim(),
+                            'areaManagerMobile': areaManagerMobileCtrl.text.trim(),
+                            'nomineeName': nomineeCtrl.text.trim(),
+                            'address': addressCtrl.text.trim(),
+                            'officeAddress': officeAddrCtrl.text.trim(),
+                            'about': aboutCtrl.text.trim(),
+                            if (idCardUrl != null) 'idCardUrl': idCardUrl,
+                            if (gumastaUrl != null) 'gumastaUrl': gumastaUrl,
+                          });
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            setState(() {
+                              _filterStatus = selectedStatus;
+                              if (selectedRole == 'dsa') _tabController.index = 0;
+                              if (selectedRole == 'banker') _tabController.index = 1;
+                              if (selectedRole == 'connector') _tabController.index = 2;
+                              if (selectedRole == 'customer') _tabController.index = 3;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('${selectedRole.toUpperCase()} added successfully! ID: ${res['partnerId'] ?? ''}'),
+                                backgroundColor: AppTheme.emeraldGreen,
+                              ),
+                            );
+                          }
+                          await _refreshAll();
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Failed to add: $e'), backgroundColor: AppTheme.rubyRed),
+                            );
+                          }
+                          if (ctx.mounted) setDlg(() => saving = false);
+                        }
+                      },
+                icon: saving
+                    ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Icon(Icons.person_add, size: 17),
+                label: const Text('Add Registration'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtrl.dispose();
+    mobileCtrl.dispose();
+    altMobileCtrl.dispose();
+    emailCtrl.dispose();
+    passwordCtrl.dispose();
+    dobCtrl.dispose();
+    panCtrl.dispose();
+    companyCtrl.dispose();
+    segmentCtrl.dispose();
+    currentExpCtrl.dispose();
+    totalExpCtrl.dispose();
+    professionCtrl.dispose();
+    partnerNameCtrl.dispose();
+    partnerMobileCtrl.dispose();
+    managerNameCtrl.dispose();
+    managerMobileCtrl.dispose();
+    areaManagerNameCtrl.dispose();
+    areaManagerMobileCtrl.dispose();
+    nomineeCtrl.dispose();
+    addressCtrl.dispose();
+    officeAddrCtrl.dispose();
+    aboutCtrl.dispose();
   }
 
   /// Allows Admin to edit ANY registration detail and fix wrongly chosen roles
@@ -837,6 +1235,25 @@ class _RegistrationsPageState extends State<RegistrationsPage> with SingleTicker
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (ApiClient.isAdmin)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              child: ElevatedButton.icon(
+                onPressed: _showAddNewRegistrationDialog,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.royalGold,
+                  foregroundColor: Colors.black,
+                  padding: isMobile
+                      ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+                      : null,
+                ),
+                icon: const Icon(Icons.person_add_alt_1, size: 17),
+                label: Text(
+                  isMobile ? 'Add New' : 'Add DSA / Banker / Connector / Customer',
+                  style: isMobile ? const TextStyle(fontSize: 12) : null,
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
             child: ElevatedButton.icon(
