@@ -9,6 +9,7 @@ const navItems = [
   { href: "/", label: "Home" },
   { href: "/blog", label: "Blog" },
   { href: "/about", label: "About Us" },
+  { href: "/career", label: "Career" },
   { href: "/contact", label: "Contact" },
   { href: "/privacy", label: "Privacy Policy" },
   { href: "/terms", label: "Terms" },
@@ -75,6 +76,12 @@ export default function Navbar() {
               </Link>
             );
           })}
+          <Link
+            href="/partner"
+            className="px-3.5 py-2 text-sm font-semibold rounded-lg border border-primary text-primary hover:bg-primary hover:text-white transition-colors whitespace-nowrap"
+          >
+            Partner Login
+          </Link>
           <a
             href={playStoreUrl}
             target="_blank"
@@ -135,6 +142,13 @@ export default function Navbar() {
               </Link>
             );
           })}
+          <Link
+            href="/partner"
+            onClick={() => setIsOpen(false)}
+            className="px-4 py-2.5 text-sm font-semibold rounded-lg border border-primary text-primary hover:bg-primary hover:text-white text-center transition-colors"
+          >
+            Partner Login (DSA / Banker / Connector)
+          </Link>
           <a
             href={playStoreUrl}
             target="_blank"

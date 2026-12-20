@@ -27,6 +27,10 @@ class ApiClient {
       (currentUserRole ?? '').trim().toLowerCase() == 'admin' &&
       (currentUserEmail ?? '').trim().toLowerCase() == primaryAdminEmail;
 
+  /// True for any Administrator account (role == 'admin'), false for CRM staff.
+  static bool get isAdmin =>
+      (currentUserRole ?? '').trim().toLowerCase() == 'admin' || isPrimaryAdmin;
+
   /// Called when the refresh token is rejected and the stored session is no
   /// longer usable. The app shell uses it to send the user back to login.
   static void Function()? onSessionExpired;
@@ -1239,5 +1243,170 @@ class ApiService {
     } catch (_) {}
 
     return pins.toList();
+  }
+
+  // ==================== ADMIN-ONLY B2B / CUSTOMER CREATE ====================
+
+  Future<Map<String, dynamic>> createAdminRegistration(Map<String, dynamic> payload) async {
+    final res = await ApiClient.post('/api/v1/admin/registrations', payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  // ==================== ATTENDANCE & LEAVES (EMPLOYEES + ADMIN) ====================
+
+  Future<Map<String, dynamic>> fetchAttendance({int? year, int? month, String? employeeId}) async {
+    final params = <String>[];
+    if (year != null) params.add('year=$year');
+    if (month != null) params.add('month=$month');
+    if (employeeId != null && employeeId.isNotEmpty) {
+      params.add('employee_id=${Uri.encodeQueryComponent(employeeId)}');
+    }
+    final q = params.isEmpty ? '' : '?${params.join('&')}';
+    final res = await ApiClient.get('/api/v1/attendance$q');
+    if (res is Map) return res.cast<String, dynamic>();
+    return {};
+  }
+
+  Future<Map<String, dynamic>> markAttendance({
+    String status = 'present',
+    String? action,
+    String? notes,
+    String? employeeId,
+    String? attendanceDate,
+  }) async {
+    final body = <String, dynamic>{'status': status};
+    if (action != null && action.isNotEmpty) body['action'] = action;
+    if (notes != null) body['notes'] = notes;
+    if (employeeId != null && employeeId.isNotEmpty) body['employee_id'] = employeeId;
+    if (attendanceDate != null && attendanceDate.isNotEmpty) body['attendance_date'] = attendanceDate;
+    final res = await ApiClient.post('/api/v1/attendance/mark', body);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> fetchLeaves({String? status, String? employeeId, String? monthPrefix}) async {
+    final params = <String>[];
+    if (status != null && status.isNotEmpty && status != 'all') {
+      params.add('status=${Uri.encodeQueryComponent(status)}');
+    }
+    if (employeeId != null && employeeId.isNotEmpty && employeeId != 'all') {
+      params.add('employee_id=${Uri.encodeQueryComponent(employeeId)}');
+    }
+    if (monthPrefix != null && monthPrefix.isNotEmpty) {
+      params.add('month_prefix=${Uri.encodeQueryComponent(monthPrefix)}');
+    }
+    final q = params.isEmpty ? '' : '?${params.join('&')}';
+    final res = await ApiClient.get('/api/v1/leaves$q');
+    if (res is Map) return res.cast<String, dynamic>();
+    return {};
+  }
+
+  Future<Map<String, dynamic>> applyLeave({
+    required String leaveType,
+    required String startDate,
+    required String endDate,
+    required String reason,
+  }) async {
+    final res = await ApiClient.post('/api/v1/leaves', {
+      'leave_type': leaveType,
+      'start_date': startDate,
+      'end_date': endDate,
+      'reason': reason,
+    });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> updateLeaveStatus(
+    String id, {
+    required String status,
+    String? reviewRemarks,
+  }) async {
+    final res = await ApiClient.patch('/api/v1/leaves/$id/status', {
+      'status': status,
+      if (reviewRemarks != null) 'review_remarks': reviewRemarks,
+    });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  // ==================== SALARY SETUP & AUTOMATIC SALARY SLIPS ====================
+
+  Future<List<Map<String, dynamic>>> fetchSalaryProfiles() async {
+    final res = await ApiClient.get('/api/v1/salary/profiles');
+    if (res is Map && res['profiles'] is List) {
+      return _asList(res['profiles']);
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> saveSalaryProfile(String employeeId, Map<String, dynamic> payload) async {
+    final res = await ApiClient.put('/api/v1/salary/profiles/$employeeId', payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> generateSalarySlips({
+    required int year,
+    required int month,
+    String? employeeId,
+    String? notes,
+  }) async {
+    final res = await ApiClient.post('/api/v1/salary/slips/generate', {
+      'year': year,
+      'month': month,
+      if (employeeId != null && employeeId.isNotEmpty) 'employee_id': employeeId,
+      if (notes != null && notes.isNotEmpty) 'notes': notes,
+    });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> fetchSalarySlips({int? year, int? month, String? employeeId}) async {
+    final params = <String>[];
+    if (year != null) params.add('year=$year');
+    if (month != null) params.add('month=$month');
+    if (employeeId != null && employeeId.isNotEmpty && employeeId != 'all') {
+      params.add('employee_id=${Uri.encodeQueryComponent(employeeId)}');
+    }
+    final q = params.isEmpty ? '' : '?${params.join('&')}';
+    final res = await ApiClient.get('/api/v1/salary/slips$q');
+    if (res is Map) return res.cast<String, dynamic>();
+    return {};
+  }
+
+  Future<String> createSalarySlipPrintUrl(String slipId) async {
+    final res = await ApiClient.post('/api/v1/salary/slips/$slipId/print-link', {});
+    if (res is Map && res['url'] != null) {
+      final path = res['url'].toString();
+      if (path.startsWith('http://') || path.startsWith('https://')) return path;
+      return '${ApiClient.baseUrl}$path';
+    }
+    throw ApiException('Could not generate printable salary slip link.');
+  }
+
+  // ==================== WEBSITE CAREER APPLICATIONS (ADMIN ONLY) ====================
+
+  Future<List<Map<String, dynamic>>> fetchCareerApplications({String? status}) async {
+    final q = (status != null && status.isNotEmpty && status != 'All')
+        ? '?status=${Uri.encodeQueryComponent(status)}'
+        : '';
+    final res = await ApiClient.get('/api/v1/career-applications$q');
+    if (res is Map && res['applications'] is List) {
+      return _asList(res['applications']);
+    }
+    return [];
+  }
+
+  Future<void> updateCareerApplicationStatus(String id, String status, {String? remarks}) async {
+    await ApiClient.patch('/api/v1/career-applications/$id/status', {
+      'status': status,
+      if (remarks != null) 'remarks': remarks,
+    });
+  }
+
+  Future<void> deleteCareerApplication(String id) async {
+    await ApiClient.delete('/api/v1/career-applications/$id');
   }
 }

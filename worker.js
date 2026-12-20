@@ -26,6 +26,8 @@ import { XLSX_MIME_TYPE } from './worker/xlsx_builder.js';
 import { registerMonthlyReportRoutes } from './worker/monthly_reports.js';
 import { registerAutoNotificationRoutes, runAutomatedReminders } from './worker/auto_notifications.js';
 import { registerAppFeatureRoutes } from './worker/app_features.js';
+import { registerHrAttendanceSalaryRoutes } from './worker/hr_attendance_salary.js';
+import { registerCareerRoutes } from './worker/careers.js';
 
 const app = new Hono();
 
@@ -70,6 +72,10 @@ function roleKey(role) {
 
 const PRIMARY_ADMIN_EMAIL = 'dhankundloans@gmail.com';
 function isAdminRole(role) { const r = (role || '').toLowerCase(); return r === 'admin' || r === 'staff'; }
+function isStrictAdminUser(payload) {
+  if (!payload) return false;
+  return String(payload.role || '').trim().toLowerCase() === 'admin';
+}
 function isPrimaryAdminUser(env, payload) {
   if (!payload) return false;
   const role = String(payload.role || '').trim().toLowerCase();
@@ -89,6 +95,7 @@ async function _verify(c) {
 
 const auth = async function (c, next) { const p = await _verify(c); if (!p) return c.json({ error: 'Unauthorized' }, 401); c.set('user', p); await next(); };
 const requireAdmin = async function (c, next) { const p = await _verify(c); if (!p) return c.json({ error: 'Unauthorized' }, 401); if (!isAdminRole(p.role)) return c.json({ error: 'Admin access required' }, 403); c.set('user', p); await next(); };
+const requireStrictAdmin = async function (c, next) { const p = c.get('user') || await _verify(c); if (!p) return c.json({ error: 'Unauthorized' }, 401); if (!isStrictAdminUser(p)) return c.json({ error: 'Only Administrator accounts are allowed to perform this action' }, 403); c.set('user', p); await next(); };
 const requirePrimaryAdmin = async function (c, next) { const p = await _verify(c); if (!p) return c.json({ error: 'Unauthorized' }, 401); if (!isPrimaryAdminUser(c.env, p)) return c.json({ error: 'Only the main Administrator (dhankundloans@gmail.com) can delete records' }, 403); c.set('user', p); await next(); };
 
 function rowToRegistration(row) {
@@ -2438,6 +2445,170 @@ app.get('/api/v1/registrations', requireAdmin, async function (c) {
   }));
 });
 
+// Admin-only creation of new DSA, Banker, Connector, Partner, or Customer registration + user account.
+app.post('/api/v1/admin/registrations', requireAdmin, requireStrictAdmin, async function (c) {
+  await ensureUserSchema(c.env);
+  const me = c.get('user');
+  const b = await readJson(c);
+
+  const rawRole = String(b.role || '').trim().toLowerCase();
+  const allowedRoles = ['dsa', 'banker', 'connector', 'partner', 'customer'];
+  const role = allowedRoles.includes(rawRole) ? rawRole : normalizeB2bRole(rawRole);
+  if (!allowedRoles.includes(role)) {
+    return c.json({ error: 'Invalid role. Allowed: dsa, banker, connector, partner, customer.' }, 400);
+  }
+
+  const name = String(b.name || '').trim().slice(0, 120);
+  const mobile = String(b.mobile || '').trim().slice(0, 20);
+  const email = String(b.email || '').trim().toLowerCase().slice(0, 160) || null;
+  if (!name || !mobile) {
+    return c.json({ error: 'Full Name and Mobile Number are required.' }, 400);
+  }
+  const mobileDigits = mobile.replace(/\D/g, '');
+  if (mobileDigits.length < 10 || mobileDigits.length > 15) {
+    return c.json({ error: 'Please enter a valid 10-digit mobile number.' }, 400);
+  }
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return c.json({ error: 'Please enter a valid email address.' }, 400);
+  }
+
+  if (email) {
+    const dupUser = await first(c.env, 'SELECT id, email FROM users WHERE lower(email) = lower(?) LIMIT 1', [email]);
+    if (dupUser) {
+      return c.json({ error: 'A user with this email address already exists.' }, 409);
+    }
+  }
+
+  const rawPassword = String(b.password || '').trim();
+  if (rawPassword && rawPassword.length < 6) {
+    return c.json({ error: 'Password must be at least 6 characters.' }, 400);
+  }
+  const passwordHash = rawPassword ? await hashPassword(rawPassword) : null;
+
+  const statusRaw = String(b.status || 'approved').trim().toLowerCase();
+  const status = ['pending', 'approved', 'rejected'].includes(statusRaw) ? statusRaw : 'approved';
+
+  const now = nowIso();
+  const uid = 'usr_' + randomId();
+  const regId = 'reg_' + randomId();
+  const cleanStr = (v, maxLen) => {
+    const s = String(v == null ? '' : v).trim();
+    return s ? s.slice(0, maxLen || 300) : null;
+  };
+
+  const details = {
+    uid,
+    role,
+    name,
+    mobile,
+    email,
+    gender: cleanStr(b.gender, 40),
+    dob: cleanStr(b.dob, 30),
+    panNumber: cleanStr(b.panNumber || b.pan_number, 20),
+    alternateMobile: cleanStr(b.alternateMobile || b.alternate_mobile, 20),
+    company: cleanStr(b.company || b.companyName, 160),
+    address: cleanStr(b.address, 500),
+    officeAddress: cleanStr(b.officeAddress || b.office_address || b.companyAddress, 500),
+    currentExp: cleanStr(b.currentExp || b.currentExperience || b.current_experience, 80),
+    totalExp: cleanStr(b.totalExp || b.totalExperience || b.total_experience, 80),
+    segment: cleanStr(b.segment, 120),
+    profession: cleanStr(b.profession, 120),
+    partnerName: cleanStr(b.partnerName || b.partner_name, 120),
+    partnerMobile: cleanStr(b.partnerMobile || b.partner_mobile, 20),
+    gumastaUrl: cleanStr(b.gumastaUrl || b.gumasta_url, 500),
+    idCardUrl: cleanStr(b.idCardUrl || b.id_card_url, 500),
+    managerName: cleanStr(b.managerName || b.manager_name, 120),
+    managerMobile: cleanStr(b.managerMobile || b.manager_mobile, 20),
+    areaManagerName: cleanStr(b.areaManagerName || b.area_manager_name, 120),
+    areaManagerMobile: cleanStr(b.areaManagerMobile || b.area_manager_mobile, 20),
+    nomineeName: cleanStr(b.nomineeName || b.nominee_name, 120),
+    about: cleanStr(b.about, 1000),
+    createdByAdmin: me.email || me.sub,
+    profileCompleted: true,
+    signupOnly: false,
+    timestamp: now,
+  };
+
+  const suffix = mobileDigits.slice(-6);
+  const customId = role === 'customer' ? ('CUST-' + suffix) : ('DK-PTR-' + suffix);
+  details.customId = customId;
+
+  await insertRow(c.env, 'users', {
+    id: uid,
+    email,
+    password_hash: passwordHash,
+    role,
+    name,
+    mobile,
+    kyc_completed: 0,
+    bank_details_completed: 0,
+    profile_completed: 1,
+    gender: details.gender,
+    dob: details.dob,
+    pan_number: details.panNumber,
+    alternate_mobile: details.alternateMobile,
+    company: details.company,
+    address: details.address,
+    office_address: details.officeAddress,
+    company_address: details.officeAddress,
+    current_experience: details.currentExp,
+    total_experience: details.totalExp,
+    segment: details.segment,
+    profession: details.profession,
+    partner_name: details.partnerName,
+    partner_mobile: details.partnerMobile,
+    gumasta_url: details.gumastaUrl,
+    id_card_url: details.idCardUrl,
+    manager_name: details.managerName,
+    manager_mobile: details.managerMobile,
+    area_manager_name: details.areaManagerName,
+    area_manager_mobile: details.areaManagerMobile,
+    nominee_name: details.nomineeName,
+    about: details.about,
+    custom_id: customId,
+    is_active: 1,
+    data: JSON.stringify(details),
+    created_at: now,
+    updated_at: now,
+  });
+
+  await insertRow(c.env, 'registrations', {
+    id: regId,
+    uid,
+    role,
+    status,
+    name,
+    mobile,
+    email,
+    gender: details.gender,
+    company: details.company,
+    address: details.address,
+    current_experience: details.currentExp,
+    total_experience: details.totalExp,
+    segment: details.segment,
+    profession: details.profession,
+    about: details.about,
+    partner_name: details.partnerName,
+    partner_mobile: details.partnerMobile,
+    gumasta_url: details.gumastaUrl,
+    id_card_url: details.idCardUrl,
+    manager_name: details.managerName,
+    manager_mobile: details.managerMobile,
+    area_manager_name: details.areaManagerName,
+    area_manager_mobile: details.areaManagerMobile,
+    nominee_name: details.nomineeName,
+    office_address: details.officeAddress,
+    data: JSON.stringify(details),
+    created_at: now,
+  });
+
+  const createdReg = await first(c.env, 'SELECT * FROM registrations WHERE id = ?', [regId]);
+  const out = rowToRegistration(createdReg);
+  out.partnerId = customId;
+  out.customId = customId;
+  return c.json({ success: true, id: regId, uid, partnerId: customId, registration: out }, 201);
+});
+
 app.put('/api/v1/registrations/:id', requireAdmin, async function (c) {
   await ensureUserSchema(c.env);
   const id = c.req.param('id');
@@ -3657,6 +3828,29 @@ registerAppFeatureRoutes(app, {
   auth,
   requireAdmin,
   readJson,
+});
+
+// ---------- CRM Attendance, Leaves (1 Paid Sick Leave/Month) & Automatic Salary Slips ----------
+registerHrAttendanceSalaryRoutes(app, {
+  requireAdmin,
+  requireStrictAdmin,
+  isStrictAdminUser,
+  verifyRequestUser: _verify,
+  signFileKey,
+  verifyFileKey,
+  readJson,
+  ensureUserSchema,
+});
+
+// ---------- Official Website Career Applications ----------
+registerCareerRoutes(app, {
+  requireAdmin,
+  requireStrictAdmin,
+  requirePrimaryAdmin,
+  checkClientIpBlocked,
+  extractCount,
+  readJson,
+  notifyAdmins,
 });
 
 export { WhatsappBroadcastSender, CrmChatRoom };

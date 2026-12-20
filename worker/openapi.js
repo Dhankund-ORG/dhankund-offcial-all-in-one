@@ -101,7 +101,22 @@ export const endpoints = [
   { method: 'POST', path: '/api/v1/crm-chat/rooms/{roomId}/messages', auth: 'admin', summary: 'Send a text or private media message in office chat' },
   { method: 'POST', path: '/api/v1/crm-chat/rooms/{roomId}/messages/{messageId}/react', auth: 'admin', summary: 'Toggle an emoji reaction on an office chat message' },
   { method: 'DELETE', path: '/api/v1/crm-chat/rooms/{roomId}/messages/{messageId}', auth: 'admin', summary: 'Delete an office chat message' },
-  { method: 'POST', path: '/api/v1/crm-chat/rooms/{roomId}/read', auth: 'admin', summary: 'Mark an office chat room as read' }
+  { method: 'POST', path: '/api/v1/crm-chat/rooms/{roomId}/read', auth: 'admin', summary: 'Mark an office chat room as read' },
+  { method: 'POST', path: '/api/v1/admin/registrations', auth: 'admin', summary: 'Create a new DSA, Banker, Connector, Partner, or Customer registration (admin only)' },
+  { method: 'POST', path: '/api/v1/attendance/mark', auth: 'admin', summary: 'Mark daily attendance (check-in/check-out/status) for CRM employees and admin' },
+  { method: 'GET', path: '/api/v1/attendance', auth: 'admin', summary: 'List attendance records (own for staff, all for admin)' },
+  { method: 'POST', path: '/api/v1/leaves', auth: 'admin', summary: 'Apply for leave including 1 Paid Sick Leave per month' },
+  { method: 'GET', path: '/api/v1/leaves', auth: 'admin', summary: 'List leave applications and Paid Sick Leave balance' },
+  { method: 'PATCH', path: '/api/v1/leaves/{id}/status', auth: 'admin', summary: 'Approve or reject leave request (admin only)' },
+  { method: 'GET', path: '/api/v1/salary/profiles', auth: 'admin', summary: 'List employee salary setup profiles (admin only)' },
+  { method: 'PUT', path: '/api/v1/salary/profiles/{employeeId}', auth: 'admin', summary: 'Set employee basic salary and date of joining (admin only)' },
+  { method: 'POST', path: '/api/v1/salary/slips/generate', auth: 'admin', summary: 'Auto-generate monthly salary slips from attendance (admin only)' },
+  { method: 'GET', path: '/api/v1/salary/slips', auth: 'admin', summary: 'List generated salary slips (all for admin, own only for staff)' },
+  { method: 'POST', path: '/api/v1/salary/slips/{id}/print-link', auth: 'admin', summary: 'Create short-lived signed printable link for a salary slip' },
+  { method: 'GET', path: '/api/v1/salary/slips/{id}/print', auth: false, summary: 'Render printable salary slip HTML (Bearer token or signed URL)' },
+  { method: 'POST', path: '/api/v1/career-applications', auth: false, summary: 'Submit a public job application with optional resume upload' },
+  { method: 'GET', path: '/api/v1/career-applications', auth: 'admin', summary: 'List job applications submitted via website Career page (admin only)' },
+  { method: 'PATCH', path: '/api/v1/career-applications/{id}/status', auth: 'admin', summary: 'Update career application status (admin only)' }
 ];
 
 export function routeIndex() {

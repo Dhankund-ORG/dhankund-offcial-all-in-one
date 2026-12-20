@@ -28,6 +28,7 @@ export const PUBLIC_DOWNLOAD_FILE_PREFIXES = ['one_pager_'];
 export const ADMIN_ONLY_DOWNLOAD_PREFIXES = [
   'daily_leads/',
   'crm_chat/',
+  'career_resumes/',
 ];
 
 const BLOCKED_CONTENT_TYPES = new Set([

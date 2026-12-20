@@ -831,3 +831,139 @@ CREATE TABLE IF NOT EXISTS app_promo_videos (
 );
 
 CREATE INDEX IF NOT EXISTS idx_app_promo_videos_active ON app_promo_videos (is_active, updated_at DESC);
+
+-- ============================================================
+-- CRM Attendance, Leaves (1 Paid Sick Leave / Month), Salary Setup & Slips
+-- Additive only: no existing table is altered destructively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS employee_attendance (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT,
+  employee_email TEXT,
+  employee_role TEXT,
+  attendance_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'present',
+  check_in_at TEXT,
+  check_out_at TEXT,
+  notes TEXT,
+  marked_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (employee_id, attendance_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_emp_attendance_date ON employee_attendance (attendance_date DESC);
+CREATE INDEX IF NOT EXISTS idx_emp_attendance_emp_date ON employee_attendance (employee_id, attendance_date DESC);
+
+CREATE TABLE IF NOT EXISTS employee_leaves (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT,
+  employee_email TEXT,
+  employee_role TEXT,
+  leave_type TEXT NOT NULL DEFAULT 'paid_sick',
+  is_paid INTEGER NOT NULL DEFAULT 1,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  days_count REAL NOT NULL DEFAULT 1,
+  reason TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reviewed_by TEXT,
+  reviewed_by_email TEXT,
+  reviewed_at TEXT,
+  review_remarks TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_emp_leaves_emp ON employee_leaves (employee_id, start_date DESC);
+CREATE INDEX IF NOT EXISTS idx_emp_leaves_status ON employee_leaves (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS employee_salary_profiles (
+  employee_id TEXT PRIMARY KEY,
+  employee_name TEXT,
+  employee_email TEXT,
+  employee_code TEXT,
+  designation TEXT,
+  basic_salary REAL NOT NULL DEFAULT 0,
+  hra REAL NOT NULL DEFAULT 0,
+  other_allowance REAL NOT NULL DEFAULT 0,
+  fixed_deductions REAL NOT NULL DEFAULT 0,
+  date_of_joining TEXT,
+  bank_name TEXT,
+  bank_account_number TEXT,
+  bank_ifsc TEXT,
+  pan_number TEXT,
+  updated_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS employee_salary_slips (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT,
+  employee_email TEXT,
+  employee_code TEXT,
+  designation TEXT,
+  date_of_joining TEXT,
+  year INTEGER NOT NULL,
+  month INTEGER NOT NULL,
+  period_label TEXT,
+  basic_salary REAL NOT NULL DEFAULT 0,
+  hra REAL NOT NULL DEFAULT 0,
+  other_allowance REAL NOT NULL DEFAULT 0,
+  fixed_deductions REAL NOT NULL DEFAULT 0,
+  total_days_in_month INTEGER NOT NULL DEFAULT 30,
+  eligible_days INTEGER NOT NULL DEFAULT 30,
+  present_days REAL NOT NULL DEFAULT 0,
+  half_days INTEGER NOT NULL DEFAULT 0,
+  weekly_off_days INTEGER NOT NULL DEFAULT 0,
+  paid_sick_leave_days REAL NOT NULL DEFAULT 0,
+  unpaid_leave_days REAL NOT NULL DEFAULT 0,
+  absent_days REAL NOT NULL DEFAULT 0,
+  payable_days REAL NOT NULL DEFAULT 0,
+  per_day_salary REAL NOT NULL DEFAULT 0,
+  gross_salary REAL NOT NULL DEFAULT 0,
+  attendance_deduction REAL NOT NULL DEFAULT 0,
+  total_deductions REAL NOT NULL DEFAULT 0,
+  net_salary REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'generated',
+  notes TEXT,
+  generated_by TEXT,
+  generated_by_email TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (employee_id, year, month)
+);
+
+CREATE INDEX IF NOT EXISTS idx_salary_slips_period ON employee_salary_slips (year DESC, month DESC);
+CREATE INDEX IF NOT EXISTS idx_salary_slips_emp ON employee_salary_slips (employee_id, year DESC, month DESC);
+
+-- ============================================================
+-- Official Website Career Job Applications
+-- Additive only: no existing table is altered destructively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS career_applications (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  mobile TEXT NOT NULL,
+  email TEXT NOT NULL,
+  city TEXT,
+  position TEXT NOT NULL,
+  experience TEXT,
+  current_ctc TEXT,
+  expected_ctc TEXT,
+  notice_period TEXT,
+  resume_url TEXT,
+  resume_filename TEXT,
+  cover_note TEXT,
+  status TEXT NOT NULL DEFAULT 'New',
+  remarks TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_career_apps_created ON career_applications (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_career_apps_status ON career_applications (status);
