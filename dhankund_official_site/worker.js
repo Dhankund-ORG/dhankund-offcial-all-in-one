@@ -180,17 +180,23 @@ ${opts.author ? `<meta name="author" content="${escapeHtml(opts.author)}" />` : 
     { href: "/blog", label: "Blog", key: "blog" },
     { href: "/about", label: "About Us", key: "about" },
     { href: "/career", label: "Career", key: "career" },
-    { href: "/contact", label: "Contact", key: "contact" },
-    { href: "/privacy", label: "Privacy Policy", key: "privacy" },
-    { href: "/terms", label: "Terms", key: "terms" },
   ];
 
+  const isContactGroup = opts.active === "contact" || opts.active === "privacy" || opts.active === "terms";
   const nav = navItems
     .map(
       (item) =>
         `<a href="${item.href}" class="${item.key === opts.active ? "nav-link active" : "nav-link"}">${item.label}</a>`,
     )
-    .join("");
+    .join("") +
+    `<div class="nav-dropdown">` +
+      `<a href="/contact" class="${isContactGroup ? "nav-link active" : "nav-link"}">Contact &#9662;</a>` +
+      `<div class="nav-dropdown-menu">` +
+        `<a href="/contact">Contact Us</a>` +
+        `<a href="/privacy">Privacy Policy</a>` +
+        `<a href="/terms">Terms &amp; Conditions</a>` +
+      `</div>` +
+    `</div>`;
 
   const html = `<!doctype html>
 <html lang="hi">
@@ -247,10 +253,15 @@ a { text-decoration:none; color:inherit; }
 .header-inner { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; max-width:1200px; margin:0 auto; }
 .brand { font-size:24px; font-weight:800; color:var(--primary); display:flex; align-items:center; gap:8px; }
 .brand .logo { background:var(--primary); color:#fff; padding:3px 8px; border-radius:8px; font-size:14px; letter-spacing:1px; }
-.nav { display:flex; gap:24px; font-weight:500; color:#334155; }
+.nav { display:flex; gap:24px; font-weight:500; color:#334155; align-items:center; }
 .nav-link { color:#334155; transition:color .15s; }
 .nav-link:hover { color:var(--accent); }
 .nav-link.active { color:var(--primary); font-weight:700; }
+.nav-dropdown { position:relative; display:inline-flex; align-items:center; }
+.nav-dropdown-menu { display:none; position:absolute; top:100%; right:0; min-width:190px; background:#fff; border:1px solid #e2e8f0; border-radius:12px; box-shadow:0 12px 28px rgba(15,23,42,0.12); padding:6px 0; z-index:60; }
+.nav-dropdown:hover .nav-dropdown-menu, .nav-dropdown:focus-within .nav-dropdown-menu { display:block; }
+.nav-dropdown-menu a { display:block; padding:9px 16px; font-size:14px; color:#334155; }
+.nav-dropdown-menu a:hover { background:#f8fafc; color:var(--primary); }
 .header-actions { display:flex; align-items:center; gap:12px; }
 .btn-primary { display:inline-flex; align-items:center; gap:6px; padding:9px 20px; border-radius:10px; font-weight:600; color:#fff; background:var(--primary); transition:all .2s; font-size:14px; }
 .btn-primary:hover { background:var(--primary-light); transform:translateY(-1px); box-shadow:0 4px 12px rgba(9,58,122,0.25); }

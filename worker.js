@@ -391,6 +391,7 @@ function loanColumnsRaw(b) {
     financial_verifications: b.financial_verifications
       ? (typeof b.financial_verifications === 'string' ? b.financial_verifications : JSON.stringify(b.financial_verifications))
       : null,
+    rejection_reason: b.rejection_reason != null ? (String(b.rejection_reason).trim().slice(0, 1000) || null) : null,
   };
 }
 
@@ -497,6 +498,7 @@ async function ensureLoanSchema(env) {
       if (!colNames.has('financial_verifications')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN financial_verifications TEXT');
       if (!colNames.has('is_multi_company_login')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN is_multi_company_login INTEGER NOT NULL DEFAULT 0');
       if (!colNames.has('additional_company_logins')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN additional_company_logins TEXT');
+      if (!colNames.has('rejection_reason')) await run(env, 'ALTER TABLE loan_applications ADD COLUMN rejection_reason TEXT');
       await run(env, 'CREATE INDEX IF NOT EXISTS idx_loans_lead_id ON loan_applications (lead_id)');
       await run(env, 'CREATE INDEX IF NOT EXISTS idx_loans_referrer ON loan_applications (referrer_id)');
     }
@@ -560,6 +562,9 @@ async function ensureReferralSchema(env) {
       }
       if (!colNames.has('document_url')) {
         await run(env, 'ALTER TABLE referrals ADD COLUMN document_url TEXT');
+      }
+      if (!colNames.has('rejection_reason')) {
+        await run(env, 'ALTER TABLE referrals ADD COLUMN rejection_reason TEXT');
       }
       await run(env, 'CREATE INDEX IF NOT EXISTS idx_referrals_lead_id ON referrals (lead_id)');
     }
@@ -2326,8 +2331,8 @@ app.get('/api/v1/overview', requireAdmin, async function (c) {
     all(c.env, 'SELECT id, status, loan_amount FROM loan_applications'),
     first(c.env,
       'SELECT COUNT(*) AS total_referrals, ' +
-      `(SELECT ${referralPayoutSumSql('earned')} FROM referrals) AS disbursed, ` +
-      `(SELECT ${referralPayoutSumSql('approved')} FROM referrals) AS pending_commission FROM referrals`),
+      `(SELECT ${referralPayoutSumSql(['earned', 'disbursed'])} FROM referrals) AS disbursed, ` +
+      `(SELECT ${referralPayoutSumSql(['approved', 'sanctioned'])} FROM referrals) AS pending_commission FROM referrals`),
   ]);
 
   const roleBreakdown = { dsa: 0, banker: 0, partner: 0, customer: 0 };
@@ -2880,7 +2885,7 @@ app.put('/api/v1/loans/:id', requireAdmin, async function (c) {
   await ensureLoanSchema(c.env);
   const id = c.req.param('id');
   const b = await readJson(c);
-  const existing = await first(c.env, 'SELECT lead_id, referral_id, referrer_id, referrer_name, financial_verifications, is_multi_company_login, additional_company_logins FROM loan_applications WHERE id = ?', [id]);
+  const existing = await first(c.env, 'SELECT lead_id, referral_id, referrer_id, referrer_name, financial_verifications, is_multi_company_login, additional_company_logins, rejection_reason FROM loan_applications WHERE id = ?', [id]);
   const cols = loanColumns(b);
   if (existing) {
     if (!cols.lead_id && existing.lead_id) cols.lead_id = existing.lead_id;
@@ -2898,6 +2903,9 @@ app.put('/api/v1/loans/:id', requireAdmin, async function (c) {
     }
     if (b.additional_company_logins === undefined && existing.additional_company_logins) {
       cols.additional_company_logins = existing.additional_company_logins;
+    }
+    if (b.rejection_reason === undefined && existing.rejection_reason) {
+      cols.rejection_reason = existing.rejection_reason;
     }
   }
   cols.updated_at = nowIso();
@@ -3091,7 +3099,28 @@ app.post('/api/v1/loans/:id/financial-fetch', requireAdmin, async function (c) {
     }, 502);
   }
 });
-app.patch('/api/v1/loans/:id/status', requireAdmin, async function (c) { const id = c.req.param('id'); const b = await readJson(c); await updateRow(c.env, 'loan_applications', 'id', id, { status: (b.status || 'Pending').toString(), updated_at: nowIso() }); return c.json({ success: true }); });
+app.patch('/api/v1/loans/:id/status', requireAdmin, async function (c) {
+  await ensureLoanSchema(c.env);
+  const id = c.req.param('id');
+  const b = await readJson(c);
+  const status = (b.status || 'Pending').toString().trim();
+  const isRejected = status.toLowerCase() === 'rejected';
+  const rawReason = b.rejection_reason !== undefined ? b.rejection_reason : b.reason;
+  const reason = rawReason != null ? String(rawReason).trim().slice(0, 1000) : '';
+  const patch = {
+    status: status,
+    updated_at: nowIso(),
+  };
+  if (isRejected) {
+    if (rawReason !== undefined) {
+      patch.rejection_reason = reason || null;
+    }
+  } else {
+    patch.rejection_reason = rawReason !== undefined ? (reason || null) : null;
+  }
+  await updateRow(c.env, 'loan_applications', 'id', id, patch);
+  return c.json({ success: true, status: status, rejection_reason: patch.rejection_reason ?? null });
+});
 app.delete('/api/v1/loans/:id', requireAdmin, requirePrimaryAdmin, async function (c) {
   const id = c.req.param('id');
   const existing = await first(c.env, 'SELECT id FROM loan_applications WHERE id = ?', [id]);
@@ -3122,7 +3151,25 @@ app.get('/api/v1/referrals', requireAdmin, async function (c) {
   });
   return c.json(boolify(mapped, ['consent_given']));
 });
-app.patch('/api/v1/referrals/:id/status', requireAdmin, async function (c) { const id = c.req.param('id'); const b = await readJson(c); await updateRow(c.env, 'referrals', 'id', id, { status: (b.status || 'Invited').toString() }); return c.json({ success: true }); });
+app.patch('/api/v1/referrals/:id/status', requireAdmin, async function (c) {
+  await ensureReferralSchema(c.env);
+  const id = c.req.param('id');
+  const b = await readJson(c);
+  const status = (b.status || 'Invited').toString().trim();
+  const isRejected = status.toLowerCase() === 'rejected';
+  const rawReason = b.rejection_reason !== undefined ? b.rejection_reason : b.reason;
+  const reason = rawReason != null ? String(rawReason).trim().slice(0, 1000) : '';
+  const patch = { status: status };
+  if (isRejected) {
+    if (rawReason !== undefined) {
+      patch.rejection_reason = reason || null;
+    }
+  } else {
+    patch.rejection_reason = rawReason !== undefined ? (reason || null) : null;
+  }
+  await updateRow(c.env, 'referrals', 'id', id, patch);
+  return c.json({ success: true, status: status, rejection_reason: patch.rejection_reason ?? null });
+});
 app.delete('/api/v1/referrals/:id', requireAdmin, requirePrimaryAdmin, async function (c) {
   const id = c.req.param('id');
   const existing = await first(c.env, 'SELECT id FROM referrals WHERE id = ?', [id]);

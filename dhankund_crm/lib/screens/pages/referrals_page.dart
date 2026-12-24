@@ -45,11 +45,11 @@ class _ReferralsPageState extends State<ReferralsPage> {
       int approved = 0;
 
       for (var ref in refs) {
-        final status = ref['status']?.toString().toLowerCase() ?? '';
-        if (status == 'earned') {
+        final status = ref['status']?.toString().trim().toLowerCase() ?? '';
+        if (status == 'earned' || status == 'disbursed') {
           disbursed += referralPayout(ref['estimated_amount']);
           earned++;
-        } else if (status == 'approved') {
+        } else if (status == 'approved' || status == 'sanctioned') {
           processing += referralPayout(ref['estimated_amount']);
           approved++;
         }
@@ -86,14 +86,111 @@ class _ReferralsPageState extends State<ReferralsPage> {
     return referrerId.substring(0, referrerId.length > 8 ? 8 : referrerId.length);
   }
 
-  Future<void> _updateStatus(String docId, String status) async {
+  static const List<String> _referralCaseStatuses = [
+    'Invited',
+    'Approved',
+    'Sanctioned',
+    'Disbursed',
+    'Earned',
+    'Rejected',
+    'Converted to Pipeline',
+  ];
+
+  static const List<String> _addReferralLoanTypes = [
+    'Personal Loan',
+    'Business Loan',
+    'Home Loan',
+    'Mortgage Loan',
+    'Car Loan',
+    'Commercial Vehicle Loan',
+    'Credit Card',
+    'Project Loan',
+  ];
+
+  Future<String?> _showReferralRejectionReasonDialog({
+    required String candidateName,
+    String initialReason = '',
+  }) async {
+    final ctrl = TextEditingController(text: initialReason);
+    final res = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.obsidianMedium,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.cancel_outlined, color: AppTheme.rubyRed),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Reject Referral Case — $candidateName',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: ResponsiveUtils.dialogWidth(ctx, 440),
+          child: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'Rejection Reason',
+              hintText: 'e.g. Low CIBIL, Not Eligible, Customer Not Interested...',
+              alignLabelWithHint: true,
+              filled: true,
+              fillColor: AppTheme.obsidianLight,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.rubyRed, foregroundColor: Colors.white),
+            child: const Text('Mark Rejected'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    return res;
+  }
+
+  Future<void> _updateStatus(
+    String docId,
+    String status, {
+    String candidateName = 'Referral Case',
+    String currentReason = '',
+  }) async {
+    String? rejectionReason;
+    if (status.toLowerCase() == 'rejected') {
+      final picked = await _showReferralRejectionReasonDialog(
+        candidateName: candidateName,
+        initialReason: currentReason,
+      );
+      if (picked == null) return;
+      rejectionReason = picked;
+    }
+
     setState(() => _isLoading = true);
     try {
-      await _apiService.updateReferralStatus(docId, status);
+      await _apiService.updateReferralStatus(
+        docId,
+        status,
+        rejectionReason: rejectionReason,
+      );
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Referral payout status marked as $status!'),
-          backgroundColor: status == 'Earned' ? AppTheme.emeraldGreen : (status == 'Approved' ? Colors.amber : AppTheme.textSecondary),
+          content: Text('Referral case status updated to $status!'),
+          backgroundColor: _getStatusColor(status),
         ),
       );
       _loadReferralData();
@@ -141,8 +238,14 @@ class _ReferralsPageState extends State<ReferralsPage> {
     switch ((raw ?? '').toString().trim().toLowerCase()) {
       case 'approved':
         return 'Approved';
+      case 'sanctioned':
+        return 'Sanctioned';
+      case 'disbursed':
+        return 'Disbursed';
       case 'earned':
         return 'Earned';
+      case 'rejected':
+        return 'Rejected';
       case 'converted to pipeline':
         return 'Converted to Pipeline';
       default:
@@ -591,11 +694,18 @@ class _ReferralsPageState extends State<ReferralsPage> {
   }
 
   Color _getStatusColor(String? status) {
-    switch (status?.toLowerCase()) {
+    switch (status?.trim().toLowerCase()) {
       case 'earned':
+      case 'disbursed':
         return AppTheme.emeraldGreen;
+      case 'sanctioned':
+        return Colors.indigo;
       case 'approved':
         return Colors.amber;
+      case 'rejected':
+        return AppTheme.rubyRed;
+      case 'converted to pipeline':
+        return AppTheme.royalGold;
       case 'invited':
       default:
         return AppTheme.textSecondary;
@@ -906,7 +1016,7 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                 value: loanType,
                                 dropdownColor: AppTheme.obsidianMedium,
                                 decoration: const InputDecoration(labelText: 'Target Loan Type'),
-                                items: ['Personal Loan', 'Business Loan', 'Home Loan', 'Car Loan', 'Gold Loan', 'Project Loan'].map((l) {
+                                items: _addReferralLoanTypes.map((l) {
                                   return DropdownMenuItem(value: l, child: Text(l));
                                 }).toList(),
                                 onChanged: (val) {
@@ -938,8 +1048,8 @@ class _ReferralsPageState extends State<ReferralsPage> {
   isExpanded: true,
                                 value: initialStatus,
                                 dropdownColor: AppTheme.obsidianMedium,
-                                decoration: const InputDecoration(labelText: 'Initial Payout Status'),
-                                items: ['Invited', 'Approved', 'Earned'].map((s) {
+                                decoration: const InputDecoration(labelText: 'Initial Case / Payout Status'),
+                                items: ['Invited', 'Approved', 'Sanctioned', 'Disbursed', 'Earned', 'Rejected'].map((s) {
                                   return DropdownMenuItem(value: s, child: Text(s));
                                 }).toList(),
                                 onChanged: (val) {
@@ -1162,12 +1272,19 @@ class _ReferralsPageState extends State<ReferralsPage> {
                           
                           double payoutReward = 0;
                           String payoutState = 'No Payout';
-                          if (status.toLowerCase() == 'earned') {
+                          final statusLower = status.trim().toLowerCase();
+                          if (statusLower == 'earned' || statusLower == 'disbursed') {
                             payoutReward = calculatedReward;
                             payoutState = 'Disbursed';
-                          } else if (status.toLowerCase() == 'approved') {
+                          } else if (statusLower == 'sanctioned') {
+                            payoutReward = calculatedReward;
+                            payoutState = 'Sanctioned';
+                          } else if (statusLower == 'approved') {
                             payoutReward = calculatedReward;
                             payoutState = 'Processing';
+                          } else if (statusLower == 'rejected') {
+                            payoutReward = 0;
+                            payoutState = 'Rejected';
                           }
 
                           return Card(
@@ -1255,6 +1372,21 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                             PartnerIdBadge(partnerId: (ref['referrer_partner_id'] ?? '').toString()),
                                           ],
                                         ),
+                                        if (statusLower == 'rejected' && (ref['rejection_reason'] ?? '').toString().trim().isNotEmpty) ...[
+                                          const SizedBox(height: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: AppTheme.rubyRed.withOpacity(0.08),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(color: AppTheme.rubyRed.withOpacity(0.3)),
+                                            ),
+                                            child: Text(
+                                              'Rejection Reason: ${ref['rejection_reason']}',
+                                              style: const TextStyle(fontSize: 11.5, color: AppTheme.rubyRed, fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -1305,15 +1437,17 @@ class _ReferralsPageState extends State<ReferralsPage> {
                                     dropdownColor: AppTheme.obsidianMedium,
                                     style: TextStyle(color: statusColor, fontWeight: FontWeight.bold),
                                     underline: Container(),
-                                    items: const [
-                                      DropdownMenuItem(value: 'Invited', child: Text('Invited')),
-                                      DropdownMenuItem(value: 'Approved', child: Text('Approved')),
-                                      DropdownMenuItem(value: 'Earned', child: Text('Earned')),
-                                      DropdownMenuItem(value: 'Converted to Pipeline', child: Text('Converted to Pipeline')),
-                                    ],
+                                    items: _referralCaseStatuses
+                                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                        .toList(),
                                     onChanged: (val) {
                                       if (val != null && val != _canonicalStatus(status)) {
-                                        _updateStatus(ref['id'], val);
+                                        _updateStatus(
+                                          ref['id'],
+                                          val,
+                                          candidateName: (ref['friend_name'] ?? 'Referral Case').toString(),
+                                          currentReason: (ref['rejection_reason'] ?? '').toString(),
+                                        );
                                       }
                                     },
                                   ),

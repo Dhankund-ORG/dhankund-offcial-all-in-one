@@ -54,6 +54,7 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
   late final TextEditingController _ref2AddressController;
   late final TextEditingController _loginCompanyController;
   late final TextEditingController _bankExecutiveController;
+  late final TextEditingController _rejectionReasonController;
 
   late String _loanType;
   late String _maritalStatus;
@@ -119,6 +120,7 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
 
     _loginCompanyController = TextEditingController(text: existing?['login_company_name']?.toString() ?? '');
     _bankExecutiveController = TextEditingController(text: existing?['bank_executive_name']?.toString() ?? '');
+    _rejectionReasonController = TextEditingController(text: existing?['rejection_reason']?.toString() ?? '');
 
     final rawType = existing?['loan_type']?.toString() ?? 'Personal Loan';
     _loanType = kLoanPipelineTypes.contains(rawType) ? rawType : 'Personal Loan';
@@ -406,6 +408,7 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
     _ref2AddressController.dispose();
     _loginCompanyController.dispose();
     _bankExecutiveController.dispose();
+    _rejectionReasonController.dispose();
     for (final map in _coAppControllers) {
       for (final ctrl in map.values) {
         ctrl.dispose();
@@ -1124,6 +1127,9 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
           itr3yAvailable: itr3yVal,
           modeOfSalary: modeOfSalaryVal,
           modeOfIncome: modeOfIncomeVal,
+          rejectionReason: _status.toLowerCase() == 'rejected'
+              ? _rejectionReasonController.text.trim()
+              : '',
         );
       } else {
         final created = await _apiService.createLoanApplication(
@@ -1166,6 +1172,9 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
           itr3yAvailable: itr3yVal,
           modeOfSalary: modeOfSalaryVal,
           modeOfIncome: modeOfIncomeVal,
+          rejectionReason: _status.toLowerCase() == 'rejected'
+              ? _rejectionReasonController.text.trim()
+              : '',
         );
         savedDocId = (created['id'] ?? '').toString();
         savedLeadId = (created['lead_id'] ?? '').toString();
@@ -1214,6 +1223,7 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
   @override
   Widget build(BuildContext context) {
     final referrerName = _selectedReferrerName;
+    final isMobile = ResponsiveUtils.isMobile(context);
 
     return Scaffold(
       backgroundColor: AppTheme.obsidianDark,
@@ -1221,6 +1231,7 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
         backgroundColor: AppTheme.obsidianMedium,
         elevation: 0.5,
         leading: IconButton(
+          tooltip: 'Back',
           icon: const Icon(Icons.arrow_back, color: AppTheme.textPrimary),
           onPressed: () => Navigator.of(context).pop(false),
         ),
@@ -1229,43 +1240,87 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
           children: [
             Text(
               _isEditMode ? 'Edit Lead Details' : 'Add New Loan Lead',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textPrimary),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 16 : 18, color: AppTheme.textPrimary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
             Text(
               _isEditMode && (_currentLeadId ?? '').isNotEmpty
                   ? 'Step 1 of 2 • LEAD ID: $_currentLeadId • Referrer: $referrerName'
                   : 'Step 1 of 2 • Enter Applicant, Documents & Co-Applicant Details',
               style: const TextStyle(fontSize: 11.5, color: AppTheme.royalGold, fontWeight: FontWeight.w600),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-            child: OutlinedButton.icon(
-              onPressed: _saving ? null : () => _saveLead(goToFinancialFetch: false),
-              icon: const Icon(Icons.save_outlined, size: 17),
-              label: Text(_isEditMode ? 'Save Lead' : 'Create Lead'),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-            child: ElevatedButton.icon(
-              onPressed: _saving ? null : () => _saveLead(goToFinancialFetch: true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.royalGold,
-                foregroundColor: Colors.white,
-              ),
-              icon: _saving
-                  ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Icon(Icons.arrow_forward, size: 17),
-              label: const Text('Next: Fetch CIBIL / Bank / ITR'),
-            ),
-          ),
-        ],
+        // On mobile Chrome, move Save Lead / Next to a SafeArea bottom bar so Back never collides with Save Lead.
+        actions: isMobile
+            ? null
+            : [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                  child: OutlinedButton.icon(
+                    onPressed: _saving ? null : () => _saveLead(goToFinancialFetch: false),
+                    icon: const Icon(Icons.save_outlined, size: 17),
+                    label: Text(_isEditMode ? 'Save Lead' : 'Create Lead'),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                  child: ElevatedButton.icon(
+                    onPressed: _saving ? null : () => _saveLead(goToFinancialFetch: true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.royalGold,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: _saving
+                        ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        : const Icon(Icons.arrow_forward, size: 17),
+                    label: const Text('Next: Fetch CIBIL / Bank / ITR'),
+                  ),
+                ),
+              ],
       ),
+      bottomNavigationBar: isMobile
+          ? SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: const BoxDecoration(
+                  color: AppTheme.obsidianMedium,
+                  border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _saving ? null : () => _saveLead(goToFinancialFetch: false),
+                        icon: const Icon(Icons.save_outlined, size: 16),
+                        label: Text(_isEditMode ? 'Save Lead' : 'Create Lead'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: _saving ? null : () => _saveLead(goToFinancialFetch: true),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.royalGold,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: _saving
+                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                            : const Icon(Icons.arrow_forward, size: 16),
+                        label: const Text('Next: Fetch'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : null,
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(isMobile ? 12 : 24),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1100),
@@ -1737,6 +1792,27 @@ class _LoanLeadFormPageState extends State<LoanLeadFormPage> {
                         if (val != null) setState(() => _status = val);
                       },
                     ),
+                    if (_status.toLowerCase() == 'rejected') ...[
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _rejectionReasonController,
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          labelText: 'Rejection Reason *',
+                          hintText: 'e.g. Low CIBIL, High FOIR, Document mismatch, Negative Property...',
+                          alignLabelWithHint: true,
+                          prefixIcon: const Icon(Icons.cancel_outlined, color: AppTheme.rubyRed),
+                          filled: true,
+                          fillColor: AppTheme.rubyRed.withOpacity(0.05),
+                        ),
+                        validator: (val) {
+                          if (_status.toLowerCase() == 'rejected' && (val == null || val.trim().isEmpty)) {
+                            return 'Please mention the reason for rejection';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     Row(
                       children: [

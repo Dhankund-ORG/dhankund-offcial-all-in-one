@@ -1,3 +1,4 @@
+import Link from "next/link";
 import ContactForm from "@/components/ContactForm";
 import { pageMetadata } from "@/lib/seo";
 
@@ -115,6 +116,50 @@ export default function Contact() {
                 Monday to Saturday, 10:00 AM – 6:30 PM IST. You can also send an
                 enquiry any time and we will respond on the next working day.
               </p>
+            </div>
+
+            <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
+              <h2 className="text-lg font-bold text-slate-900 mb-2">
+                Legal &amp; Policies
+              </h2>
+              <p className="text-sm text-slate-600 mb-4">
+                Review our data protection practices and service terms before
+                submitting your enquiry or partner application.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Link
+                  href="/privacy"
+                  className="flex items-center justify-between px-4 py-3 rounded-xl border border-slate-200 hover:border-primary hover:bg-blue-50/50 transition-colors"
+                >
+                  <div>
+                    <span className="block text-sm font-semibold text-slate-900">
+                      Privacy Policy
+                    </span>
+                    <span className="block text-xs text-slate-500">
+                      Data protection &amp; security
+                    </span>
+                  </div>
+                  <span className="text-primary font-bold" aria-hidden="true">
+                    &rarr;
+                  </span>
+                </Link>
+                <Link
+                  href="/terms"
+                  className="flex items-center justify-between px-4 py-3 rounded-xl border border-slate-200 hover:border-primary hover:bg-blue-50/50 transition-colors"
+                >
+                  <div>
+                    <span className="block text-sm font-semibold text-slate-900">
+                      Terms &amp; Conditions
+                    </span>
+                    <span className="block text-xs text-slate-500">
+                      Platform &amp; loan guidelines
+                    </span>
+                  </div>
+                  <span className="text-primary font-bold" aria-hidden="true">
+                    &rarr;
+                  </span>
+                </Link>
+              </div>
             </div>
           </div>
 

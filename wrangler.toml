@@ -16,6 +16,9 @@ binding = "DB"
 database_name = "dhankund-crm"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 
+[env.production.ai]
+binding = "AI"
+
 # WhatsApp Cloud API
 # Durable Object keeps a broadcast sending batches without holding one request
 # open; the cron restarts a campaign that stopped half way.

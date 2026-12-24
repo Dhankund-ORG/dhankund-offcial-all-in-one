@@ -123,6 +123,7 @@ CREATE TABLE IF NOT EXISTS loan_applications (
   mode_of_salary TEXT,
   mode_of_income TEXT,
   financial_verifications TEXT,
+  rejection_reason TEXT,
   submitted_at TEXT,
   updated_at TEXT
 );
@@ -140,6 +141,7 @@ CREATE TABLE IF NOT EXISTS referrals (
   document_url TEXT,
   consent_given INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'Invited',
+  rejection_reason TEXT,
   created_at TEXT
 );
 
@@ -967,3 +969,14 @@ CREATE TABLE IF NOT EXISTS career_applications (
 
 CREATE INDEX IF NOT EXISTS idx_career_apps_created ON career_applications (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_career_apps_status ON career_applications (status);
+
+-- ============================================================
+-- CRM Global Settings (e.g. Daily Leads First-Time Greeting Link)
+-- Additive only: no existing table is altered destructively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS crm_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT,
+  updated_by TEXT,
+  updated_at TEXT
+);

@@ -84,6 +84,159 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
     return empId;
   }
 
+  String _employeeAllottedMobile(Map<String, dynamic> lead) {
+    final directMob = (lead['assigned_to_mobile'] ?? '').toString().trim();
+    if (directMob.isNotEmpty) return directMob;
+    final empId = (lead['assigned_to'] ?? '').toString().trim();
+    if (empId.isNotEmpty) {
+      for (final e in _employees) {
+        if (e['id'].toString() == empId || (e['email'] ?? '').toString().toLowerCase() == empId.toLowerCase()) {
+          final mob = (e['mobile'] ?? '').toString().trim();
+          if (mob.isNotEmpty) return mob;
+        }
+      }
+    }
+    return (ApiClient.currentUserMobile ?? '').trim();
+  }
+
+  Future<void> _showEmployeeMobileAllotmentDialog() async {
+    if (!ApiClient.isPrimaryAdmin) return;
+    await _loadEmployees();
+    if (!mounted) return;
+    final allStaff = await _apiService.fetchCrmEmployees(includeAdmin: true).catchError((_) => _employees);
+    if (!mounted) return;
+    if (allStaff.isEmpty) {
+      _toast('No active CRM employees found.', error: true);
+      return;
+    }
+
+    final controllers = <String, TextEditingController>{};
+    for (final emp in allStaff) {
+      controllers[emp['id'].toString()] = TextEditingController(text: (emp['mobile'] ?? '').toString());
+    }
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppTheme.obsidianMedium,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.phone_android, color: AppTheme.royalGold),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Employee Mobile Number Allotment',
+                      style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    ),
+                    Text(
+                      'Allotted mobile numbers are automatically included in each employee\'s One-Click First-Time Greeting & WhatsApp message.',
+                      style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: ResponsiveUtils.dialogWidth(ctx, 520),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: allStaff.map((emp) {
+                  final id = emp['id'].toString();
+                  final name = (emp['name'] ?? 'Employee').toString();
+                  final email = (emp['email'] ?? '').toString();
+                  final desig = (emp['designation'] ?? 'Staff').toString();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: PolicyPalette.cardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$name ($desig)',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                          ),
+                          Text(email, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: controllers[id],
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Allotted Official Mobile Number',
+                              hintText: 'e.g. 9876543210',
+                              prefixIcon: Icon(Icons.phone_outlined, size: 17),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() => saving = true);
+                      try {
+                        for (final emp in allStaff) {
+                          final id = emp['id'].toString();
+                          final newMob = (controllers[id]?.text ?? '').trim();
+                          final oldMob = (emp['mobile'] ?? '').toString().trim();
+                          if (newMob != oldMob) {
+                            await _apiService.updateCrmEmployee(id, mobile: newMob);
+                          }
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadEmployees();
+                        await _loadLeads();
+                        _toast('Employee allotted mobile numbers saved!');
+                      } catch (e) {
+                        _toast('Failed to save mobile numbers: $e', error: true);
+                        if (ctx.mounted) setDialogState(() => saving = false);
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.save, size: 16),
+              label: const Text('Save Allotted Numbers'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    for (final c in controllers.values) {
+      c.dispose();
+    }
+  }
+
   @override
   void dispose() {
     _scrollController.removeListener(_onScrollChanged);
@@ -335,6 +488,9 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
 
           return AlertDialog(
             backgroundColor: AppTheme.obsidianMedium,
+            insetPadding: ResponsiveUtils.isMobile(ctx)
+                ? const EdgeInsets.symmetric(horizontal: 10, vertical: 14)
+                : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -745,6 +901,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
         builder: (_) => DailyLeadDetailPage(
           lead: lead,
           assignedEmployeeName: _employeeDisplayName(lead),
+          assignedEmployeeMobile: _employeeAllottedMobile(lead),
           onConvertedToLoanPipeline: widget.onConvertedToLoanPipeline,
         ),
       ),
@@ -1664,6 +1821,16 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                             ),
                             if (ApiClient.isPrimaryAdmin)
                               OutlinedButton.icon(
+                                onPressed: _showEmployeeMobileAllotmentDialog,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.emeraldGreen,
+                                  side: const BorderSide(color: AppTheme.emeraldGreen),
+                                ),
+                                icon: const Icon(Icons.phone_android_outlined, size: 18),
+                                label: Text(isMobile ? 'Allot Mobiles' : 'Allot Employee Mobiles'),
+                              ),
+                            if (ApiClient.isPrimaryAdmin)
+                              OutlinedButton.icon(
                                 onPressed: _isAssigning ? null : () => _showBulkAssignDialog(initialMode: 'round_robin'),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: PolicyPalette.primaryFg,
@@ -1999,22 +2166,37 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
         ),
         if (_showBackToFiltersBtn)
           Positioned(
-            right: 24,
-            bottom: 24,
-            child: FloatingActionButton.extended(
-              heroTag: 'daily_leads_back_to_filters',
-              onPressed: () {
-                _scrollController.animateTo(
-                  0,
-                  duration: const Duration(milliseconds: 350),
-                  curve: Curves.easeOutCubic,
-                );
-              },
-              backgroundColor: AppTheme.royalGold,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.filter_list, size: 18),
-              label: const Text('Filters & Top', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
+            right: isMobile ? 12 : 24,
+            bottom: isMobile ? 12 : 24,
+            child: isMobile
+                ? FloatingActionButton.small(
+                    heroTag: 'daily_leads_back_to_filters',
+                    tooltip: 'Back to Filters & Top',
+                    onPressed: () {
+                      _scrollController.animateTo(
+                        0,
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeOutCubic,
+                      );
+                    },
+                    backgroundColor: AppTheme.royalGold,
+                    foregroundColor: Colors.white,
+                    child: const Icon(Icons.vertical_align_top, size: 20),
+                  )
+                : FloatingActionButton.extended(
+                    heroTag: 'daily_leads_back_to_filters',
+                    onPressed: () {
+                      _scrollController.animateTo(
+                        0,
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeOutCubic,
+                      );
+                    },
+                    backgroundColor: AppTheme.royalGold,
+                    foregroundColor: Colors.white,
+                    icon: const Icon(Icons.filter_list, size: 18),
+                    label: const Text('Filters & Top', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
           ),
       ],
     );
