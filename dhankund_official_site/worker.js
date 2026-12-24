@@ -180,6 +180,7 @@ ${opts.author ? `<meta name="author" content="${escapeHtml(opts.author)}" />` : 
     { href: "/blog", label: "Blog", key: "blog" },
     { href: "/about", label: "About Us", key: "about" },
     { href: "/career", label: "Career", key: "career" },
+    { href: "/work-from-home", label: "Work From Home", key: "wfh" },
   ];
 
   const isContactGroup = opts.active === "contact" || opts.active === "privacy" || opts.active === "terms";
@@ -787,6 +788,7 @@ async function renderSitemap(request) {
     { loc: `${siteUrl}/about`, lastmod: todayIso, priority: "0.9", changefreq: "weekly" },
     { loc: `${siteUrl}/blog`, lastmod: todayIso, priority: "0.9", changefreq: "hourly" },
     { loc: `${siteUrl}/career`, lastmod: todayIso, priority: "0.8", changefreq: "weekly" },
+    { loc: `${siteUrl}/work-from-home`, lastmod: todayIso, priority: "0.95", changefreq: "daily" },
     { loc: `${siteUrl}/partner`, lastmod: todayIso, priority: "0.8", changefreq: "weekly" },
     { loc: `${siteUrl}/contact`, lastmod: todayIso, priority: "0.8", changefreq: "monthly" },
     { loc: `${siteUrl}/privacy`, priority: "0.5", changefreq: "yearly" },

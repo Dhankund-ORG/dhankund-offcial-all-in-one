@@ -980,3 +980,60 @@ CREATE TABLE IF NOT EXISTS crm_settings (
   updated_by TEXT,
   updated_at TEXT
 );
+
+-- ============================================================
+-- Work From Home (WFH) Job & Partner Portal
+-- Additive only: no existing table is altered destructively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS wfh_profiles (
+  user_id TEXT PRIMARY KEY,
+  work_mode TEXT NOT NULL DEFAULT 'job',
+  wfh_code TEXT NOT NULL UNIQUE,
+  city TEXT,
+  state TEXT,
+  pincode TEXT,
+  qualification TEXT,
+  photo_url TEXT,
+  designation TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  joined_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wfh_profiles_mode ON wfh_profiles (work_mode, joined_at DESC);
+
+CREATE TABLE IF NOT EXISTS wfh_attendance (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  attendance_date TEXT NOT NULL,
+  check_in_at TEXT,
+  check_out_at TEXT,
+  status TEXT NOT NULL DEFAULT 'present',
+  work_summary TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (user_id, attendance_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_wfh_attendance_user_date ON wfh_attendance (user_id, attendance_date DESC);
+
+CREATE TABLE IF NOT EXISTS wfh_leads (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  lead_name TEXT NOT NULL,
+  mobile_no TEXT NOT NULL,
+  city TEXT,
+  loan_type TEXT NOT NULL DEFAULT 'Personal Loan',
+  loan_amount TEXT,
+  source TEXT DEFAULT 'Local Area',
+  status TEXT NOT NULL DEFAULT 'New',
+  next_followup_at TEXT,
+  notes TEXT,
+  referred_referral_id TEXT,
+  referred_lead_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wfh_leads_user_created ON wfh_leads (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_wfh_leads_status ON wfh_leads (user_id, status);

@@ -43,6 +43,7 @@ export default function Footer() {
             <li><Link href="/blog" className="hover:text-white transition-colors">Blog</Link></li>
             <li><Link href="/about" className="hover:text-white transition-colors">About Us</Link></li>
             <li><Link href="/career" className="hover:text-white transition-colors">Career</Link></li>
+            <li><Link href="/work-from-home" className="hover:text-white transition-colors font-semibold text-emerald-300">Work From Home Job &amp; Partner</Link></li>
             <li><Link href="/partner" className="hover:text-white transition-colors">Partner Login (DSA / Banker / Connector)</Link></li>
             <li><Link href="/contact" className="hover:text-white transition-colors">Contact</Link></li>
             <li>
