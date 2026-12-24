@@ -110,7 +110,7 @@ test('Official Website integrates /work-from-home for Google Jobs, AI discovery 
   assert.match(llmsTxt, /Mortgage Loan \(LAP\): 0\.60%/);
 
   assert.match(wfhPageSrc, /"@type":\s*"JobPosting"/);
-  assert.match(wfhPageSrc, /"jobLocationType":\s*"TELECOMMUTE"/);
+  assert.match(wfhPageSrc, /jobLocationType:\s*"TELECOMMUTE"/);
   assert.match(wfhPageSrc, /"@type":\s*"FAQPage"/);
   assert.match(navbarSrc, /\/work-from-home/);
   assert.match(footerSrc, /\/work-from-home/);
