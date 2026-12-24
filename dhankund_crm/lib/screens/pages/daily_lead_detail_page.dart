@@ -808,7 +808,7 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
                               icon: _sendingWaApi
                                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                                   : const Icon(Icons.send, size: 17),
-                              label: Text(_sendingWaApi ? 'Sending...' : 'Send via CRM WhatsApp API'),
+                              label: Text(_sendingWaApi ? 'Sending...' : 'Send First-Time Greeting (CRM WhatsApp)'),
                             ),
                             if (mobile.isNotEmpty)
                               OutlinedButton.icon(
