@@ -31,11 +31,15 @@ class DocumentPreviewResult {
 class CloudflareR2Service {
   String get baseUrl => ApiClient.baseUrl;
 
-  Future<String?> uploadDocument(String fileName, Uint8List fileBytes) async {
+  Future<String?> uploadDocument(
+    String fileName,
+    Uint8List fileBytes, {
+    String contentType = 'application/octet-stream',
+  }) async {
     try {
       final uri = Uri.parse(baseUrl + '/api/v1/upload?filename=' + Uri.encodeQueryComponent(fileName));
       final headers = <String, String>{
-        'Content-Type': 'application/octet-stream',
+        'Content-Type': contentType,
         if (ApiClient.token != null) 'Authorization': 'Bearer ' + ApiClient.token!,
       };
       final response = await http.post(uri, headers: headers, body: fileBytes);

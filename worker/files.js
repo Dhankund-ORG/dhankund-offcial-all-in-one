@@ -84,8 +84,12 @@ const EXTENSION_CONTENT_TYPES = {
 export function inferContentType(key, provided) {
   const ct = String(provided || '').split(';')[0].trim().toLowerCase();
   if (ct && ct !== 'application/octet-stream') return ct;
-  const parts = normalizeFileKey(key).split('.');
+  const normalized = normalizeFileKey(key);
+  const parts = normalized.split('.');
   const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
+  if (ext === 'webm' && normalized.startsWith('app_videos/')) {
+    return 'video/webm';
+  }
   return EXTENSION_CONTENT_TYPES[ext] || 'application/octet-stream';
 }
 

@@ -23,14 +23,31 @@ export function referralPayout(amount) {
 }
 
 // Same rule as SQL, so the overview totals stay a single round trip instead of
-// loading every referral row into the Worker. Only the fixed slab constants are
-// interpolated, never user input.
-export function referralPayoutSumSql(status) {
+// loading every referral row into the Worker. Only the fixed slab constants and
+// allowlisted status names are interpolated, never user input.
+const ALLOWED_PAYOUT_STATUSES = new Set([
+  'invited',
+  'approved',
+  'sanctioned',
+  'disbursed',
+  'earned',
+  'rejected',
+  'converted to pipeline',
+]);
+
+export function referralPayoutSumSql(statusOrList) {
+  const statuses = (Array.isArray(statusOrList) ? statusOrList : [statusOrList])
+    .map(function (s) { return String(s || '').trim().toLowerCase(); })
+    .filter(function (s) { return ALLOWED_PAYOUT_STATUSES.has(s); });
+  if (!statuses.length) return '0';
   const amount = "CAST(REPLACE(COALESCE(estimated_amount, ''), ',', '') AS REAL)";
   let payout = '0';
   for (let i = REFERRAL_PAYOUT_SLABS.length - 1; i >= 0; i -= 1) {
     const slab = REFERRAL_PAYOUT_SLABS[i];
     payout = `CASE WHEN ${amount} >= ${slab.min} THEN ${amount} * ${slab.rate.toFixed(4)} ELSE ${payout} END`;
   }
-  return `COALESCE(SUM(CASE WHEN lower(status) = '${status}' THEN (${payout}) ELSE 0 END), 0)`;
+  const condition = statuses.length === 1
+    ? `lower(status) = '${statuses[0]}'`
+    : `lower(status) IN (${statuses.map(function (s) { return `'${s}'`; }).join(', ')})`;
+  return `COALESCE(SUM(CASE WHEN ${condition} THEN (${payout}) ELSE 0 END), 0)`;
 }

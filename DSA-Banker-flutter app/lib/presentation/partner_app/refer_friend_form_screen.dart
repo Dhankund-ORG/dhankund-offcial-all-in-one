@@ -22,7 +22,17 @@ class _ReferFriendFormScreenState extends State<ReferFriendFormScreen> {
   bool _consentGiven = false;
   bool _isLoading = false;
   final List<String> _relationships = ['Friend', 'Colleague', 'Family', 'Relative', 'Neighbor', 'Acquaintance'];
-  final List<String> _loanTypes = ['Personal Loan', 'Business Loan', 'Home Loan', 'Auto Loan', 'Credit Card', 'Other'];
+  final List<String> _loanTypes = [
+    'Personal Loan',
+    'Business Loan',
+    'Home Loan',
+    'Mortgage Loan',
+    'Car Loan',
+    'Commercial Vehicle Loan',
+    'Credit Card',
+    'Project Loan',
+    'Other',
+  ];
 
   @override
   void dispose() {

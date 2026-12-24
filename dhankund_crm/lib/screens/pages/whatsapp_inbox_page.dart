@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../theme/app_theme.dart';
 import '../../utils/responsive_utils.dart';
@@ -23,6 +24,7 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _composerController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  late final FocusNode _composerFocusNode;
 
   List<WaThread> _threads = [];
   WaThread? _selected;
@@ -38,6 +40,20 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
   @override
   void initState() {
     super.initState();
+    _composerFocusNode = FocusNode(
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+          if (HardwareKeyboard.instance.isShiftPressed) {
+            return KeyEventResult.ignored;
+          }
+          _sendText();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    );
     _loadThreads();
     _poll = Timer.periodic(const Duration(seconds: 20), (_) {
       if (!mounted) return;
@@ -50,6 +66,7 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
   void dispose() {
     _poll?.cancel();
     _searchDebounce?.cancel();
+    _composerFocusNode.dispose();
     _searchController.dispose();
     _composerController.dispose();
     _scrollController.dispose();
@@ -645,12 +662,16 @@ class _WhatsappInboxPageState extends State<WhatsappInboxPage> {
               Expanded(
                 child: TextField(
                   controller: _composerController,
+                  focusNode: _composerFocusNode,
                   enabled: !disabled,
                   minLines: 1,
                   maxLines: 4,
-                  textInputAction: TextInputAction.newline,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _sendText(),
                   decoration: InputDecoration(
-                    hintText: disabled ? 'Free text is closed — use a template' : 'Type a message',
+                    hintText: disabled
+                        ? 'Free text is closed — use a template'
+                        : 'Type a message (Press Enter to send, Shift+Enter for new line)',
                     hintStyle: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                     filled: true,
                     fillColor: AppTheme.obsidianLight,

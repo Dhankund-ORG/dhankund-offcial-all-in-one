@@ -55,6 +55,286 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    (function () {
+      function parseHexColor(raw, fallback) {
+        var s = String(raw || '').trim();
+        if (/^0xFF[0-9a-fA-F]{6}$/.test(s)) return '#' + s.slice(4);
+        if (/^#[0-9a-fA-F]{6}$/.test(s)) return s;
+        return fallback || '#093A7A';
+      }
+
+      function loadImageSafe(url) {
+        return new Promise(function (resolve) {
+          if (!url) return resolve(null);
+          var img = new Image();
+          img.crossOrigin = 'anonymous';
+          var done = false;
+          var finish = function (val) {
+            if (done) return;
+            done = true;
+            resolve(val);
+          };
+          img.onload = function () { finish(img); };
+          img.onerror = function () { finish(null); };
+          setTimeout(function () { finish(null); }, 8000);
+          img.src = url;
+        });
+      }
+
+      function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
+        var words = String(text || '').trim().split(/\s+/);
+        var line = '';
+        var lines = [];
+        for (var i = 0; i < words.length; i++) {
+          var test = line ? line + ' ' + words[i] : words[i];
+          if (ctx.measureText(test).width > maxWidth && line) {
+            lines.push(line);
+            line = words[i];
+            if (lines.length >= maxLines - 1) break;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+        for (var j = 0; j < lines.length; j++) {
+          ctx.fillText(lines[j], x, y + j * lineHeight);
+        }
+        return lines.length;
+      }
+
+      function drawCoverImage(ctx, img, w, h, zoom, panX, panY) {
+        var iw = img.naturalWidth || img.width || w;
+        var ih = img.naturalHeight || img.height || h;
+        var scale = Math.max(w / iw, h / ih) * zoom;
+        var dw = iw * scale;
+        var dh = ih * scale;
+        var dx = (w - dw) / 2 + panX;
+        var dy = (h - dh) / 2 + panY;
+        ctx.drawImage(img, dx, dy, dw, dh);
+      }
+
+      window.dhankundRenderBannerPng = async function (configJson) {
+        var cfg = typeof configJson === 'string' ? JSON.parse(configJson) : (configJson || {});
+        var w = 1200;
+        var h = 480;
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        var primary = parseHexColor(cfg.color_hex, '#093A7A');
+        var accent = parseHexColor(cfg.accent_hex, '#D4AF37');
+        var img = await loadImageSafe(cfg.image_url);
+
+        var bg = ctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, primary);
+        bg.addColorStop(1, '#0F172A');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (img) {
+          drawCoverImage(ctx, img, w, h, 1.02, 0, 0);
+          var overlay = ctx.createLinearGradient(0, 0, w, 0);
+          overlay.addColorStop(0, 'rgba(9, 24, 52, 0.90)');
+          overlay.addColorStop(0.62, 'rgba(9, 24, 52, 0.65)');
+          overlay.addColorStop(1, 'rgba(9, 24, 52, 0.25)');
+          ctx.fillStyle = overlay;
+          ctx.fillRect(0, 0, w, h);
+        }
+
+        // Brand badge
+        ctx.fillStyle = accent;
+        ctx.fillRect(56, 48, 8, 56);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
+        ctx.fillText('DHANKUND GLOBAL PRIVATE LIMITED', 78, 72);
+        ctx.fillStyle = accent;
+        ctx.font = '600 15px system-ui, -apple-system, Segoe UI, sans-serif';
+        ctx.fillText('ALL-INDIA LOANS  •  50+ PARTNER BANKS & NBFCs', 78, 98);
+
+        // Headline & subtitle
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 50px system-ui, -apple-system, Segoe UI, sans-serif';
+        var used = drawWrappedText(ctx, cfg.title || 'Special Loan Offer', 56, 180, 760, 58, 2);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.font = '500 24px system-ui, -apple-system, Segoe UI, sans-serif';
+        drawWrappedText(ctx, cfg.subtitle || 'Fast Approval • Lowest Interest Rates', 56, 180 + used * 58 + 20, 740, 34, 2);
+
+        // CTA Pill
+        var ctaText = cfg.cta || 'Apply Now • 9669084666';
+        ctx.font = '700 22px system-ui, -apple-system, Segoe UI, sans-serif';
+        var pillW = Math.min(540, ctx.measureText(ctaText).width + 56);
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.roundRect(56, 376, pillW, 56, 28);
+        ctx.fill();
+        ctx.fillStyle = '#0F172A';
+        ctx.fillText(ctaText, 84, 412);
+
+        var dataUrl = canvas.toDataURL('image/png');
+        return JSON.stringify({
+          base64: dataUrl.split(',')[1] || '',
+          ext: 'png',
+          mime: 'image/png'
+        });
+      };
+
+      window.dhankundRenderPromoVideo = async function (configJson) {
+        var cfg = typeof configJson === 'string' ? JSON.parse(configJson) : (configJson || {});
+        if (typeof MediaRecorder === 'undefined') {
+          throw new Error('MediaRecorder is not supported in this browser. Please use Chrome or Edge.');
+        }
+        var w = 1280;
+        var h = 720;
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+
+        var primary = parseHexColor(cfg.color_hex, '#093A7A');
+        var accent = parseHexColor(cfg.accent_hex, '#D4AF37');
+        var rawScenes = Array.isArray(cfg.scenes) && cfg.scenes.length ? cfg.scenes : [
+          { headline: cfg.title || 'Dhankund Loan Offer', subtext: cfg.subtitle || 'Fast Approval • 50+ Banks', image_url: cfg.image_url }
+        ];
+        var loadedImgs = await Promise.all(rawScenes.map(function (s) { return loadImageSafe(s.image_url); }));
+
+        var mimeCandidates = [
+          { mime: 'video/mp4;codecs=avc1.42E01E', ext: 'mp4' },
+          { mime: 'video/mp4', ext: 'mp4' },
+          { mime: 'video/webm;codecs=vp9', ext: 'webm' },
+          { mime: 'video/webm;codecs=vp8', ext: 'webm' },
+          { mime: 'video/webm', ext: 'webm' }
+        ];
+        var chosen = { mime: 'video/webm', ext: 'webm' };
+        for (var i = 0; i < mimeCandidates.length; i++) {
+          if (MediaRecorder.isTypeSupported(mimeCandidates[i].mime)) {
+            chosen = mimeCandidates[i];
+            break;
+          }
+        }
+
+        var stream = canvas.captureStream(24);
+        var recorder = new MediaRecorder(stream, {
+          mimeType: chosen.mime,
+          videoBitsPerSecond: 2400000
+        });
+        var chunks = [];
+        recorder.ondataavailable = function (e) {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+
+        var perSceneMs = 2800;
+        var totalMs = perSceneMs * rawScenes.length;
+
+        function renderFrame(elapsedMs) {
+          var idx = Math.min(rawScenes.length - 1, Math.floor(elapsedMs / perSceneMs));
+          var localT = Math.min(1, (elapsedMs - idx * perSceneMs) / perSceneMs);
+          var scene = rawScenes[idx];
+          var img = loadedImgs[idx];
+
+          var bg = ctx.createLinearGradient(0, 0, w, h);
+          bg.addColorStop(0, primary);
+          bg.addColorStop(1, '#0B132B');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, w, h);
+
+          if (img) {
+            var zoom = 1.0 + localT * 0.10;
+            var panX = (idx % 2 === 0 ? -1 : 1) * (localT - 0.5) * 32;
+            drawCoverImage(ctx, img, w, h, zoom, panX, 0);
+          }
+
+          var scrim = ctx.createLinearGradient(0, 0, 0, h);
+          scrim.addColorStop(0, 'rgba(9, 20, 44, 0.55)');
+          scrim.addColorStop(0.55, 'rgba(9, 20, 44, 0.45)');
+          scrim.addColorStop(1, 'rgba(9, 20, 44, 0.92)');
+          ctx.fillStyle = scrim;
+          ctx.fillRect(0, 0, w, h);
+
+          // Top brand bar
+          ctx.fillStyle = accent;
+          ctx.fillRect(64, 48, 8, 52);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 24px system-ui, -apple-system, Segoe UI, sans-serif';
+          ctx.fillText('DHANKUND GLOBAL PRIVATE LIMITED', 88, 72);
+          ctx.fillStyle = accent;
+          ctx.font = '600 16px system-ui, -apple-system, Segoe UI, sans-serif';
+          ctx.fillText('CORPORATE DSA  •  50+ PARTNER BANKS & NBFCs', 88, 96);
+
+          // Animated fade-in slide-up text block
+          var alpha = Math.min(1, localT * 3.5);
+          var slideY = (1 - Math.min(1, localT * 3.5)) * 28;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 58px system-ui, -apple-system, Segoe UI, sans-serif';
+          var headLines = drawWrappedText(ctx, scene.headline || cfg.title || 'Dhankund Offer', 64, 420 + slideY, w - 128, 68, 2);
+
+          ctx.fillStyle = 'rgba(255,255,255,0.92)';
+          ctx.font = '500 28px system-ui, -apple-system, Segoe UI, sans-serif';
+          drawWrappedText(ctx, scene.subtext || cfg.subtitle || '', 64, 420 + headLines * 68 + 18 + slideY, w - 160, 38, 2);
+
+          // Footer CTA pill
+          var ctaText = cfg.cta || 'Apply on Dhankund App • 9669084666';
+          ctx.font = '700 24px system-ui, -apple-system, Segoe UI, sans-serif';
+          var pillW = Math.min(680, ctx.measureText(ctaText).width + 64);
+          ctx.fillStyle = accent;
+          ctx.beginPath();
+          ctx.roundRect(64, 616, pillW, 56, 28);
+          ctx.fill();
+          ctx.fillStyle = '#0F172A';
+          ctx.fillText(ctaText, 96, 652);
+          ctx.restore();
+
+          // Progress bar along bottom
+          var pct = Math.min(1, elapsedMs / totalMs);
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.fillRect(0, h - 8, w, 8);
+          ctx.fillStyle = accent;
+          ctx.fillRect(0, h - 8, w * pct, 8);
+        }
+
+        return await new Promise(function (resolve, reject) {
+          recorder.onerror = function (err) {
+            reject(new Error('Video recording failed: ' + (err && err.error ? err.error.message : 'unknown error')));
+          };
+          recorder.onstop = function () {
+            var blob = new Blob(chunks, { type: chosen.mime });
+            var reader = new FileReader();
+            reader.onloadend = function () {
+              var res = String(reader.result || '');
+              var b64 = res.indexOf(',') >= 0 ? res.split(',')[1] : res;
+              resolve(JSON.stringify({
+                base64: b64,
+                ext: chosen.ext,
+                mime: chosen.mime.split(';')[0]
+              }));
+            };
+            reader.onerror = function () { reject(new Error('Failed to read generated video bytes.')); };
+            reader.readAsDataURL(blob);
+          };
+
+          recorder.start(250);
+          var startedAt = performance.now();
+          function tick(now) {
+            var elapsed = now - startedAt;
+            renderFrame(elapsed);
+            if (elapsed < totalMs) {
+              requestAnimationFrame(tick);
+            } else {
+              renderFrame(totalMs);
+              setTimeout(function () {
+                if (recorder.state !== 'inactive') recorder.stop();
+              }, 120);
+            }
+          }
+          requestAnimationFrame(tick);
+        });
+      };
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

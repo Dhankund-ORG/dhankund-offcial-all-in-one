@@ -179,6 +179,175 @@ export function buildGroundedLoanReply(rawQuestion, options = {}) {
     : `Hello! I am **Dhankund AI Loan Assistant**.\nAsk me anything about loans, such as:\n• **Personal, Business, Home, Mortgage (LAP), Car & CV Loan** eligibility & rates\n• **Required Documents** for any loan category\n• **CIBIL Score**, **FOIR**, **LTV**, and **EMI** guidance\n• Specific **Bank Policies** (e.g., HDFC, ICICI, SBI, Axis)\n• **Dhankund DSA / Banker / Connector** codes, KYC & payout help\n\nFor direct assistance call **9669084666** or email **info@dhankund.com**.`;
 }
 
+const CREATIVE_PALETTES = {
+  corporate_gold: { colorHex: '0xFF093A7A', accentHex: '0xFFD4AF37', visualTone: 'luxury corporate navy blue and metallic gold fintech style' },
+  festive_offer: { colorHex: '0xFFD63031', accentHex: '0xFFFFB703', visualTone: 'vibrant festive Indian celebration lighting warm gold and crimson style' },
+  emerald_growth: { colorHex: '0xFF27AE60', accentHex: '0xFF093A7A', visualTone: 'fresh modern emerald green and clean white financial prosperity style' },
+  royal_purple: { colorHex: '0xFF6C5CE7', accentHex: '0xFFFFD166', visualTone: 'sleek contemporary royal purple and indigo digital banking gradient style' },
+};
+
+function sanitizeColorHex(raw, fallback) {
+  const s = String(raw || '').trim();
+  if (/^0xFF[0-9A-Fa-f]{6}$/.test(s)) return s;
+  if (/^#[0-9A-Fa-f]{6}$/.test(s)) return '0xFF' + s.slice(1).toUpperCase();
+  return fallback || '0xFF093A7A';
+}
+
+export function buildFallbackCreativePlan(rawPrompt, options = {}) {
+  const prompt = String(rawPrompt || '').trim();
+  const lang = String(options.lang || 'en').trim().toLowerCase();
+  const styleKey = CREATIVE_PALETTES[options.style] ? options.style : 'corporate_gold';
+  const palette = CREATIVE_PALETTES[styleKey];
+  const isHindi = lang === 'hi' || /[\u0900-\u097F]/.test(prompt);
+
+  const cleanTopic = prompt.replace(/\s+/g, ' ').slice(0, 80);
+  const ql = prompt.toLowerCase();
+  let productLabel = isHindi ? 'तुरंत लोन ऑफर' : 'Instant Loan Offer';
+  let highlight = isHindi ? 'कम ब्याज दर • त्वरित स्वीकृति • 50+ बैंक व NBFC' : 'Lowest Interest Rates • Fast Approval • 50+ Banks & NBFCs';
+  if (/home|housing|flat|ghar|होम|गृह/i.test(ql)) {
+    productLabel = isHindi ? 'होम लोन स्पेशल ऑफर' : 'Special Home Loan Offer';
+    highlight = isHindi ? 'सपनों का घर अब आसान किस्तों और तेज़ स्वीकृति के साथ' : 'Own your dream home with low EMIs & fast doorstep approval';
+  } else if (/business|msme|vyapar|बिजनेस|बिज़नेस|व्यापार/i.test(ql)) {
+    productLabel = isHindi ? 'बिज़नेस लोन ग्रोथ ऑफर' : 'Business Loan Growth Offer';
+    highlight = isHindi ? 'बिना गारंटी ₹75 लाख तक — अपने व्यापार को दें नई उड़ान' : 'Up to ₹75 Lakh unsecured funding to scale your business fast';
+  } else if (/mortgage|lap|property|मॉर्गेज|प्रॉपर्टी/i.test(ql)) {
+    productLabel = isHindi ? 'मॉर्गेज लोन (LAP) ऑफर' : 'Mortgage Loan (LAP) Offer';
+    highlight = isHindi ? 'प्रॉपर्टी पर अधिकतम लोन राशि और आकर्षक ब्याज दर' : 'Unlock maximum property value with flexible 15–20 year tenure';
+  } else if (/personal|salaried|पर्सनल/i.test(ql)) {
+    productLabel = isHindi ? 'इंस्टेंट पर्सनल लोन ऑफर' : 'Instant Personal Loan Offer';
+    highlight = isHindi ? 'न्यूनतम दस्तावेज़ों में तेज़ प्रोसेसिंग और सीधी बैंक ट्रांसफर' : 'Minimal documentation, rapid approval & direct bank disbursal';
+  } else if (/car|vehicle|commercial|कार|वाहन|कमर्शियल/i.test(ql)) {
+    productLabel = isHindi ? 'कार एवं कमर्शियल व्हीकल लोन' : 'Car & Commercial Vehicle Loan';
+    highlight = isHindi ? 'नई और पुरानी गाड़ियों पर आसान फाइनेंस और तेज़ मंजूरी' : 'Fast financing on new & used cars and commercial vehicles';
+  } else if (/credit card|क्रेडिट कार्ड/i.test(ql)) {
+    productLabel = isHindi ? 'प्रीमियम क्रेडिट कार्ड ऑफर' : 'Premium Credit Card Offer';
+    highlight = isHindi ? 'प्रमुख बैंकों के बेस्ट रिवॉर्ड और कैशबैक कार्ड्स' : 'Top bank credit cards with cashback, rewards & quick approval';
+  } else if (/dsa|partner|banker|referral|पार्टनर|कमीशन/i.test(ql)) {
+    productLabel = isHindi ? 'धनकुंड DSA पार्टनर प्रोग्राम' : 'Dhankund DSA Partner Program';
+    highlight = isHindi ? 'लीड रेफर करें और हर डिस्बर्समेंट पर शानदार पेआउट पाएँ' : 'Refer loan leads & earn high slab payouts on every disbursal';
+  }
+
+  const title = cleanTopic.length > 0 && cleanTopic.length <= 44
+    ? cleanTopic
+    : productLabel;
+  const subtitle = cleanTopic.length > 44
+    ? cleanTopic.slice(0, 96)
+    : highlight;
+  const cta = isHindi ? 'अभी आवेदन करें • 9669084666' : 'Apply Now on Dhankund App • 9669084666';
+
+  const baseArtPrompt = `Clean high-resolution commercial fintech mobile app banner background artwork about "${prompt}", ${palette.visualTone}, cinematic lighting, ultra sharp, no text, no watermark, wide composition`;
+
+  return {
+    title: title,
+    subtitle: subtitle,
+    cta: cta,
+    color_hex: palette.colorHex,
+    accent_hex: palette.accentHex,
+    banner_image_prompt: baseArtPrompt,
+    scenes: [
+      {
+        headline: title,
+        subtext: isHindi ? 'धनकुंड ग्लोबल प्राइवेट लिमिटेड प्रस्तुत करता है' : 'Dhankund Global Private Limited Presents',
+        image_prompt: `${baseArtPrompt}, dramatic hero opening shot`,
+      },
+      {
+        headline: isHindi ? 'तेज़ स्वीकृति • न्यूनतम ब्याज दर' : 'Fast Approval • Lowest ROI',
+        subtext: subtitle,
+        image_prompt: `${baseArtPrompt}, happy Indian professionals and modern banking growth theme`,
+      },
+      {
+        headline: cta,
+        subtext: 'www.dhankund.com • 50+ Partner Banks & NBFCs',
+        image_prompt: `${baseArtPrompt}, triumphant financial success skyline sunset theme`,
+      },
+    ],
+  };
+}
+
+async function decodeWorkersAiImageBytes(aiOutput) {
+  if (!aiOutput) return null;
+  if (aiOutput instanceof Uint8Array) return aiOutput;
+  if (aiOutput instanceof ArrayBuffer) return new Uint8Array(aiOutput);
+  if (typeof aiOutput === 'string' && aiOutput.trim()) {
+    const clean = aiOutput.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').trim();
+    const bin = atob(clean);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  if (typeof aiOutput === 'object') {
+    if (typeof aiOutput.image === 'string' && aiOutput.image.trim()) {
+      return decodeWorkersAiImageBytes(aiOutput.image);
+    }
+    if (aiOutput.result && typeof aiOutput.result.image === 'string') {
+      return decodeWorkersAiImageBytes(aiOutput.result.image);
+    }
+    if (typeof aiOutput.getReader === 'function') {
+      const reader = aiOutput.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        if (part.value) {
+          const u8 = part.value instanceof Uint8Array ? part.value : new Uint8Array(part.value);
+          chunks.push(u8);
+          total += u8.byteLength;
+        }
+      }
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const ch of chunks) {
+        merged.set(ch, offset);
+        offset += ch.byteLength;
+      }
+      return total > 0 ? merged : null;
+    }
+  }
+  return null;
+}
+
+function detectImageMeta(bytes) {
+  if (bytes && bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { ext: 'png', contentType: 'image/png' };
+  }
+  return { ext: 'jpg', contentType: 'image/jpeg' };
+}
+
+async function generateAndStoreAiImage(env, promptText, keyPrefix) {
+  if (!env || !env.AI || typeof env.AI.run !== 'function' || !env.R2_BUCKET) return null;
+  const safePrompt = String(promptText || '').trim().slice(0, 600);
+  if (!safePrompt) return null;
+
+  let rawOutput = null;
+  try {
+    rawOutput = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', {
+      prompt: safePrompt,
+      steps: 4,
+    });
+  } catch (fluxErr) {
+    console.error('FLUX image generation fallback to SDXL:', fluxErr && fluxErr.message ? fluxErr.message : fluxErr);
+    try {
+      rawOutput = await env.AI.run('@cf/stabilityai/stable-diffusion-xl-base-1.0', {
+        prompt: safePrompt,
+        num_steps: 12,
+      });
+    } catch (sdxlErr) {
+      console.error('SDXL image generation failed:', sdxlErr && sdxlErr.message ? sdxlErr.message : sdxlErr);
+      return null;
+    }
+  }
+
+  const bytes = await decodeWorkersAiImageBytes(rawOutput);
+  if (!bytes || bytes.byteLength < 64) return null;
+  const meta = detectImageMeta(bytes);
+  const r2Key = `${keyPrefix}.${meta.ext}`;
+  await env.R2_BUCKET.put(r2Key, bytes, {
+    httpMetadata: { contentType: meta.contentType },
+  });
+  return '/api/v1/download/' + encodeURIComponent(r2Key);
+}
+
 export function registerAppFeatureRoutes(app, deps) {
   const { auth, requireAdmin, readJson } = deps;
 
@@ -367,5 +536,130 @@ export function registerAppFeatureRoutes(app, deps) {
 
     const reply = buildGroundedLoanReply(message, { lang, policies, bankCodes });
     return c.json({ reply, engine: 'dhankund-grounded-edge' });
+  });
+
+  // ---------- 4. AI Mobile App Banner & Promo Video Creative Studio (Cloudflare Workers AI + R2) ----------
+  app.post('/api/v1/admin/ai/generate-creative', requireAdmin, async function (c) {
+    await ensureAppFeaturesSchema(c.env);
+    const b = await readJson(c);
+    const prompt = String(b.prompt || '').trim();
+    const lang = String(b.lang || b.language || 'en').trim().toLowerCase();
+    const style = String(b.style || 'corporate_gold').trim().toLowerCase();
+    const generateBanner = b.generate_banner !== false;
+    const generateVideo = b.generate_video !== false;
+
+    if (prompt.length < 3) {
+      return c.json({ error: 'Please enter a descriptive prompt (at least 3 characters).' }, 400);
+    }
+
+    const fallbackPlan = buildFallbackCreativePlan(prompt, { lang, style });
+    let plan = fallbackPlan;
+    let textEngine = 'dhankund-creative-edge';
+    let imageEngine = 'branded-canvas';
+
+    // Step 1: Enhance copy & 3-scene storyboard via Cloudflare Workers AI LLM if available
+    if (c.env && c.env.AI && typeof c.env.AI.run === 'function') {
+      try {
+        const llmSystem =
+          'You are a creative marketing director for Dhankund Global Private Limited (Indian loan & DSA fintech company, helpline 9669084666, website www.dhankund.com). ' +
+          'Return ONLY valid minified JSON with keys: title (<=48 chars), subtitle (<=95 chars), cta (<=48 chars), color_hex (format 0xFFRRGGBB), banner_image_prompt (detailed English text-to-image prompt with NO text inside the image), ' +
+          'and scenes (array of exactly 3 objects, each with headline <=42 chars, subtext <=85 chars, image_prompt in English with NO text in image). ' +
+          'Write title, subtitle, cta, headline and subtext in ' + (lang === 'hi' ? 'Hindi (Devanagari)' : 'clear Indian English') + '.';
+        const aiTextRes = await c.env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+          messages: [
+            { role: 'system', content: llmSystem },
+            { role: 'user', content: `Campaign prompt: ${prompt.slice(0, 500)}\nVisual style: ${style}` },
+          ],
+          max_tokens: 650,
+        });
+        const rawStr = (aiTextRes && (aiTextRes.response || (aiTextRes.result && aiTextRes.result.response)))
+          ? String(aiTextRes.response || aiTextRes.result.response).trim()
+          : '';
+        const jsonMatch = rawStr.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          if (parsed && typeof parsed === 'object') {
+            const parsedScenes = Array.isArray(parsed.scenes) && parsed.scenes.length >= 3
+              ? parsed.scenes.slice(0, 3).map((s, idx) => ({
+                  headline: String((s && s.headline) || fallbackPlan.scenes[idx].headline).trim().slice(0, 64),
+                  subtext: String((s && s.subtext) || fallbackPlan.scenes[idx].subtext).trim().slice(0, 120),
+                  image_prompt: String((s && s.image_prompt) || fallbackPlan.scenes[idx].image_prompt).trim().slice(0, 500),
+                }))
+              : fallbackPlan.scenes;
+            plan = {
+              title: String(parsed.title || fallbackPlan.title).trim().slice(0, 64),
+              subtitle: String(parsed.subtitle || fallbackPlan.subtitle).trim().slice(0, 140),
+              cta: String(parsed.cta || fallbackPlan.cta).trim().slice(0, 64),
+              color_hex: sanitizeColorHex(parsed.color_hex, fallbackPlan.color_hex),
+              accent_hex: fallbackPlan.accent_hex,
+              banner_image_prompt: String(parsed.banner_image_prompt || fallbackPlan.banner_image_prompt).trim().slice(0, 500),
+              scenes: parsedScenes,
+            };
+            textEngine = 'cloudflare-workers-ai';
+          }
+        }
+      } catch (err) {
+        console.error('AI creative copy fallback:', err && err.message ? err.message : err);
+      }
+    }
+
+    // Step 2: Generate AI artwork via Cloudflare Workers AI (FLUX / SDXL) and store in R2
+    const stamp = `${Date.now()}_${randomId().slice(0, 6)}`;
+    let bannerImageUrl = null;
+    const sceneImageUrls = [null, null, null];
+
+    if (c.env && c.env.AI && typeof c.env.AI.run === 'function' && c.env.R2_BUCKET) {
+      const jobs = [];
+      if (generateBanner) {
+        jobs.push(
+          generateAndStoreAiImage(c.env, plan.banner_image_prompt, `banners/ai_${stamp}_banner`)
+            .then((url) => { bannerImageUrl = url; })
+            .catch(() => null)
+        );
+      }
+      if (generateVideo) {
+        for (let i = 0; i < plan.scenes.length; i += 1) {
+          jobs.push(
+            generateAndStoreAiImage(c.env, plan.scenes[i].image_prompt, `banners/ai_${stamp}_scene_${i + 1}`)
+              .then((url) => { sceneImageUrls[i] = url; })
+              .catch(() => null)
+          );
+        }
+      }
+      await Promise.all(jobs);
+      if (bannerImageUrl || sceneImageUrls.some(Boolean)) {
+        imageEngine = 'cloudflare-workers-ai-flux';
+      }
+    }
+
+    const finalScenes = plan.scenes.map((scene, idx) => ({
+      index: idx + 1,
+      headline: scene.headline,
+      subtext: scene.subtext,
+      image_url: sceneImageUrls[idx] || bannerImageUrl || null,
+    }));
+
+    return c.json({
+      success: true,
+      engine: `${textEngine}+${imageEngine}`,
+      prompt: prompt,
+      banner: {
+        title: plan.title,
+        subtitle: plan.subtitle,
+        cta: plan.cta,
+        color_hex: plan.color_hex,
+        accent_hex: plan.accent_hex,
+        image_url: bannerImageUrl || finalScenes[0]?.image_url || null,
+      },
+      video: {
+        title: plan.title,
+        subtitle: plan.subtitle,
+        cta: plan.cta,
+        color_hex: plan.color_hex,
+        accent_hex: plan.accent_hex,
+        duration_seconds: 9,
+        scenes: finalScenes,
+      },
+    });
   });
 }

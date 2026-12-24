@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../api_service.dart';
@@ -38,6 +39,7 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   final TextEditingController _composerCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
+  late final FocusNode _composerFocusNode;
 
   List<CrmChatRoomSummary> _rooms = [];
   CrmChatRoomSummary? _selectedRoom;
@@ -68,6 +70,20 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
   @override
   void initState() {
     super.initState();
+    _composerFocusNode = FocusNode(
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+          if (HardwareKeyboard.instance.isShiftPressed) {
+            return KeyEventResult.ignored;
+          }
+          _sendText();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    );
     _loadRooms();
     _connectRealtime();
     _pollTimer = Timer.periodic(const Duration(seconds: 25), (_) {
@@ -87,6 +103,7 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
     _wsSub?.cancel();
     _channel?.sink.close();
     _searchCtrl.dispose();
+    _composerFocusNode.dispose();
     _composerCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -1570,6 +1587,7 @@ class _OfficeChatPageState extends State<OfficeChatPage> {
                 Expanded(
                   child: TextField(
                     controller: _composerCtrl,
+                    focusNode: _composerFocusNode,
                     minLines: 1,
                     maxLines: 4,
                     textInputAction: TextInputAction.send,

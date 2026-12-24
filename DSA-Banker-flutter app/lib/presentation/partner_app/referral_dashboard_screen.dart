@@ -101,9 +101,15 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final total = _referrals.length;
-    final invited = _referrals.where((r) => (r['status'] ?? 'Invited').toLowerCase() == 'invited').length;
-    final approved = _referrals.where((r) => (r['status'] ?? '').toLowerCase() == 'approved').length;
-    final earned = _referrals.where((r) => (r['status'] ?? '').toLowerCase() == 'earned').length;
+    final invited = _referrals.where((r) => (r['status'] ?? 'Invited').toString().trim().toLowerCase() == 'invited').length;
+    final approved = _referrals.where((r) {
+      final st = (r['status'] ?? '').toString().trim().toLowerCase();
+      return st == 'approved' || st == 'sanctioned';
+    }).length;
+    final earned = _referrals.where((r) {
+      final st = (r['status'] ?? '').toString().trim().toLowerCase();
+      return st == 'earned' || st == 'disbursed';
+    }).length;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF3F5F9),
@@ -125,7 +131,7 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
                     children: [
                       _buildStatCard('Total Referrals', total, const Color(0xFF4A3AFF)),
                       _buildStatCard('Invited / In Review', invited, Colors.orange),
-                      _buildStatCard('Approved', approved, Colors.blue),
+                      _buildStatCard('Approved / Sanctioned', approved, Colors.blue),
                       _buildStatCard('Earned / Disbursed', earned, const Color(0xFF27AE60)),
                     ],
                   ),
@@ -246,10 +252,13 @@ class _ReferralDashboardScreenState extends State<ReferralDashboardScreen> {
     final tatText = _getTatStatus(createdAt);
 
     Color statusColor;
-    if (status.toLowerCase() == 'earned') {
+    final statusLower = status.trim().toLowerCase();
+    if (statusLower == 'earned' || statusLower == 'disbursed') {
       statusColor = const Color(0xFF27AE60);
-    } else if (status.toLowerCase() == 'approved') {
+    } else if (statusLower == 'approved' || statusLower == 'sanctioned') {
       statusColor = Colors.blue;
+    } else if (statusLower == 'rejected') {
+      statusColor = Colors.redAccent;
     } else {
       statusColor = Colors.orange;
     }

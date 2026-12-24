@@ -28,6 +28,7 @@ import 'pages/code_list_page.dart';
 import 'pages/attendance_leaves_page.dart';
 import 'pages/salary_slips_page.dart';
 import 'pages/career_applications_page.dart';
+import 'pages/ai_creative_studio_page.dart';
 
 class DashboardLayout extends StatefulWidget {
   final Map<String, dynamic>? user;
@@ -77,6 +78,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     'Attendance & Leaves',
     'Salary Slips',
     'Career Applications',
+    'AI Banner & Video Studio',
   ];
 
   final List<IconData> _tabsIcons = [
@@ -102,6 +104,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.fingerprint,
     Icons.receipt_long_outlined,
     Icons.work_outline,
+    Icons.auto_awesome_outlined,
   ];
 
   // Pages are built lazily: building all up front fired every page's
@@ -149,6 +152,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     if (!ApiClient.isPrimaryAdmin) return;
     final nameCtrl = TextEditingController(text: (emp['name'] ?? '').toString());
     final desigCtrl = TextEditingController(text: (emp['designation'] ?? 'Relationship Executive').toString());
+    final mobileCtrl = TextEditingController(text: (emp['mobile'] ?? '').toString());
     bool saving = false;
 
     await showDialog<void>(
@@ -164,7 +168,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
-                  'Edit Employee Name & Designation',
+                  'Edit Employee Profile & Mobile Allotment',
                   style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                 ),
               ),
@@ -202,6 +206,16 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                       prefixIcon: Icon(Icons.work_outline, size: 18),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: mobileCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Allotted Official Mobile Number',
+                      hintText: 'e.g. 9876543210 (used in Daily Leads WhatsApp greeting)',
+                      prefixIcon: Icon(Icons.phone_android_outlined, size: 18),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -217,6 +231,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                   : () async {
                       final newName = nameCtrl.text.trim();
                       final newDesig = desigCtrl.text.trim();
+                      final newMobile = mobileCtrl.text.trim();
                       if (newName.isEmpty) return;
                       setDialogState(() => saving = true);
                       try {
@@ -224,13 +239,18 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                           emp['id'].toString(),
                           name: newName,
                           designation: newDesig.isEmpty ? 'Relationship Executive' : newDesig,
+                          mobile: newMobile,
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                         await _loadHeaderAndTeamContext();
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Updated $newName ($newDesig) successfully!'),
+                              content: Text(
+                                newMobile.isNotEmpty
+                                    ? 'Updated $newName ($newDesig) • Allotted Mobile: $newMobile'
+                                    : 'Updated $newName ($newDesig) successfully!',
+                              ),
                               backgroundColor: AppTheme.emeraldGreen,
                             ),
                           );
@@ -259,6 +279,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
 
     nameCtrl.dispose();
     desigCtrl.dispose();
+    mobileCtrl.dispose();
   }
 
   void _selectTab(int index) {
@@ -323,6 +344,8 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         return const SalarySlipsPage();
       case 21:
         return const CareerApplicationsPage();
+      case 22:
+        return AiCreativeStudioPage(onOpenAppBanners: () => _selectTab(12));
       default:
         return const SizedBox.shrink();
     }
@@ -1020,6 +1043,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                     final emp = _crmEmployees[i];
                     final name = (emp['name'] ?? 'Employee').toString();
                     final desig = (emp['designation'] ?? 'Relationship Executive').toString();
+                    final mobile = (emp['mobile'] ?? '').toString().trim();
                     final isMe = (emp['email'] ?? '').toString().toLowerCase() == myEmail;
                     return Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -1051,7 +1075,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 Text(
-                                  desig,
+                                  mobile.isNotEmpty ? '$desig • $mobile' : desig,
                                   style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary),
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -1060,7 +1084,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
                           ),
                           if (ApiClient.isPrimaryAdmin)
                             IconButton(
-                              tooltip: 'Edit Name & Designation',
+                              tooltip: 'Edit Profile & Allot Mobile Number',
                               constraints: const BoxConstraints(),
                               padding: const EdgeInsets.all(2),
                               icon: const Icon(Icons.edit_outlined, size: 14, color: PolicyPalette.primaryFg),

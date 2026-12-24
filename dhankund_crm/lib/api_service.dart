@@ -19,6 +19,8 @@ class ApiClient {
   static String? currentUserId;
   static String? currentUserRole;
   static String? currentUserEmail;
+  static String? currentUserName;
+  static String? currentUserMobile;
   static Future<bool>? _refreshInFlight;
 
   /// Only the main administrator (dhankundloans@gmail.com) may see or perform
@@ -78,15 +80,27 @@ class ApiClient {
       currentUserId = prefs.getString('crm_session_uid');
       currentUserRole = prefs.getString('crm_session_role');
       currentUserEmail = prefs.getString('crm_session_email');
+      currentUserName = prefs.getString('crm_session_name');
+      currentUserMobile = prefs.getString('crm_session_mobile');
     } catch (_) {}
   }
 
-  static Future<void> saveSession(String t, String uid, String role, {String? rt, String? email}) async {
+  static Future<void> saveSession(
+    String t,
+    String uid,
+    String role, {
+    String? rt,
+    String? email,
+    String? name,
+    String? mobile,
+  }) async {
     token = t;
     if (rt != null) refreshToken = rt;
     currentUserId = uid;
     currentUserRole = role;
     if (email != null) currentUserEmail = email;
+    if (name != null) currentUserName = name;
+    if (mobile != null) currentUserMobile = mobile;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('crm_session_token', t);
@@ -98,6 +112,12 @@ class ApiClient {
       if (email != null) {
         await prefs.setString('crm_session_email', email);
       }
+      if (name != null) {
+        await prefs.setString('crm_session_name', name);
+      }
+      if (mobile != null) {
+        await prefs.setString('crm_session_mobile', mobile);
+      }
     } catch (_) {}
   }
 
@@ -107,6 +127,8 @@ class ApiClient {
     currentUserId = null;
     currentUserRole = null;
     currentUserEmail = null;
+    currentUserName = null;
+    currentUserMobile = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('crm_session_token');
@@ -114,6 +136,8 @@ class ApiClient {
       await prefs.remove('crm_session_uid');
       await prefs.remove('crm_session_role');
       await prefs.remove('crm_session_email');
+      await prefs.remove('crm_session_name');
+      await prefs.remove('crm_session_mobile');
     } catch (_) {}
   }
 
@@ -139,6 +163,8 @@ class ApiClient {
               user['role']?.toString() ?? currentUserRole ?? '',
               rt: data['refreshToken']?.toString() ?? rt,
               email: user['email']?.toString() ?? currentUserEmail,
+              name: user['name']?.toString() ?? currentUserName,
+              mobile: user['mobile']?.toString() ?? currentUserMobile,
             );
             return true;
           }
@@ -248,6 +274,8 @@ class ApiService {
       user['role']?.toString() ?? '',
       rt: rt,
       email: user['email']?.toString() ?? email,
+      name: user['name']?.toString(),
+      mobile: user['mobile']?.toString(),
     );
     return user;
   }
@@ -266,9 +294,13 @@ class ApiService {
       final email = user['email']?.toString();
       final role = user['role']?.toString();
       final uid = user['id']?.toString();
+      final name = user['name']?.toString();
+      final mobile = user['mobile']?.toString();
       if (uid != null && uid.isNotEmpty) ApiClient.currentUserId = uid;
       if (role != null && role.isNotEmpty) ApiClient.currentUserRole = role;
       if (email != null && email.isNotEmpty) ApiClient.currentUserEmail = email;
+      if (name != null && name.isNotEmpty) ApiClient.currentUserName = name;
+      if (mobile != null) ApiClient.currentUserMobile = mobile;
       return user;
     }
     return null;
@@ -432,8 +464,11 @@ class ApiService {
     return _asList(data);
   }
 
-  Future<void> updateLoanStatus(String docId, String status) async {
-    await ApiClient.patch('/api/v1/loans/' + docId + '/status', {'status': status});
+  Future<void> updateLoanStatus(String docId, String status, {String? rejectionReason}) async {
+    await ApiClient.patch('/api/v1/loans/' + docId + '/status', {
+      'status': status,
+      if (rejectionReason != null) 'rejection_reason': rejectionReason,
+    });
   }
 
   Future<Map<String, dynamic>> createLoanApplication({
@@ -478,6 +513,7 @@ class ApiService {
     String? modeOfSalary,
     String? modeOfIncome,
     Map<String, dynamic>? financialVerifications,
+    String? rejectionReason,
   }) async {
     final res = await ApiClient.post('/api/v1/loans', {
       if (leadId != null) 'lead_id': leadId,
@@ -521,6 +557,7 @@ class ApiService {
       'mode_of_salary': modeOfSalary,
       'mode_of_income': modeOfIncome,
       if (financialVerifications != null) 'financial_verifications': financialVerifications,
+      if (rejectionReason != null) 'rejection_reason': rejectionReason,
     });
     if (res is Map) return res.cast<String, dynamic>();
     return {'success': true};
@@ -570,6 +607,7 @@ class ApiService {
     String? modeOfSalary,
     String? modeOfIncome,
     Map<String, dynamic>? financialVerifications,
+    String? rejectionReason,
   }) async {
     await ApiClient.put('/api/v1/loans/' + docId, {
       if (leadId != null) 'lead_id': leadId,
@@ -613,6 +651,7 @@ class ApiService {
       'mode_of_salary': modeOfSalary,
       'mode_of_income': modeOfIncome,
       if (financialVerifications != null) 'financial_verifications': financialVerifications,
+      if (rejectionReason != null) 'rejection_reason': rejectionReason,
     });
   }
 
@@ -645,8 +684,11 @@ class ApiService {
     return _asList(data);
   }
 
-  Future<void> updateReferralStatus(String docId, String status) async {
-    await ApiClient.patch('/api/v1/referrals/' + docId + '/status', {'status': status});
+  Future<void> updateReferralStatus(String docId, String status, {String? rejectionReason}) async {
+    await ApiClient.patch('/api/v1/referrals/' + docId + '/status', {
+      'status': status,
+      if (rejectionReason != null) 'rejection_reason': rejectionReason,
+    });
   }
 
   Future<List<Map<String, dynamic>>> fetchInsuranceApplications() async {
@@ -1089,6 +1131,20 @@ class ApiService {
     return {'success': true};
   }
 
+  Future<Map<String, dynamic>> fetchDailyLeadGreetingSettings() async {
+    final data = await ApiClient.get('/api/v1/daily-leads/greeting-settings');
+    if (data is Map) return data.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> updateDailyLeadGreetingLink(String greetingLink) async {
+    final res = await ApiClient.put('/api/v1/daily-leads/greeting-settings', {
+      'greeting_link': greetingLink,
+    });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true, 'greeting_link': greetingLink};
+  }
+
   // ==================== CRM EMPLOYEES & TARGETS ====================
 
   Future<List<Map<String, dynamic>>> fetchCrmEmployees({bool includeAdmin = false}) async {
@@ -1101,10 +1157,12 @@ class ApiService {
     String id, {
     String? name,
     String? designation,
+    String? mobile,
   }) async {
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name;
     if (designation != null) body['designation'] = designation;
+    if (mobile != null) body['mobile'] = mobile;
     final res = await ApiClient.patch('/api/v1/crm-employees/' + id, body);
     if (res is Map) return res.cast<String, dynamic>();
     return {'success': true};
@@ -1207,6 +1265,26 @@ class ApiService {
 
   Future<void> deletePromoVideo(String id) async {
     await ApiClient.delete('/api/v1/admin/promo-videos/' + id);
+  }
+
+  // ==================== AI BANNER & VIDEO STUDIO ====================
+
+  Future<Map<String, dynamic>> generateAiBannerAndVideo({
+    required String prompt,
+    String lang = 'en',
+    String style = 'corporate_gold',
+    bool generateBanner = true,
+    bool generateVideo = true,
+  }) async {
+    final res = await ApiClient.post('/api/v1/admin/ai/generate-creative', {
+      'prompt': prompt,
+      'lang': lang,
+      'style': style,
+      'generate_banner': generateBanner,
+      'generate_video': generateVideo,
+    });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
   }
 
   Future<List<String>> parsePincodesFromFile(List<int> bytes) async {

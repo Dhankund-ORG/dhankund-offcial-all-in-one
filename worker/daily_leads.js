@@ -15,8 +15,36 @@ export const DAILY_LEAD_STATUSES = [
 
 export const DAILY_LEAD_ATTACHMENT_KINDS = ['document', 'call_recording'];
 export const MAX_LEAD_ATTACHMENTS = 25;
+export const DEFAULT_GREETING_APP_LINK = 'https://play.google.com/store/apps/details?id=com.dhankund.banker';
+export const GREETING_LINK_SETTING_KEY = 'daily_lead_greeting_link';
 
 let dailyLeadsSchemaEnsured = false;
+let crmSettingsSchemaEnsured = false;
+
+export async function ensureCrmSettingsSchema(env) {
+  if (crmSettingsSchemaEnsured || !env || !env.DB) return;
+  try {
+    await run(env, `CREATE TABLE IF NOT EXISTS crm_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT,
+      updated_by TEXT,
+      updated_at TEXT
+    )`);
+    crmSettingsSchemaEnsured = true;
+  } catch (err) {
+    console.error('ensureCrmSettingsSchema warning:', err && err.message);
+  }
+}
+
+export function normalizeGreetingLink(rawUrl) {
+  const value = String(rawUrl == null ? '' : rawUrl).trim();
+  if (!value) return { url: DEFAULT_GREETING_APP_LINK };
+  if (value.length > 1024) return { error: 'Greeting link must be 1024 characters or fewer' };
+  if (!/^https?:\/\/[^\s]+$/i.test(value)) {
+    return { error: 'Greeting link must start with https:// or http:// and contain no spaces' };
+  }
+  return { url: value };
+}
 
 export async function ensureDailyLeadsSchema(env) {
   if (dailyLeadsSchemaEnsured || !env || !env.DB) return;
@@ -68,6 +96,7 @@ export async function ensureDailyLeadsSchema(env) {
 
 export function resetDailyLeadsSchemaCache() {
   dailyLeadsSchemaEnsured = false;
+  crmSettingsSchemaEnsured = false;
 }
 
 export function normalizeStatus(raw) {
@@ -374,13 +403,14 @@ export function registerDailyLeadsRoutes(app, deps) {
     try {
       const rows = await all(
         env,
-        "SELECT id, name, email, role, is_active FROM users WHERE lower(role) IN ('admin', 'staff')"
+        "SELECT id, name, email, mobile, role, is_active FROM users WHERE lower(role) IN ('admin', 'staff')"
       );
       for (const r of rows || []) {
         const entry = {
           id: String(r.id),
           name: r.name || r.email || 'CRM Staff',
           email: String(r.email || '').toLowerCase(),
+          mobile: String(r.mobile || '').trim(),
           role: String(r.role || 'staff').toLowerCase(),
           is_active: !(r.is_active === 0 || r.is_active === false || r.is_active === '0'),
         };
@@ -393,12 +423,12 @@ export function registerDailyLeadsRoutes(app, deps) {
 
   function resolveAssignee(rawAssignedTo, dir) {
     const val = String(rawAssignedTo == null ? '' : rawAssignedTo).trim();
-    if (!val) return { id: null, name: null };
+    if (!val) return { id: null, name: null, mobile: '' };
     const byId = dir.mapById.get(val);
-    if (byId) return { id: byId.id, name: byId.name };
+    if (byId) return { id: byId.id, name: byId.name, mobile: byId.mobile || '' };
     const byEmail = dir.mapByEmail.get(val.toLowerCase());
-    if (byEmail) return { id: byEmail.id, name: byEmail.name };
-    return { id: val, name: null };
+    if (byEmail) return { id: byEmail.id, name: byEmail.name, mobile: byEmail.mobile || '' };
+    return { id: val, name: null, mobile: '' };
   }
 
   function leadVisibleToStaff(lead, me) {
@@ -432,9 +462,18 @@ export function registerDailyLeadsRoutes(app, deps) {
     const dir = await buildStaffDirectory(c.env);
     let leads = rows.map(function (r) {
       const lead = rowToDailyLead(r);
-      if (lead.assigned_to && !lead.assigned_to_name) {
+      if (lead.assigned_to) {
         const resolved = resolveAssignee(lead.assigned_to, dir);
-        if (resolved.name) lead.assigned_to_name = resolved.name;
+        if (!lead.assigned_to_name && resolved.name) lead.assigned_to_name = resolved.name;
+        lead.assigned_to_mobile = resolved.mobile || '';
+      } else {
+        lead.assigned_to_mobile = '';
+      }
+      if (lead.created_by) {
+        const creator = resolveAssignee(lead.created_by, dir);
+        lead.created_by_mobile = creator.mobile || '';
+      } else {
+        lead.created_by_mobile = '';
       }
       return lead;
     });
@@ -469,6 +508,48 @@ export function registerDailyLeadsRoutes(app, deps) {
     return c.json(leads);
   });
 
+  // Shared CRM Daily Leads First-Time Greeting download link settings.
+  // Registered before `/api/v1/daily-leads/:id` so `greeting-settings` is not matched as `:id`.
+  app.get('/api/v1/daily-leads/greeting-settings', requireAdmin, async function (c) {
+    await ensureCrmSettingsSchema(c.env);
+    const row = await first(
+      c.env,
+      'SELECT value, updated_by, updated_at FROM crm_settings WHERE key = ?',
+      [GREETING_LINK_SETTING_KEY]
+    );
+    const saved = row && row.value ? String(row.value).trim() : '';
+    return c.json({
+      greeting_link: saved || DEFAULT_GREETING_APP_LINK,
+      default_link: DEFAULT_GREETING_APP_LINK,
+      updated_by: (row && row.updated_by) || null,
+      updated_at: (row && row.updated_at) || null,
+    });
+  });
+
+  app.put('/api/v1/daily-leads/greeting-settings', requireAdmin, async function (c) {
+    await ensureCrmSettingsSchema(c.env);
+    const me = c.get('user');
+    const body = await readJson(c);
+    const rawLink = body.greeting_link !== undefined ? body.greeting_link : body.link;
+    const normalized = normalizeGreetingLink(rawLink);
+    if (normalized.error) return c.json({ error: normalized.error }, 400);
+
+    const now = nowIso();
+    const updatedBy = (me && (me.email || me.name || me.sub)) || 'crm_user';
+    await run(
+      c.env,
+      'INSERT INTO crm_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at',
+      [GREETING_LINK_SETTING_KEY, normalized.url, String(updatedBy), now]
+    );
+    return c.json({
+      success: true,
+      greeting_link: normalized.url,
+      default_link: DEFAULT_GREETING_APP_LINK,
+      updated_by: String(updatedBy),
+      updated_at: now,
+    });
+  });
+
   app.get('/api/v1/daily-leads/:id', requireAdmin, async function (c) {
     await ensureDailyLeadsSchema(c.env);
     const me = c.get('user');
@@ -479,10 +560,19 @@ export function registerDailyLeadsRoutes(app, deps) {
     if (!isPrimary && !leadVisibleToStaff(lead, me)) {
       return c.json({ error: 'Access denied to this lead' }, 403);
     }
-    if (lead.assigned_to && !lead.assigned_to_name) {
-      const dir = await buildStaffDirectory(c.env);
+    const dir = await buildStaffDirectory(c.env);
+    if (lead.assigned_to) {
       const resolved = resolveAssignee(lead.assigned_to, dir);
-      if (resolved.name) lead.assigned_to_name = resolved.name;
+      if (!lead.assigned_to_name && resolved.name) lead.assigned_to_name = resolved.name;
+      lead.assigned_to_mobile = resolved.mobile || '';
+    } else {
+      lead.assigned_to_mobile = '';
+    }
+    if (lead.created_by) {
+      const creator = resolveAssignee(lead.created_by, dir);
+      lead.created_by_mobile = creator.mobile || '';
+    } else {
+      lead.created_by_mobile = '';
     }
     return c.json(lead);
   });

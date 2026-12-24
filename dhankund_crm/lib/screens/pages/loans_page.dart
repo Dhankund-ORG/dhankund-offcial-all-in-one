@@ -146,13 +146,152 @@ class _LoansPageState extends State<LoansPage> {
     }).toList();
   }
 
-  Future<void> _updateStatus(String docId, String newStatus) async {
+  static const List<String> _quickRejectionReasons = [
+    'Low CIBIL Score',
+    'High FOIR / Insufficient Income',
+    'Incomplete / Invalid Documents',
+    'Negative Property / Legal Issue',
+    'Multiple EMI Bounces',
+    'Pincode / Geo-Limit Not Approved',
+    'Customer Profile / Policy Mismatch',
+  ];
+
+  Future<String?> _showRejectionReasonDialog({
+    required String applicantName,
+    String initialReason = '',
+  }) async {
+    final reasonCtrl = TextEditingController(text: initialReason);
+    String? errorText;
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppTheme.obsidianMedium,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.cancel_outlined, color: AppTheme.rubyRed),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Rejection Reason — $applicantName',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: ResponsiveUtils.dialogWidth(ctx, 480),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Select or type the reason why this loan lead is being marked Rejected:',
+                    style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _quickRejectionReasons.map((chip) {
+                      return ActionChip(
+                        label: Text(chip, style: const TextStyle(fontSize: 11.5)),
+                        onPressed: () {
+                          final cur = reasonCtrl.text.trim();
+                          setDialogState(() {
+                            reasonCtrl.text = cur.isEmpty ? chip : '$cur; $chip';
+                            errorText = null;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reasonCtrl,
+                    maxLines: 3,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'Rejection Reason *',
+                      hintText: 'Enter detailed rejection reason...',
+                      errorText: errorText,
+                      alignLabelWithHint: true,
+                      filled: true,
+                      fillColor: AppTheme.obsidianLight,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onChanged: (_) {
+                      if (errorText != null) setDialogState(() => errorText = null);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () {
+                final trimmed = reasonCtrl.text.trim();
+                if (trimmed.isEmpty) {
+                  setDialogState(() => errorText = 'Please mention the rejection reason.');
+                  return;
+                }
+                Navigator.of(ctx).pop(trimmed);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.rubyRed,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.check, size: 16),
+              label: const Text('Confirm Reject'),
+            ),
+          ],
+        ),
+      ),
+    );
+    reasonCtrl.dispose();
+    return result;
+  }
+
+  Future<void> _updateStatus(
+    String docId,
+    String newStatus, {
+    String applicantName = 'Loan Lead',
+    String currentReason = '',
+  }) async {
+    String? rejectionReason;
+    if (newStatus.toLowerCase() == 'rejected') {
+      final picked = await _showRejectionReasonDialog(
+        applicantName: applicantName,
+        initialReason: currentReason,
+      );
+      if (picked == null) return;
+      rejectionReason = picked;
+    }
+
     setState(() => _isLoading = true);
     try {
-      await _apiService.updateLoanStatus(docId, newStatus);
+      await _apiService.updateLoanStatus(
+        docId,
+        newStatus,
+        rejectionReason: rejectionReason,
+      );
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Loan application status updated to $newStatus!'),
+          content: Text(
+            rejectionReason != null && rejectionReason.isNotEmpty
+                ? 'Loan marked Rejected ($rejectionReason)'
+                : 'Loan application status updated to $newStatus!',
+          ),
           backgroundColor: (newStatus == 'Approved' || newStatus == 'Disbursed')
               ? AppTheme.emeraldGreen
               : ((newStatus == 'Rejected' || newStatus == 'Customer Not interested')
@@ -163,7 +302,7 @@ class _LoansPageState extends State<LoansPage> {
       _loadApplications();
     } catch (e) {
       debugPrint("Error updating loan application: $e");
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -858,8 +997,13 @@ class _LoansPageState extends State<LoansPage> {
                                     .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                                     .toList(),
                                 onChanged: (newVal) {
-                                  if (newVal != null && newVal != status) {
-                                    _updateStatus(app['id'], newVal);
+                                  if (newVal != null && newVal != _normalizeStatus(status)) {
+                                    _updateStatus(
+                                      app['id'],
+                                      newVal,
+                                      applicantName: (app['full_name'] ?? 'Loan Lead').toString(),
+                                      currentReason: (app['rejection_reason'] ?? '').toString(),
+                                    );
                                   }
                                 },
                               ),
@@ -959,6 +1103,55 @@ class _LoansPageState extends State<LoansPage> {
                                 const SizedBox(height: 10),
                                 const Text('ANNUAL TURNOVER', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.bold)),
                                 Text(formatIndianAmount(app['turnover']), style: const TextStyle(fontWeight: FontWeight.w600)),
+                              ],
+                              if (_normalizeStatus(status).toLowerCase() == 'rejected') ...[
+                                const SizedBox(height: 12),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.rubyRed.withOpacity(0.08),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: AppTheme.rubyRed.withOpacity(0.35)),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Icon(Icons.info_outline, size: 16, color: AppTheme.rubyRed),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            const Text(
+                                              'REJECTION REASON',
+                                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.rubyRed),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              (app['rejection_reason'] ?? '').toString().trim().isNotEmpty
+                                                  ? app['rejection_reason'].toString().trim()
+                                                  : 'No reason mentioned yet — click edit to add.',
+                                              style: const TextStyle(fontSize: 12.5, color: AppTheme.textPrimary, fontWeight: FontWeight.w500),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Edit Rejection Reason',
+                                        constraints: const BoxConstraints(),
+                                        padding: const EdgeInsets.all(4),
+                                        icon: const Icon(Icons.edit_outlined, size: 16, color: AppTheme.rubyRed),
+                                        onPressed: () => _updateStatus(
+                                          app['id'],
+                                          'Rejected',
+                                          applicantName: (app['full_name'] ?? 'Loan Lead').toString(),
+                                          currentReason: (app['rejection_reason'] ?? '').toString(),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ],
                             ],
                           );
