@@ -28,6 +28,7 @@ import { registerAutoNotificationRoutes, runAutomatedReminders } from './worker/
 import { registerAppFeatureRoutes } from './worker/app_features.js';
 import { registerHrAttendanceSalaryRoutes } from './worker/hr_attendance_salary.js';
 import { registerCareerRoutes } from './worker/careers.js';
+import { registerWfhPortalRoutes } from './worker/wfh_portal.js';
 
 const app = new Hono();
 
@@ -3897,6 +3898,19 @@ registerCareerRoutes(app, {
   checkClientIpBlocked,
   extractCount,
   readJson,
+  notifyAdmins,
+});
+
+// ---------- Official Website Work From Home (WFH) Job & Partner Portal ----------
+registerWfhPortalRoutes(app, {
+  auth,
+  requireAdmin,
+  readJson,
+  checkClientIpBlocked,
+  ensureUserSchema,
+  ensureReferralSchema,
+  ensureLoanSchema,
+  generateUniqueLeadId,
   notifyAdmins,
 });
 

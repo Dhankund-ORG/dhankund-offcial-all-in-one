@@ -10,6 +10,7 @@ const navItems = [
   { href: "/blog", label: "Blog" },
   { href: "/about", label: "About Us" },
   { href: "/career", label: "Career" },
+  { href: "/work-from-home", label: "Work From Home" },
 ];
 
 const contactSubItems = [

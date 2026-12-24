@@ -1287,6 +1287,14 @@ class ApiService {
     return {'success': true};
   }
 
+  // ==================== WFH JOB & PARTNER ASSOCIATES ====================
+
+  Future<Map<String, dynamic>> fetchWfhAssociates() async {
+    final data = await ApiClient.get('/api/v1/admin/wfh-associates');
+    if (data is Map) return data.cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
   Future<List<String>> parsePincodesFromFile(List<int> bytes) async {
     final pins = <String>{};
     try {

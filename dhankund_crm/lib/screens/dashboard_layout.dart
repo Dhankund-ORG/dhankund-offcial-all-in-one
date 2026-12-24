@@ -29,6 +29,7 @@ import 'pages/attendance_leaves_page.dart';
 import 'pages/salary_slips_page.dart';
 import 'pages/career_applications_page.dart';
 import 'pages/ai_creative_studio_page.dart';
+import 'pages/wfh_associates_page.dart';
 
 class DashboardLayout extends StatefulWidget {
   final Map<String, dynamic>? user;
@@ -79,6 +80,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     'Salary Slips',
     'Career Applications',
     'AI Banner & Video Studio',
+    'WFH Associates',
   ];
 
   final List<IconData> _tabsIcons = [
@@ -105,6 +107,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.receipt_long_outlined,
     Icons.work_outline,
     Icons.auto_awesome_outlined,
+    Icons.home_work_outlined,
   ];
 
   // Pages are built lazily: building all up front fired every page's
@@ -346,6 +349,8 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         return const CareerApplicationsPage();
       case 22:
         return AiCreativeStudioPage(onOpenAppBanners: () => _selectTab(12));
+      case 23:
+        return const WfhAssociatesPage();
       default:
         return const SizedBox.shrink();
     }
@@ -561,7 +566,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
             child: ListView.builder(
               itemCount: _tabsTitles.length,
               itemBuilder: (context, index) {
-                if (index == 21 && !_isAdminUser) {
+                if ((index == 21 || index == 23) && !_isAdminUser) {
                   return const SizedBox.shrink();
                 }
                 final isSelected = _activeTabIndex == index;

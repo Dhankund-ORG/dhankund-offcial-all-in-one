@@ -1,3 +1,4 @@
+import Link from "next/link";
 import CareerForm from "@/components/CareerForm";
 import { pageMetadata } from "@/lib/seo";
 
@@ -69,6 +70,26 @@ export default function CareerPage() {
         </div>
 
         {/* Highlights */}
+        <div className="mb-10 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white p-6 md:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-md">
+          <div>
+            <span className="inline-block px-3 py-1 rounded-full text-xs font-extrabold bg-white/15 text-amber-200 mb-2">
+              NEW • ZERO INVESTMENT • FLEXIBLE TIMINGS
+            </span>
+            <h2 className="text-xl md:text-2xl font-extrabold">
+              Looking for a Work From Home Job or Partner Role?
+            </h2>
+            <p className="text-sm text-emerald-50 mt-1 max-w-2xl">
+              Join our Work From Home Job &amp; Partner Portal — earn up to 1.25% loan commission, Attendance Continuity Bonus, Monthly Target Salary, Daily CRM &amp; Official Employee ID Card from home.
+            </p>
+          </div>
+          <Link
+            href="/work-from-home"
+            className="px-5 py-3 rounded-xl bg-white text-emerald-800 hover:bg-emerald-50 font-extrabold text-sm whitespace-nowrap shadow-sm"
+          >
+            Explore Work From Home Portal &rarr;
+          </Link>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-14">
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
             <h2 className="text-lg font-bold text-primary mb-2">Fast Career Growth</h2>
