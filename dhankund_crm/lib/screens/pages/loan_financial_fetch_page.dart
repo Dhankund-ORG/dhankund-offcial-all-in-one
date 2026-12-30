@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/responsive_utils.dart';
 import '../../utils/indian_currency.dart';
 import '../../widgets/glass_card.dart';
+import 'cibil_analyzer_page.dart';
 
 /// Page 2 of the full-screen Loan Pipeline Lead workflow:
 /// Dedicated Financial Verification & Fetch desk for:
@@ -663,6 +664,26 @@ class _LoanFinancialFetchPageState extends State<LoanFinancialFetchPage> {
                         ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                         : const Icon(Icons.cloud_download_outlined, size: 18),
                     label: Text(_fetchingKeys.contains('${key}_cibil') ? 'Fetching CIBIL...' : 'Fetch CIBIL Score'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CibilAnalyzerPage(
+                            initialLoanId: widget.loanId,
+                            initialApplicantName: details['name'],
+                            embeddedInRoute: true,
+                          ),
+                        ),
+                      );
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.emeraldGreen,
+                      side: const BorderSide(color: AppTheme.emeraldGreen),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    ),
+                    icon: const Icon(Icons.table_view_outlined, size: 18),
+                    label: const Text('Upload CIBIL PDF → Excel'),
                   ),
                   SizedBox(
                     width: 240,

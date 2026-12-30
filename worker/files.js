@@ -29,6 +29,7 @@ export const ADMIN_ONLY_DOWNLOAD_PREFIXES = [
   'daily_leads/',
   'crm_chat/',
   'career_resumes/',
+  'cibil_reports/',
 ];
 
 const BLOCKED_CONTENT_TYPES = new Set([

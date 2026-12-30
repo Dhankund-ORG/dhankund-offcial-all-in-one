@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiException implements Exception {
@@ -1494,5 +1496,116 @@ class ApiService {
 
   Future<void> deleteCareerApplication(String id) async {
     await ApiClient.delete('/api/v1/career-applications/$id');
+  }
+
+  // ==================== CIBIL PDF ANALYZER & COMPLETE EXCEL EXPORT ====================
+
+  Future<Map<String, dynamic>> analyzeCibilPdf({
+    required Uint8List pdfBytes,
+    required String fileName,
+    String? extractedText,
+    String? loanApplicationId,
+  }) async {
+    Future<http.StreamedResponse> sendOnce() async {
+      final uri = Uri.parse('${ApiClient.baseUrl}/api/v1/admin/cibil/analyze');
+      final req = http.MultipartRequest('POST', uri);
+      if (ApiClient.token != null && ApiClient.token!.isNotEmpty) {
+        req.headers['Authorization'] = 'Bearer ${ApiClient.token}';
+      }
+      if (extractedText != null && extractedText.trim().isNotEmpty) {
+        req.fields['extracted_text'] = extractedText;
+      }
+      if (loanApplicationId != null && loanApplicationId.trim().isNotEmpty) {
+        req.fields['loan_application_id'] = loanApplicationId.trim();
+      }
+      req.files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          pdfBytes,
+          filename: fileName.endsWith('.pdf') ? fileName : '$fileName.pdf',
+          contentType: MediaType('application', 'pdf'),
+        ),
+      );
+      return req.send();
+    }
+
+    var streamed = await sendOnce();
+    if (streamed.statusCode == 401 && await ApiClient.tryRefreshToken()) {
+      streamed = await sendOnce();
+    }
+    final res = await http.Response.fromStream(streamed);
+    final bodyText = utf8.decode(res.bodyBytes);
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(bodyText);
+    } catch (_) {
+      decoded = null;
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      if (decoded is Map) return decoded.cast<String, dynamic>();
+      return {'success': true};
+    }
+    final errMsg = (decoded is Map)
+        ? (decoded['message'] ?? decoded['error'] ?? 'CIBIL analysis failed (${res.statusCode})').toString()
+        : 'CIBIL analysis failed (${res.statusCode})';
+    throw ApiException(errMsg, res.statusCode);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchCibilAnalyses({
+    String? loanApplicationId,
+    String? query,
+  }) async {
+    final params = <String>[];
+    if (loanApplicationId != null && loanApplicationId.trim().isNotEmpty) {
+      params.add('loan_application_id=${Uri.encodeQueryComponent(loanApplicationId.trim())}');
+    }
+    if (query != null && query.trim().isNotEmpty) {
+      params.add('q=${Uri.encodeQueryComponent(query.trim())}');
+    }
+    final q = params.isEmpty ? '' : '?${params.join('&')}';
+    final res = await ApiClient.get('/api/v1/admin/cibil/analyses$q');
+    if (res is Map && res['analyses'] is List) {
+      return _asList(res['analyses']);
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> fetchCibilAnalysisDetail(String id) async {
+    final res = await ApiClient.get('/api/v1/admin/cibil/analyses/${Uri.encodeComponent(id)}');
+    if (res is Map && res['analysis'] is Map) {
+      return (res['analysis'] as Map).cast<String, dynamic>();
+    }
+    throw ApiException('CIBIL analysis record not found.');
+  }
+
+  Future<Map<String, dynamic>> updateCibilAnalysis(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await ApiClient.put(
+      '/api/v1/admin/cibil/analyses/${Uri.encodeComponent(id)}',
+      payload,
+    );
+    if (res is Map && res['analysis'] is Map) {
+      return (res['analysis'] as Map).cast<String, dynamic>();
+    }
+    return {'success': true};
+  }
+
+  Future<String> createCibilExcelDownloadUrl(String id) async {
+    final res = await ApiClient.post(
+      '/api/v1/admin/cibil/analyses/${Uri.encodeComponent(id)}/excel-link',
+      {},
+    );
+    if (res is Map && res['url'] != null) {
+      final path = res['url'].toString();
+      if (path.startsWith('http://') || path.startsWith('https://')) return path;
+      return '${ApiClient.baseUrl}$path';
+    }
+    throw ApiException('Could not generate CIBIL Excel download link.');
+  }
+
+  Future<void> deleteCibilAnalysis(String id) async {
+    await ApiClient.delete('/api/v1/admin/cibil/analyses/${Uri.encodeComponent(id)}');
   }
 }

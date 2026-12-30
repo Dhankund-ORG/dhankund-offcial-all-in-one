@@ -30,6 +30,7 @@ import 'pages/salary_slips_page.dart';
 import 'pages/career_applications_page.dart';
 import 'pages/ai_creative_studio_page.dart';
 import 'pages/wfh_associates_page.dart';
+import 'pages/cibil_analyzer_page.dart';
 
 class DashboardLayout extends StatefulWidget {
   final Map<String, dynamic>? user;
@@ -81,6 +82,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     'Career Applications',
     'AI Banner & Video Studio',
     'WFH Associates',
+    'CIBIL PDF Analyzer',
   ];
 
   final List<IconData> _tabsIcons = [
@@ -108,6 +110,7 @@ class _DashboardLayoutState extends State<DashboardLayout> {
     Icons.work_outline,
     Icons.auto_awesome_outlined,
     Icons.home_work_outlined,
+    Icons.document_scanner_outlined,
   ];
 
   // Pages are built lazily: building all up front fired every page's
@@ -351,6 +354,8 @@ class _DashboardLayoutState extends State<DashboardLayout> {
         return AiCreativeStudioPage(onOpenAppBanners: () => _selectTab(12));
       case 23:
         return const WfhAssociatesPage();
+      case 24:
+        return const CibilAnalyzerPage();
       default:
         return const SizedBox.shrink();
     }

@@ -333,6 +333,107 @@
           requestAnimationFrame(tick);
         });
       };
+
+      // On-demand PDF.js text extractor for CIBIL PDF Analyzer (handles unlocked
+      // AND password-protected Indian CIBIL PDFs directly in the browser without
+      // persisting passwords anywhere). Falls back gracefully to Cloudflare Worker.
+      var _pdfjsPromise = null;
+      function loadPdfJs() {
+        if (_pdfjsPromise) return _pdfjsPromise;
+        _pdfjsPromise = import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs')
+          .then(function (lib) {
+            if (lib && lib.GlobalWorkerOptions) {
+              lib.GlobalWorkerOptions.workerSrc =
+                'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+            }
+            return lib;
+          })
+          .catch(function () {
+            _pdfjsPromise = null;
+            return null;
+          });
+        return _pdfjsPromise;
+      }
+
+      window.dhankundExtractPdfText = async function (base64Pdf, password) {
+        try {
+          var pdfjsLib = await loadPdfJs();
+          if (!pdfjsLib || typeof pdfjsLib.getDocument !== 'function') {
+            return JSON.stringify({ fallback: true, text: '' });
+          }
+          var binStr = atob(String(base64Pdf || ''));
+          var bytes = new Uint8Array(binStr.length);
+          for (var i = 0; i < binStr.length; i++) {
+            bytes[i] = binStr.charCodeAt(i);
+          }
+          var loadingTask = pdfjsLib.getDocument({
+            data: bytes,
+            password: password ? String(password) : undefined
+          });
+          var pdf = await loadingTask.promise;
+          var pageTexts = [];
+          for (var p = 1; p <= pdf.numPages; p++) {
+            var page = await pdf.getPage(p);
+            var content = await page.getTextContent();
+            var rows = [];
+            var items = Array.isArray(content.items) ? content.items : [];
+            for (var k = 0; k < items.length; k++) {
+              var it = items[k];
+              if (!it || typeof it.str !== 'string') continue;
+              var str = it.str.replace(/\s+/g, ' ').trim();
+              if (!str) continue;
+              var tx = Array.isArray(it.transform) ? it.transform : [1, 0, 0, 1, 0, 0];
+              var x = Number(tx[4]) || 0;
+              var y = Number(tx[5]) || 0;
+              var matchedRow = null;
+              for (var r = 0; r < rows.length; r++) {
+                if (Math.abs(rows[r].y - y) <= 3.2) {
+                  matchedRow = rows[r];
+                  break;
+                }
+              }
+              if (!matchedRow) {
+                matchedRow = { y: y, cells: [] };
+                rows.push(matchedRow);
+              }
+              matchedRow.cells.push({ x: x, str: str });
+            }
+            rows.sort(function (a, b) { return b.y - a.y; });
+            var lines = rows.map(function (row) {
+              row.cells.sort(function (a, b) { return a.x - b.x; });
+              return row.cells.map(function (c) { return c.str; }).join('  ');
+            });
+            pageTexts.push(lines.join('\n'));
+          }
+          var numPages = pdf.numPages || 0;
+          try { await pdf.destroy(); } catch (_) {}
+          return JSON.stringify({
+            text: pageTexts.join('\n\n'),
+            pageCount: numPages,
+            passwordRequired: false,
+            incorrectPassword: false,
+            fallback: false
+          });
+        } catch (err) {
+          var name = err && err.name ? String(err.name) : '';
+          var code = err && typeof err.code === 'number' ? err.code : 0;
+          var msg = err && err.message ? String(err.message) : '';
+          if (name === 'PasswordException' || /password/i.test(msg)) {
+            return JSON.stringify({
+              text: '',
+              passwordRequired: true,
+              incorrectPassword: code === 2 || /incorrect/i.test(msg),
+              fallback: false,
+              error: msg || 'Password required to open this PDF.'
+            });
+          }
+          return JSON.stringify({
+            text: '',
+            fallback: true,
+            error: msg || 'Browser PDF extraction failed.'
+          });
+        }
+      };
     })();
   </script>
   <script src="flutter_bootstrap.js" async></script>
