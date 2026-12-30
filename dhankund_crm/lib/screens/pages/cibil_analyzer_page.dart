@@ -1076,6 +1076,22 @@ class _CibilAnalyzerPageState extends State<CibilAnalyzerPage> {
                                   'Control No: ${s['control_number']}',
                                   style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
                                 ),
+                              if (((s['pdf_page_count'] as num?)?.toInt() ?? 0) > 0)
+                                Text(
+                                  'PDF Pages: ${s['pdf_page_count']}',
+                                  style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                                ),
+                              if (((s['expected_accounts_in_report'] as num?)?.toInt() ?? 0) > 0)
+                                Text(
+                                  'Extracted: $totalAccounts / ${s['expected_accounts_in_report']} Accounts',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: totalAccounts >= ((s['expected_accounts_in_report'] as num?)?.toInt() ?? 0)
+                                        ? AppTheme.emeraldGreen
+                                        : Colors.orange.shade800,
+                                  ),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 6),

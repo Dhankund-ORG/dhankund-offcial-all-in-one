@@ -385,9 +385,10 @@
               var tx = Array.isArray(it.transform) ? it.transform : [1, 0, 0, 1, 0, 0];
               var x = Number(tx[4]) || 0;
               var y = Number(tx[5]) || 0;
+              var w = Number(it.width) || (str.length * 4.5);
               var matchedRow = null;
               for (var r = 0; r < rows.length; r++) {
-                if (Math.abs(rows[r].y - y) <= 3.2) {
+                if (Math.abs(rows[r].y - y) <= 3.5) {
                   matchedRow = rows[r];
                   break;
                 }
@@ -396,14 +397,32 @@
                 matchedRow = { y: y, cells: [] };
                 rows.push(matchedRow);
               }
-              matchedRow.cells.push({ x: x, str: str });
+              matchedRow.cells.push({ x: x, w: w, str: str });
             }
             rows.sort(function (a, b) { return b.y - a.y; });
             var lines = rows.map(function (row) {
               row.cells.sort(function (a, b) { return a.x - b.x; });
-              return row.cells.map(function (c) { return c.str; }).join('  ');
-            });
-            pageTexts.push(lines.join('\n'));
+              var lineOut = '';
+              for (var cIdx = 0; cIdx < row.cells.length; cIdx++) {
+                var cell = row.cells[cIdx];
+                if (cIdx === 0) {
+                  lineOut = cell.str;
+                } else {
+                  var prev = row.cells[cIdx - 1];
+                  var gap = cell.x - (prev.x + prev.w);
+                  // Preserve clear column boundaries for CRIF/CIBIL/Experian/Equifax multi-column layouts
+                  if (gap > 16) {
+                    lineOut += ' | ' + cell.str;
+                  } else if (gap > 2.5) {
+                    lineOut += ' ' + cell.str;
+                  } else {
+                    lineOut += cell.str;
+                  }
+                }
+              }
+              return lineOut.trim();
+            }).filter(Boolean);
+            pageTexts.push('--- PAGE ' + p + ' OF ' + pdf.numPages + ' ---\n' + lines.join('\n'));
           }
           var numPages = pdf.numPages || 0;
           try { await pdf.destroy(); } catch (_) {}
