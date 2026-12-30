@@ -116,7 +116,14 @@ export const endpoints = [
   { method: 'GET', path: '/api/v1/salary/slips/{id}/print', auth: false, summary: 'Render printable salary slip HTML (Bearer token or signed URL)' },
   { method: 'POST', path: '/api/v1/career-applications', auth: false, summary: 'Submit a public job application with optional resume upload' },
   { method: 'GET', path: '/api/v1/career-applications', auth: 'admin', summary: 'List job applications submitted via website Career page (admin only)' },
-  { method: 'PATCH', path: '/api/v1/career-applications/{id}/status', auth: 'admin', summary: 'Update career application status (admin only)' }
+  { method: 'PATCH', path: '/api/v1/career-applications/{id}/status', auth: 'admin', summary: 'Update career application status (admin only)' },
+  { method: 'POST', path: '/api/v1/admin/cibil/analyze', auth: 'admin', summary: 'Upload and analyze a CIBIL PDF report into 16 structured tradeline fields and prepare Excel export (admin/staff)' },
+  { method: 'GET', path: '/api/v1/admin/cibil/analyses', auth: 'admin', summary: 'List past CIBIL PDF analyses (admin/staff)' },
+  { method: 'GET', path: '/api/v1/admin/cibil/analyses/{id}', auth: 'admin', summary: 'Get full details of a CIBIL analysis including all accounts and DPD history (admin/staff)' },
+  { method: 'PUT', path: '/api/v1/admin/cibil/analyses/{id}', auth: 'admin', summary: 'Edit or verify extracted CIBIL analysis rows before Excel export (admin/staff)' },
+  { method: 'POST', path: '/api/v1/admin/cibil/analyses/{id}/excel-link', auth: 'admin', summary: 'Issue a short-lived signed download URL for a CIBIL analysis Excel (.xlsx) workbook' },
+  { method: 'GET', path: '/api/v1/admin/cibil/analyses/{id}/excel', auth: false, summary: 'Download complete CIBIL analysis Excel (.xlsx) workbook (Bearer token or signed URL)' },
+  { method: 'DELETE', path: '/api/v1/admin/cibil/analyses/{id}', auth: 'admin', summary: 'Delete a CIBIL analysis record and its private R2 PDF (admin/staff)' }
 ];
 
 export function routeIndex() {

@@ -1037,3 +1037,44 @@ CREATE TABLE IF NOT EXISTS wfh_leads (
 
 CREATE INDEX IF NOT EXISTS idx_wfh_leads_user_created ON wfh_leads (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_wfh_leads_status ON wfh_leads (user_id, status);
+
+-- ============================================================
+-- CRM CIBIL PDF Analysis & Complete Excel (.xlsx) Export
+-- Additive only: no existing table is altered.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS cibil_analyses (
+  id TEXT PRIMARY KEY,
+  applicant_name TEXT,
+  pan_number TEXT,
+  dob TEXT,
+  gender TEXT,
+  mobile TEXT,
+  email TEXT,
+  cibil_score INTEGER,
+  control_number TEXT,
+  report_date TEXT,
+  bureau_name TEXT DEFAULT 'TransUnion CIBIL',
+  file_name TEXT,
+  pdf_r2_key TEXT,
+  loan_application_id TEXT,
+  total_accounts INTEGER NOT NULL DEFAULT 0,
+  active_accounts INTEGER NOT NULL DEFAULT 0,
+  closed_accounts INTEGER NOT NULL DEFAULT 0,
+  total_sanctioned REAL NOT NULL DEFAULT 0,
+  total_current_balance REAL NOT NULL DEFAULT 0,
+  total_active_emi REAL NOT NULL DEFAULT 0,
+  total_overdue REAL NOT NULL DEFAULT 0,
+  total_writeoff REAL NOT NULL DEFAULT 0,
+  total_settlement REAL NOT NULL DEFAULT 0,
+  summary_json TEXT,
+  accounts_json TEXT,
+  enquiries_json TEXT,
+  extraction_engine TEXT,
+  analyzed_by_uid TEXT,
+  analyzed_by_name TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cibil_analyses_created ON cibil_analyses (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cibil_analyses_loan ON cibil_analyses (loan_application_id);

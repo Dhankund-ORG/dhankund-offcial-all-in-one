@@ -29,6 +29,7 @@ import { registerAppFeatureRoutes } from './worker/app_features.js';
 import { registerHrAttendanceSalaryRoutes } from './worker/hr_attendance_salary.js';
 import { registerCareerRoutes } from './worker/careers.js';
 import { registerWfhPortalRoutes } from './worker/wfh_portal.js';
+import { registerCibilAnalyzerRoutes } from './worker/cibil_analyzer.js';
 
 const app = new Hono();
 
@@ -3912,6 +3913,18 @@ registerWfhPortalRoutes(app, {
   ensureLoanSchema,
   generateUniqueLeadId,
   notifyAdmins,
+});
+
+// ---------- CRM CIBIL PDF Analyzer & Complete Excel (.xlsx) Export ----------
+registerCibilAnalyzerRoutes(app, {
+  requireAdmin,
+  verifyAdminRequest: async (c) => {
+    const me = await _verify(c);
+    return !!(me && isAdminRole(me.role));
+  },
+  signFileKey,
+  verifyFileKey,
+  readJson,
 });
 
 export { WhatsappBroadcastSender, CrmChatRoom };
