@@ -300,19 +300,32 @@ export function deriveLoanStatus(rawStatus, closureDate, writeoffAmount, settlem
 
 // ---------- Payment History (DPD) Analyzer ----------
 
-const ASSET_CLASS_CODES = new Set(['STD', 'SMA', 'SUB', 'DBT', 'LSS']);
+const ASSET_CLASS_CODES = new Set(['STD', 'SMA', 'SUB', 'DBT', 'LSS', 'LOS']);
 
 export function analyzePaymentHistoryTokens(tokensInput) {
   const rawTokens = Array.isArray(tokensInput) ? tokensInput : [];
   const tokens = [];
 
   for (const item of rawTokens) {
-    const t = cleanText(typeof item === 'object' && item ? item.code || item.dpd || item.status : item).toUpperCase();
+    let t = cleanText(typeof item === 'object' && item ? item.code || item.dpd || item.status : item).toUpperCase();
     if (!t) continue;
-    if (/^(?:\d{1,3}|XXX|STD|SMA|SUB|DBT|LSS|CLSD|NEW|000)$/i.test(t)) {
+    // Handle CRIF High Mark composite tokens like "000/STD", "030/STD", "090/SUB", "XXX/XXX", "000/XXX", "---"
+    let assetTag = '';
+    if (t.includes('/')) {
+      const parts = t.split('/').map((p) => p.trim()).filter(Boolean);
+      t = parts[0] || '';
+      if (parts[1] && ASSET_CLASS_CODES.has(parts[1])) {
+        assetTag = parts[1];
+      }
+    }
+    if (t === '-' || t === '--' || t === '---' || t === '?' || t === '*') {
+      t = 'XXX';
+    }
+    if (/^(?:\d{1,3}|XXX|STD|SMA|SUB|DBT|LSS|LOS|CLSD|NEW|000)$/i.test(t)) {
       tokens.push({
         month: typeof item === 'object' && item && item.month ? cleanText(item.month) : '',
         code: /^\d{1,2}$/.test(t) ? t.padStart(3, '0') : t,
+        asset: assetTag,
       });
     }
   }
@@ -344,6 +357,9 @@ export function analyzePaymentHistoryTokens(tokensInput) {
 
   for (const entry of tokens) {
     const c = entry.code;
+    if (entry.asset && ASSET_CLASS_CODES.has(entry.asset)) {
+      assetSet.add(entry.asset);
+    }
     if (c === 'XXX' || c === 'NEW') {
       notReported++;
       continue;
@@ -358,7 +374,7 @@ export function analyzePaymentHistoryTokens(tokensInput) {
       if (c === 'SMA') {
         dpd30++;
         if (maxDpd < 30) maxDpd = 30;
-      } else if (c === 'SUB' || c === 'DBT' || c === 'LSS') {
+      } else if (c === 'SUB' || c === 'DBT' || c === 'LSS' || c === 'LOS') {
         dpd90++;
         if (maxDpd < 90) maxDpd = 90;
       }
@@ -383,7 +399,7 @@ export function analyzePaymentHistoryTokens(tokensInput) {
   const totalDelayed = dpd1to29 + dpd30 + dpd60 + dpd90;
 
   let status = '';
-  if (severeClasses.some((x) => x === 'SUB' || x === 'DBT' || x === 'LSS')) {
+  if (severeClasses.some((x) => x === 'SUB' || x === 'DBT' || x === 'LSS' || x === 'LOS')) {
     const parts = [`High Risk (${severeClasses.join('/')})`];
     if (maxDpd > 0) parts.push(`Max DPD: ${maxDpd}`);
     if (dpd90 > 0) parts.push(`90+ DPD: ${dpd90}x`);
@@ -569,7 +585,7 @@ export async function extractTextFromPdfBytesFallback(pdfBytes) {
   const streamRegex = /(<<[\s\S]{0,600}?>>)\s*stream\r?\n([\s\S]*?)\r?\n?endstream/g;
   let m;
   let count = 0;
-  while ((m = streamRegex.exec(latin)) !== null && count < 400) {
+  while ((m = streamRegex.exec(latin)) !== null && count < 2500) {
     count++;
     const dict = m[1];
     const bodyStr = m[2];
@@ -635,22 +651,57 @@ function matchFirst(text, regexes) {
 }
 
 function detectBureauName(text) {
-  const head = text.slice(0, 4000).toLowerCase();
-  if (head.includes('transunion cibil') || head.includes('cibil transunion') || head.includes('cibil score')) {
-    return 'TransUnion CIBIL';
+  const head = text.slice(0, 6000).toLowerCase();
+  if (
+    head.includes('crif high mark') ||
+    head.includes('perform consumer') ||
+    head.includes('chm ref') ||
+    /\bcrif\b/.test(head)
+  ) {
+    return 'CRIF High Mark';
   }
   if (head.includes('experian')) return 'Experian';
   if (head.includes('equifax')) return 'Equifax';
-  if (head.includes('crif high mark') || head.includes('crif')) return 'CRIF High Mark';
+  if (head.includes('transunion cibil') || head.includes('cibil transunion') || head.includes('cibil score')) {
+    return 'TransUnion CIBIL';
+  }
   return 'TransUnion CIBIL';
 }
 
+export function detectExpectedAccountCount(text) {
+  // Inspect summary portion at top of report (before individual account cards)
+  const head = String(text || '').slice(0, 14000);
+  const patterns = [
+    /(?:NUMBER\s+OF\s+ACCOUNTS|TOTAL\s+(?:NO\.?\s+OF\s+)?ACCOUNTS|ALL\s+ACCOUNTS)\s*[:|\-]?\s*\(?\s*(\d{1,3})\s*\)?/i,
+    /\bTOTAL\s+TRADELINES?\s*[:|\-]?\s*(\d{1,3})\b/i,
+    /ACCOUNT\s+SUMMARY[\s\S]{0,400}?\bTOTAL\s*[:|\-]?\s*(\d{1,3})\b/i,
+    /ACCOUNTS\s*[:|\-]?\s*TOTAL\s*[:|\-]?\s*(\d{1,3})\b/i,
+  ];
+  for (const rx of patterns) {
+    const m = head.match(rx);
+    if (m && m[1]) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > 0 && n <= 300) return n;
+    }
+  }
+  // CRIF Primary + Secondary active/closed summary row fallback:
+  // e.g. "Active: 6  Closed: 9" or "Active Accounts: 6 ... Closed Accounts: 9"
+  const activeM = head.match(/\bACTIVE\s+ACCOUNTS?\s*[:|\-]?\s*(\d{1,3})\b/i);
+  const closedM = head.match(/\bCLOSED\s+ACCOUNTS?\s*[:|\-]?\s*(\d{1,3})\b/i);
+  if (activeM && closedM) {
+    const sum = Number(activeM[1]) + Number(closedM[1]);
+    if (sum > 0 && sum <= 300) return sum;
+  }
+  return 0;
+}
+
 export function extractApplicantProfile(text) {
-  const head = text.slice(0, 10000);
+  const head = text.slice(0, 12000);
 
   const name = matchFirst(head, [
-    /(?:CONSUMER\s+NAME|APPLICANT\s+NAME|BORROWER\s+NAME|FULL\s+NAME)\s*[:|\-]\s*([A-Z][A-Za-z.\s]{2,60}?)(?=\s*(?:DATE\s+OF\s+BIRTH|DOB|GENDER|CONTROL\s+NUMBER|REPORT\s+DATE|PAN|\n|$))/i,
-    /\bNAME\s*[:|\-]\s*([A-Z][A-Za-z.\s]{2,55}?)(?=\s*(?:DATE\s+OF\s+BIRTH|DOB|GENDER|AGE|TELEPHONE|MOBILE|PAN|\n|$))/i,
+    /(?:CONSUMER\s+NAME|APPLICANT\s+NAME|BORROWER\s+NAME|FULL\s+NAME)\s*[:|\-]\s*([A-Z][A-Za-z.\s]{2,60}?)(?=\s*(?:DATE\s+OF\s+BIRTH|DOB|GENDER|CONTROL\s+NUMBER|REPORT\s+DATE|DATE\s+OF\s+ISSUE|PAN|\||\n|$))/i,
+    /(?:CONSUMER\s+NAME|APPLICANT\s+NAME)\s*\n\s*([A-Z][A-Za-z.\s]{2,55})(?=\s*(?:\||\n|$))/i,
+    /\bNAME\s*[:|\-]\s*([A-Z][A-Za-z.\s]{2,55}?)(?=\s*(?:DATE\s+OF\s+BIRTH|DOB|GENDER|AGE|TELEPHONE|MOBILE|PAN|FATHER|SPOUSE|\||\n|$))/i,
   ]);
 
   const pan = matchFirst(head, [
@@ -659,35 +710,38 @@ export function extractApplicantProfile(text) {
   ]).toUpperCase();
 
   const dob = normalizeDateString(matchFirst(head, [
-    /(?:DATE\s+OF\s+BIRTH|DOB)\s*[:|\-]\s*([0-9A-Za-z\-\/ ]{6,20})/i,
+    /(?:DATE\s+OF\s+BIRTH|DOB(?:\/AGE)?)\s*[:|\-]?\s*([0-9A-Za-z\-\/ ]{6,20})/i,
   ]));
 
   const gender = matchFirst(head, [
-    /\bGENDER\s*[:|\-]\s*(MALE|FEMALE|TRANSGENDER|OTHER)\b/i,
+    /\bGENDER\s*[:|\-]?\s*(MALE|FEMALE|TRANSGENDER|OTHER)\b/i,
   ]);
 
   const mobile = matchFirst(head, [
-    /(?:MOBILE(?:\s+NUMBER)?|TELEPHONE(?:\s+NUMBER)?|PHONE)\s*[:|\-]\s*(?:\+?91[\s-]?)?([6-9]\d{9})\b/i,
+    /(?:MOBILE(?:\s+NUMBER)?|TELEPHONE(?:\s+NUMBER)?|PHONE(?:\s+NO\.?)?)\s*[:|\-]?\s*(?:\+?91[\s-]?)?([6-9]\d{9})\b/i,
   ]);
 
   const email = matchFirst(head, [
-    /(?:EMAIL(?:\s+ADDRESS|\s+ID)?)\s*[:|\-]\s*([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i,
+    /(?:EMAIL(?:\s+ADDRESS|\s+ID)?)\s*[:|\-]?\s*([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i,
     /\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/,
   ]);
 
   const scoreRaw = matchFirst(head, [
-    /(?:(?:TRANSUNION\s+)?CIBIL\s+(?:TRANSUNION\s+)?SCORE(?:\s*[\d.]+)?|CREDIT\s+SCORE|EXPERIAN\s+SCORE|CRIF\s+SCORE|EQUIFAX\s+SCORE)\s*[:|\-]?\s*\n?\s*([3-9]\d{2})\b/i,
+    /(?:(?:TRANSUNION\s+)?CIBIL\s+(?:TRANSUNION\s+)?SCORE(?:\s*[\d.]+)?|CRIF\s+HIGH\s+MARK\s+SCORE|PERFORM\s+CONSUMER(?:\s*[\d.]+)?|CREDIT\s+SCORE|EXPERIAN\s+SCORE|CRIF\s+SCORE|EQUIFAX\s+SCORE)\s*[:|\-]?\s*\n?\s*([3-9]\d{2})\b/i,
     /\bSCORE\s*[:|\-]\s*([3-9]\d{2})\b/i,
   ]);
   const cibilScore = scoreRaw ? Number(scoreRaw) : null;
 
   const controlNumber = matchFirst(head, [
-    /(?:CONTROL\s+NUMBER|ECN|REPORT\s+ORDER\s+NO\.?|REPORT\s+ID)\s*[:|\-]\s*([A-Z0-9,\-]{5,32})/i,
+    /(?:CONTROL\s+NUMBER|ECN|REPORT\s+ORDER\s+NO\.?|REPORT\s+ID|CHM\s+REF#?|REFERENCE\s+NO\.?)\s*[:|\-]?\s*([A-Z0-9,\-_\/]{5,36})/i,
   ]);
 
   const reportDate = normalizeDateString(matchFirst(head, [
-    /(?:REPORT\s+DATE|DATE\s+OF\s+REPORT|GENERATED\s+ON|AS\s+ON\s+DATE|DATE)\s*[:|\-]\s*([0-9A-Za-z\-\/ ]{6,20})/i,
+    /(?:REPORT\s+DATE|DATE\s+OF\s+REPORT|DATE\s+OF\s+ISSUE|GENERATED\s+ON|AS\s+ON\s+DATE)\s*[:|\-]?\s*([0-9A-Za-z\-\/ ]{6,20})/i,
   ]));
+
+  const pageMatches = [...String(text || '').matchAll(/---\s*PAGE\s+\d+\s+OF\s+(\d+)\s*---/gi)];
+  const pdfPageCount = pageMatches.length > 0 ? Number(pageMatches[0][1]) || pageMatches.length : 0;
 
   return {
     applicant_name: name || '',
@@ -700,62 +754,129 @@ export function extractApplicantProfile(text) {
     control_number: controlNumber || '',
     report_date: reportDate || '',
     bureau_name: detectBureauName(text),
+    expected_accounts_in_report: detectExpectedAccountCount(text),
+    pdf_page_count: pdfPageCount,
   };
 }
 
+const ALL_FIELD_STOP_WORDS = [
+  'MEMBER\\s+NAME', 'CREDIT\\s+GRANTOR', 'INSTITUTION\\s+NAME', 'INSTITUTION', 'REPORTING\\s+INSTITUTION',
+  'REPORTING\\s+MEMBER', 'BANK\\s+NAME', 'LENDER\\s+NAME', 'COMPANY\\s+NAME', 'FINANCIER',
+  'LENDER\\s+TYPE', 'INSTITUTION\\s+TYPE', 'MEMBER\\s+TYPE', 'GRANTOR\\s+TYPE',
+  'ACCOUNT\\s+TYPE', 'LOAN\\s+TYPE', 'FACILITY\\s+TYPE', 'TYPE\\s+OF\\s+ACCOUNT', 'ACCT\\s+TYPE', 'PRODUCT\\s+TYPE',
+  'ACCOUNT\\s+NUMBER', 'ACCOUNT\\s+NO\\.?', 'ACCOUNT\\s*#', 'ACCT\\s*#', 'ACCT\\s+NO\\.?', 'ACCT\\s+NUMBER', 'LOAN\\s+ACCOUNT\\s+NO\\.?', 'A/C\\s+NO\\.?',
+  'OWNERSHIP\\s+TYPE', 'ACCOUNT\\s+OWNERSHIP', 'OWNERSHIP\\s+INDICATOR', 'OWNERSHIP', 'RELATIONSHIP', 'RESPONSIBILITY',
+  'DATE\\s+OPENED', 'DATE\\s+DISBURSED', 'DATE\\s+OF\\s+DISBURSEMENT', 'DISBURSEMENT\\s+DATE', 'DISBURSED\\s+DATE',
+  'DISBURSED\\s+DT\\.?', 'DISB\\.?\\s*DATE', 'DISB\\.?\\s*DT\\.?', 'LOAN\\s+DISBURSEMENT\\s+DATE', 'OPENED\\s+DATE', 'OPENED\\s+DT\\.?', 'OPEN\\s+DATE', 'OPENED',
+  'DATE\\s+CLOSED', 'CLOSURE\\s+DATE', 'LOAN\\s+CLOS(?:URE|ER)\\s+DATE', 'CLOSED\\s+DATE', 'CLOSE\\s+DATE', 'CLOSE\\s+DT\\.?', 'CLOSED\\s+DT\\.?', 'CLOSURE\\s+DT\\.?', 'CLOSED',
+  'DATE\\s+REPORTED', 'LAST\\s+REPORTED(?:\\s+DT\\.?)?', 'DATE\\s+OF\\s+LAST\\s+PAYMENT', 'LAST\\s+PAYMENT(?:\\s+DATE|\\s+DT\\.?)?', 'REPORTED',
+  'HIGH\\s+CREDIT', 'SANCTIONED\\s+AMOUNT', 'SANCTIONED\\s+AMT\\.?', 'SANCTION\\s+AMOUNT', 'SANCTIONED',
+  'LOAN\\s+AMOUNT', 'LOAN\\s+AMT\\.?', 'DISBURSED\\s+AMOUNT', 'DISBURSED\\s+AMT\\.?', 'DISBD\\.?\\s*AMT\\.?', 'AMT\\.?\\s*DISBD\\.?', 'CREDIT\\s+LIMIT',
+  'CURRENT\\s+BALANCE', 'CURRENT\\s+BAL\\.?', 'CURR\\.?\\s*BAL(?:ANCE)?', 'OUTSTANDING\\s+BALANCE', 'OUTSTANDING\\s+AMT\\.?',
+  'AMOUNT\\s+OVERDUE', 'OVERDUE\\s+AMOUNT', 'OVERDUE\\s+AMT\\.?', 'AMT\\.?\\s*OVERDUE', 'PAST\\s+DUE\\s+AMOUNT', 'PAST\\s+DUE\\s+AMT\\.?', 'OVERDUE',
+  'INSTL\\.?\\s*AMT\\s*/\\s*FREQ', 'INSTALLMENT\\s+AMT\\s*/\\s*FREQ', 'INSTALLMENT\\s+AMOUNT', 'INSTALLMENT\\s+AMT\\.?', 'INSTL\\.?\\s*AMT\\.?',
+  'EMI\\s*/\\s*FREQ', 'EMI\\s+AMOUNT', 'MONTHLY\\s+EMI', 'SCHEDULED\\s+MONTHLY\\s+PAYMENT', '\\bEMI\\b',
+  'REPAYMENT\\s+TENURE', 'LOAN\\s+TENURE', 'TENURE', 'PAYMENT\\s+FREQUENCY', 'FREQUENCY',
+  'WRITTEN[\\s-]*OFF\\s+AMOUNT', 'WRITTEN[\\s-]*OFF\\s+AMT\\.?', 'TOTAL\\s+WRITE[\\s-]*OFF', 'WRITE[\\s-]*OFF\\s+AMOUNT', 'WRITE[\\s-]*OFF\\s+AMT\\.?', 'WO\\s+AMT\\.?', 'PRINCIPAL\\s+WRITE[\\s-]*OFF',
+  'SETTLEMENT\\s+AMOUNT', 'SETTLEMENT\\s+AMT\\.?', 'SETTLED\\s+AMOUNT', 'SETTLED\\s+AMT\\.?',
+  'WRITTEN[\\s-]*OFF\\s+AND\\s+SETTLED\\s+STATUS', 'ACCOUNT\\s+STATUS', 'ACCT\\s+STATUS', 'LOAN\\s+STATUS', 'STATUS',
+  'SUIT\\s+FILED', 'COLLATERAL', 'RATE\\s+OF\\s+INTEREST', 'INTEREST\\s+RATE', 'ACTUAL\\s+PAYMENT', 'CASH\\s+LIMIT',
+  'PAYMENT\\s+HISTORY', 'DPD', 'DATES', 'AMOUNTS', 'ACCOUNT\\s+DETAILS', 'ACCOUNT\\s+INFORMATION', 'ASSET\\s+CLASSIFICATION',
+].join('|');
+
+const EXACT_STOP_WORD_RX = new RegExp(`^(?:${ALL_FIELD_STOP_WORDS})(?:\\s*[:|\\-])?$`, 'i');
+const TRAILING_STOP_WORD_RX = new RegExp(`\\s+(?:${ALL_FIELD_STOP_WORDS})(?:\\s*[:|\\-]|\\s+).*$`, 'i');
+
+function sanitizeExtractedFieldValue(rawVal) {
+  let val = String(rawVal || '').trim();
+  // Trim at next pipe cell or next inline label
+  if (val.includes('|')) val = val.split('|')[0].trim();
+  val = val.replace(TRAILING_STOP_WORD_RX, '').trim();
+  val = val.replace(/^[:|\-\s]+/, '').replace(/[|]+$/, '').trim();
+  if (!val || EXACT_STOP_WORD_RX.test(val)) return '';
+  // Reject page boundary markers
+  if (/^---\s*PAGE\s+\d+/i.test(val)) return '';
+  return val;
+}
+
 function extractFieldFromBlock(block, labels) {
-  const stopWords = [
-    'MEMBER\\s+NAME', 'CREDIT\\s+GRANTOR', 'INSTITUTION\\s+NAME', 'BANK\\s+NAME', 'LENDER\\s+NAME', 'COMPANY\\s+NAME',
-    'LENDER\\s+TYPE', 'INSTITUTION\\s+TYPE',
-    'ACCOUNT\\s+TYPE', 'LOAN\\s+TYPE', 'FACILITY\\s+TYPE', 'TYPE\\s+OF\\s+ACCOUNT',
-    'ACCOUNT\\s+NUMBER', 'ACCOUNT\\s+NO\\.?', 'LOAN\\s+ACCOUNT\\s+NO\\.?',
-    'OWNERSHIP', 'ACCOUNT\\s+OWNERSHIP', 'RELATIONSHIP',
-    'DATE\\s+OPENED', 'DATE\\s+DISBURSED', 'DISBURSEMENT\\s+DATE', 'LOAN\\s+DISBURSEMENT\\s+DATE', 'OPENED\\s+DATE',
-    'DATE\\s+CLOSED', 'CLOSURE\\s+DATE', 'LOAN\\s+CLOS(?:URE|ER)\\s+DATE', 'CLOSED\\s+DATE',
-    'DATE\\s+REPORTED', 'DATE\\s+OF\\s+LAST\\s+PAYMENT', 'LAST\\s+PAYMENT\\s+DATE',
-    'HIGH\\s+CREDIT', 'SANCTIONED\\s+AMOUNT', 'LOAN\\s+AMOUNT', 'DISBURSED\\s+AMOUNT', 'DISBD\\s+AMT', 'CREDIT\\s+LIMIT',
-    'CURRENT\\s+BALANCE', 'OUTSTANDING\\s+BALANCE',
-    'AMOUNT\\s+OVERDUE', 'OVERDUE\\s+AMOUNT',
-    'EMI(?:\\s+AMOUNT)?', 'INSTALLMENT\\s+AMOUNT',
-    'REPAYMENT\\s+TENURE', 'TENURE', 'PAYMENT\\s+FREQUENCY',
-    'WRITTEN[\\s-]*OFF\\s+AMOUNT\\s*\\(TOTAL\\)', 'TOTAL\\s+WRITE[\\s-]*OFF\\s+AMOUNT', 'WRITTEN[\\s-]*OFF\\s+AMOUNT',
-    'WRITTEN[\\s-]*OFF\\s+AMOUNT\\s*\\(PRINCIPAL\\)',
-    'SETTLEMENT\\s+AMOUNT',
-    'WRITTEN[\\s-]*OFF\\s+AND\\s+SETTLED\\s+STATUS', 'ACCOUNT\\s+STATUS', 'LOAN\\s+STATUS', 'STATUS',
-    'SUIT\\s+FILED', 'COLLATERAL', 'RATE\\s+OF\\s+INTEREST', 'INTEREST\\s+RATE',
-    'PAYMENT\\s+HISTORY', 'DPD', 'DATES', 'AMOUNTS', 'ACCOUNT\\s+DETAILS',
-  ].join('|');
+  const lines = String(block || '').split('\n');
 
   for (const label of labels) {
-    const rx = new RegExp(
-      `(?:^|[\\n|•])\\s*(?:${label})\\s*[:|\\-]?\\s*([^\\n|]{1,120})`,
-      'i'
-    );
-    const m = block.match(rx);
-    if (m && m[1]) {
-      let val = m[1].trim();
-      // Trim if another label starts on the same line (multi-column PDF layout)
-      const cutRx = new RegExp(`\\s+(?:${stopWords})\\s*[:|\\-]?.*$`, 'i');
-      val = val.replace(cutRx, '').trim();
-      // Clean trailing markdown table pipe or stray colon
-      val = val.replace(/^[:|\-\s]+/, '').replace(/[|]+$/, '').trim();
-      if (val && !new RegExp(`^(?:${stopWords})$`, 'i').test(val)) {
-        return val;
+    // Pass 1: Pipe-separated cells on the same line (from layout-aware PDF.js or Markdown tables)
+    // Handles BOTH "Account Type: Personal Loan | Account #: 1234" AND "Account Type | Personal Loan | Account # | 1234"
+    const labelInlineRx = new RegExp(`^(?:${label})\\s*[:|\\-]\\s*(.+)$`, 'i');
+    const labelSpaceRx = new RegExp(`^(?:${label})\\s{1,}(.+)$`, 'i');
+    const labelExactRx = new RegExp(`^(?:${label})\\s*[:|\\-]?$`, 'i');
+
+    for (let li = 0; li < lines.length; li++) {
+      const rawLine = lines[li].trim();
+      if (!rawLine || /^---\s*PAGE\s+\d+/i.test(rawLine)) continue;
+
+      if (rawLine.includes('|')) {
+        const cells = rawLine.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+        for (let ci = 0; ci < cells.length; ci++) {
+          const cell = cells[ci];
+          if (!cell) continue;
+          const mColon = cell.match(labelInlineRx);
+          if (mColon && mColon[1]) {
+            const v = sanitizeExtractedFieldValue(mColon[1]);
+            if (v) return v;
+          }
+          if (labelExactRx.test(cell)) {
+            // Next cell on the same row is the value (if not itself another label)
+            if (ci + 1 < cells.length && cells[ci + 1]) {
+              const nextCell = cells[ci + 1];
+              if (!EXACT_STOP_WORD_RX.test(nextCell)) {
+                const v = sanitizeExtractedFieldValue(nextCell);
+                if (v) return v;
+              }
+            }
+            // Or value is directly below in the same column on the next row (CRIF / CIBIL 2-row mini-tables)
+            if (li + 1 < lines.length) {
+              const nextRowCells = lines[li + 1].trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+              if (ci < nextRowCells.length && nextRowCells[ci] && !EXACT_STOP_WORD_RX.test(nextRowCells[ci])) {
+                const v = sanitizeExtractedFieldValue(nextRowCells[ci]);
+                if (v) return v;
+              }
+            }
+          }
+          const mSpace = cell.match(labelSpaceRx);
+          if (mSpace && mSpace[1]) {
+            const v = sanitizeExtractedFieldValue(mSpace[1]);
+            if (v) return v;
+          }
+        }
       }
-    }
-    // Also check inline label anywhere on the line (for 2-3 column tables)
-    const inlineRx = new RegExp(
-      `\\b(?:${label})\\s*[:|\\-]\\s*([^\\n|]{1,90})`,
-      'i'
-    );
-    const im = block.match(inlineRx);
-    if (im && im[1]) {
-      let val = im[1].trim();
-      const cutRx = new RegExp(`\\s+(?:${stopWords})\\s*[:|\\-]?.*$`, 'i');
-      val = val.replace(cutRx, '').trim();
-      val = val.replace(/^[:|\-\s]+/, '').replace(/[|]+$/, '').trim();
-      if (val && !new RegExp(`^(?:${stopWords})$`, 'i').test(val)) {
-        return val;
+
+      // Pass 2: Same-line with colon/hyphen anywhere on the line
+      const sameLineColon = rawLine.match(new RegExp(`(?:^|[\\s•|])(?:${label})\\s*[:|\\-]\\s*([^\\n|]{1,120})`, 'i'));
+      if (sameLineColon && sameLineColon[1]) {
+        const v = sanitizeExtractedFieldValue(sameLineColon[1]);
+        if (v) return v;
+      }
+
+      // Pass 3: Line starts with label + whitespace (NO colon — classic TransUnion CIBIL & CRIF PDF!)
+      const startNoColon = rawLine.match(new RegExp(`^(?:${label})\\s+([^\\n|]{1,120})`, 'i'));
+      if (startNoColon && startNoColon[1]) {
+        const v = sanitizeExtractedFieldValue(startNoColon[1]);
+        if (v) return v;
+      }
+
+      // Pass 4: Inline label WITHOUT colon after double-space (multi-column PDF without pipe)
+      const inlineNoColon = rawLine.match(new RegExp(`\\s{2,}(?:${label})\\s+([^\\n|]{1,90})`, 'i'));
+      if (inlineNoColon && inlineNoColon[1]) {
+        const v = sanitizeExtractedFieldValue(inlineNoColon[1]);
+        if (v) return v;
+      }
+
+      // Pass 5: Stacked label-over-value (Label alone on line N, Value on line N+1)
+      if (labelExactRx.test(rawLine) && li + 1 < lines.length) {
+        const nextLine = lines[li + 1].trim();
+        if (nextLine && !EXACT_STOP_WORD_RX.test(nextLine) && !/^---\s*PAGE\s+\d+/i.test(nextLine)) {
+          const v = sanitizeExtractedFieldValue(nextLine);
+          if (v) return v;
+        }
       }
     }
   }
@@ -763,16 +884,17 @@ function extractFieldFromBlock(block, labels) {
 }
 
 function extractPaymentHistoryFromBlock(block) {
-  // Isolate payment history / DPD section if present
-  const phStart = block.search(/(?:PAYMENT\s+HISTORY|DAYS\s+PAST\s+DUE|\bDPD\b)/i);
+  // Isolate payment history / DPD / Asset Classification section if present
+  const phStart = block.search(/(?:PAYMENT\s+HISTORY|DAYS\s+PAST\s+DUE|ASSET\s+CLASSIFICATION|HISTORY\s+\d+\s+MONTHS|\bDPD\b)/i);
   const phSection = phStart >= 0 ? block.slice(phStart) : '';
   if (!phSection) {
     return analyzePaymentHistoryTokens([]);
   }
 
-  // Pattern A: Paired Month-Year + DPD tokens (e.g., "Dec-25 000", "Nov 2025: 030", "01-25 000")
+  // Pattern A: Paired Month-Year + DPD tokens
+  // Supports "Dec-25 000", "Dec:26 000/STD", "Nov 2025: 030", "01-25 000", "Dec-26 | 000/STD"
   const tokens = [];
-  const pairedRegex = /\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-\s']?\d{2,4}|\d{2}[-/]\d{2,4})\s*[:|\-]?\s*(000|\d{3}|XXX|STD|SMA|SUB|DBT|LSS)\b/gi;
+  const pairedRegex = /\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-\s':]?\d{2,4}|\d{2}[-/]\d{2,4})\s*[:|\-]?\s*(000(?:\/[A-Z]{3})?|\d{1,3}(?:\/[A-Z]{3})?|XXX(?:\/[A-Z]{3})?|STD|SMA|SUB|DBT|LSS|LOS|CLSD|NEW)\b/gi;
   let pm;
   while ((pm = pairedRegex.exec(phSection)) !== null) {
     tokens.push({ month: cleanText(pm[1]), code: pm[2].toUpperCase() });
@@ -781,39 +903,32 @@ function extractPaymentHistoryFromBlock(block) {
     return analyzePaymentHistoryTokens(tokens);
   }
 
-  // Pattern B: TransUnion CIBIL two-row grid (row of DPD codes above/below row of Month-Year headers)
-  // e.g.:
-  //   000 000 030 000 000 XXX
-  //   Dec-25 Nov-25 Oct-25 Sep-25 Aug-25 Jul-25
+  // Pattern B: Two-row grid (CRIF / TransUnion CIBIL / Experian / Equifax)
   const lines = phSection.split('\n').map((l) => l.trim()).filter(Boolean);
   const monthTokens = [];
   const dpdTokens = [];
 
   for (const line of lines) {
-    if (/^(?:PAYMENT\s+HISTORY|START\s+DATE|END\s+DATE|DAYS\s+PAST\s+DUE|DPD\s+HISTORY)/i.test(line)) {
-      // Check if inline DPD codes appear right after a colon on the same line
+    if (/^---\s*PAGE\s+\d+/i.test(line)) continue;
+    if (/^(?:PAYMENT\s+HISTORY|START\s+DATE|END\s+DATE|DAYS\s+PAST\s+DUE|DPD\s+HISTORY|ASSET\s+CLASSIFICATION)/i.test(line)) {
       const afterColon = line.split(':').slice(1).join(':');
       if (afterColon) {
-        const inlineCodes = afterColon.match(/\b(?:000|\d{3}|XXX|STD|SMA|SUB|DBT|LSS)\b/g);
+        const inlineCodes = afterColon.match(/\b(?:000(?:\/[A-Z]{3})?|\d{3}(?:\/[A-Z]{3})?|XXX(?:\/[A-Z]{3})?|STD|SMA|SUB|DBT|LSS|LOS)\b/gi);
         if (inlineCodes && inlineCodes.length >= 2) {
           for (const c of inlineCodes) dpdTokens.push(c.toUpperCase());
         }
       }
       continue;
     }
-    const lineMonths = line.match(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-\s']?\d{2,4}\b/gi);
+    const lineMonths = line.match(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-\s':]?\d{2,4}\b/gi);
     if (lineMonths && lineMonths.length >= 2) {
       for (const lm of lineMonths) monthTokens.push(cleanText(lm));
       continue;
     }
-    // Strip dates like 01-12-2025 before scanning for 3-digit DPD tokens
-    const sanitized = line.replace(/\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g, ' ');
-    const lineCodes = sanitized.match(/\b(?:000|\d{3}|XXX|STD|SMA|SUB|DBT|LSS)\b/g);
-    if (lineCodes && lineCodes.length >= 2) {
-      // Avoid picking up 3-digit years or amounts with commas
-      if (!/[₹,]/.test(sanitized)) {
-        for (const c of lineCodes) dpdTokens.push(c.toUpperCase());
-      }
+    const sanitized = line.replace(/\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g, ' ').replace(/\|/g, ' ');
+    const lineCodes = sanitized.match(/\b(?:000(?:\/[A-Z]{3})?|\d{3}(?:\/[A-Z]{3})?|XXX(?:\/[A-Z]{3})?|STD|SMA|SUB|DBT|LSS|LOS|CLSD|NEW)\b/gi);
+    if (lineCodes && lineCodes.length >= 2 && !/[₹,]/.test(sanitized)) {
+      for (const c of lineCodes) dpdTokens.push(c.toUpperCase());
     }
   }
 
@@ -825,7 +940,7 @@ function extractPaymentHistoryFromBlock(block) {
     return analyzePaymentHistoryTokens(merged);
   }
 
-  // Pattern C: Explicit textual payment history status (e.g., "Payment History Status: Clean (000)")
+  // Pattern C: Explicit textual payment history status
   const explicit = extractFieldFromBlock(phSection, [
     'PAYMENT\\s+HISTORY\\s+STATUS',
     'DPD\\s+STATUS',
@@ -850,87 +965,224 @@ function extractPaymentHistoryFromBlock(block) {
   return analyzePaymentHistoryTokens([]);
 }
 
-function splitAccountBlocks(fullText) {
-  // Trim enquiries section from the end so enquiries are not misparsed as accounts
-  const enqMatch = fullText.match(/\n\s*(?:ENQUIR(?:Y|IES)\s+(?:INFORMATION|DETAILS|SECTION)|CREDIT\s+ENQUIRIES|ENQUIRIES\s*\(\d+\))/i);
-  const accountsZone = enqMatch ? fullText.slice(0, enqMatch.index) : fullText;
-
-  // Locate where the Accounts section begins if labeled
-  const accStartMatch = accountsZone.match(/(?:^|\n)\s*(?:ACCOUNT\s*\(S\)|ACCOUNT\s+INFORMATION|ACCOUNT\s+DETAILS|ALL\s+ACCOUNTS|CREDIT\s+ACCOUNT\s+DETAILS|TRADELINE\s+DETAILS)/i);
-  const body = accStartMatch ? accountsZone.slice(accStartMatch.index) : accountsZone;
-
-  // Strategy 1: Split on repeated "MEMBER NAME" or "ACCOUNT DETAILS" or "CREDIT GRANTOR" headers
-  const splitters = [
-    /(?=(?:^|\n)\s*(?:ACCOUNT\s+#?\d+|ACCOUNT\s+DETAILS\b))/gi,
-    /(?=(?:^|\n)\s*(?:MEMBER\s+NAME|CREDIT\s+GRANTOR|LENDER\s+NAME|INSTITUTION\s+NAME|BANK\s+NAME)\s*[:|\-])/gi,
-    /(?=(?:^|\n)\s*(?:ACCOUNT\s+TYPE|LOAN\s+TYPE|TYPE\s+OF\s+ACCOUNT)\s*[:|\-])/gi,
+function isolateAccountsZone(fullText) {
+  const text = String(fullText || '');
+  // Step 1: Locate where detailed tradelines / accounts begin (preferring detailed section over Page-1 Account Summary)
+  const detailedHeaders = [
+    /(?:^|\n)\s*(?:ACCOUNT\s+INFORMATION|ACCOUNT\s+DETAILS|CREDIT\s+ACCOUNT\s+INFORMATION|CREDIT\s+ACCOUNT\s+DETAILS|ACCOUNT\s*\(S\)|ALL\s+ACCOUNTS|ACTIVE\s+ACCOUNTS|TRADELINE\s+DETAILS|TRADELINES|LOAN\s+DETAILS)\b/gi,
   ];
-
-  for (const rx of splitters) {
-    const rawParts = body.split(rx).map((s) => s.trim()).filter(Boolean);
-    // Keep only chunks that look like real tradeline blocks (must contain at least 2 account keywords)
-    const valid = rawParts.filter((part) => {
-      let score = 0;
-      if (/account\s+type|loan\s+type|facility\s+type/i.test(part)) score++;
-      if (/account\s+num|account\s+no/i.test(part)) score++;
-      if (/member\s+name|credit\s+grantor|bank\s+name|institution|lender/i.test(part)) score++;
-      if (/high\s+credit|sanctioned|loan\s+amount|disbursed|credit\s+limit/i.test(part)) score++;
-      if (/current\s+balance|amount\s+overdue|date\s+opened|date\s+disbursed/i.test(part)) score++;
-      return score >= 2;
-    });
-    if (valid.length >= 1) return valid;
+  let startIdx = 0;
+  for (const rx of detailedHeaders) {
+    const matches = [...text.matchAll(rx)];
+    if (matches.length > 0) {
+      // Pick the first header that actually has tradeline fields within the next 2000 chars
+      const good = matches.find((m) => {
+        const preview = text.slice(m.index, m.index + 2000);
+        return /(?:account\s+type|loan\s+type|credit\s+grantor|member\s+name|account\s*#|account\s+no|disbursed\s+amt|high\s+credit|sanctioned)/i.test(preview);
+      });
+      if (good) {
+        startIdx = good.index;
+        break;
+      }
+    }
   }
 
-  return [];
+  const fromAccounts = text.slice(startIdx);
+
+  // Step 2: Trim Enquiries section ONLY when it appears AFTER accounts have started
+  // (never cut off the whole report because of a Page-1 Enquiries summary box!)
+  const enqHeaderRx = /\n\s*(?:ENQUIR(?:Y|IES)\s+(?:INFORMATION|DETAILS|SECTION|HISTORY)|CREDIT\s+ENQUIRIES|INQUIR(?:Y|IES)\s+(?:INFORMATION|DETAILS)|RECENT\s+ENQUIRIES|ENQUIRIES\s*\(\d+\))\s*(?:\n|$)/gi;
+  const enqMatches = [...fromAccounts.matchAll(enqHeaderRx)];
+  if (enqMatches.length > 0) {
+    // Use the LAST standalone Enquiries section header that occurs after at least 300 chars of accounts
+    const tailEnq = [...enqMatches].reverse().find((m) => m.index > 300);
+    if (tailEnq) {
+      return fromAccounts.slice(0, tailEnq.index);
+    }
+  }
+  return fromAccounts;
 }
 
+function isValidAccountBlock(part) {
+  let score = 0;
+  const hasType = /account\s+type|loan\s+type|facility\s+type|acct\s+type|product\s+type/i.test(part);
+  const hasNum = /account\s+num|account\s+no|account\s*#|acct\s*#|acct\s+no/i.test(part);
+  const hasGrantor = /member\s+name|credit\s+grantor|bank\s+name|institution|lender|financier/i.test(part);
+  const hasAmount = /high\s+credit|sanctioned|loan\s+amount|disbursed\s+amt|disbd|amt\s+disbd|credit\s+limit/i.test(part);
+  const hasBalOrDate = /current\s+bal|curr\.?\s*bal|amount\s+overdue|overdue\s+amt|date\s+opened|disbursed\s+dt|disb\.?\s*dt|opened\s+dt|instl\s*amt|\bemi\b/i.test(part);
+  if (hasType) score++;
+  if (hasNum) score++;
+  if (hasGrantor) score++;
+  if (hasAmount) score++;
+  if (hasBalOrDate) score++;
+  // Must have at least 2 tradeline indicators AND at least one amount/balance/date/number field
+  return score >= 2 && (hasAmount || hasBalOrDate || hasNum);
+}
+
+const ACCOUNT_SPLITTERS = [
+  // Each strategy splits on ONE single recurring per-account boundary (never two labels that coexist inside one card!)
+  // 1. Numbered account cards: "Account 1", "Account #2", "Trade Line 3", "Loan #4"
+  /(?=(?:^|\n)\s*(?:ACCOUNT\s*#?\s*\d+\b|TRADE\s*LINE\s*#?\s*\d+\b|LOAN\s*#?\s*\d+\b))/gi,
+  // 2. Repeated TransUnion CIBIL 4-column card header: "ACCOUNT | DATES | AMOUNTS"
+  /(?=(?:^|\n)\s*ACCOUNT\s*(?:\||\s{2,})DATES\b)/gi,
+  // 3. Repeated "ACCOUNT DETAILS" card header
+  /(?=(?:^|\n)\s*ACCOUNT\s+DETAILS\b)/gi,
+  // 4. Repeated Member Name / Credit Grantor / Institution (WITH OR WITHOUT colon — CRIF, CIBIL, Experian, Equifax)
+  /(?=(?:^|\n)\s*(?:MEMBER\s+NAME|CREDIT\s+GRANTOR|INSTITUTION\s+NAME|REPORTING\s+INSTITUTION|LENDER\s+NAME|BANK\s+NAME)(?:\s*[:|\-]|\s+|\n))/gi,
+  // 5. Repeated Account Type / Loan Type (CRIF cards often start each account with "Account Type: ...")
+  /(?=(?:^|\n)\s*(?:ACCOUNT\s+TYPE|LOAN\s+TYPE|TYPE\s+OF\s+ACCOUNT|FACILITY\s+TYPE|ACCT\s+TYPE)(?:\s*[:|\-]|\s+|\n))/gi,
+  // 6. Repeated Account # / Account Number at start of row (CRIF & Equifax)
+  /(?=(?:^|\n)\s*(?:ACCOUNT\s*#|ACCOUNT\s+NUMBER|ACCOUNT\s+NO\.?|ACCT\s*#|ACCT\s+NO\.?)(?:\s*[:|\-]|\s+|\n))/gi,
+];
+
+function subSplitOversizedBlock(block, depth = 0) {
+  if (depth >= 2 || block.length < 250) return [block];
+  // Check if this single block accidentally contains multiple tradelines
+  const anchorChecks = [
+    /(?:^|\n)\s*(?:ACCOUNT\s+TYPE|LOAN\s+TYPE|ACCT\s+TYPE)(?:\s*[:|\-]|\s+|\n)/gi,
+    /(?:^|\n)\s*(?:CREDIT\s+GRANTOR|MEMBER\s+NAME|INSTITUTION\s+NAME|BANK\s+NAME)(?:\s*[:|\-]|\s+|\n)/gi,
+    /(?:^|\n)\s*(?:ACCOUNT\s*#|ACCOUNT\s+NUMBER|ACCOUNT\s+NO\.?|ACCT\s*#)(?:\s*[:|\-]|\s+|\n)/gi,
+  ];
+  for (const anchorRx of anchorChecks) {
+    const hits = [...block.matchAll(anchorRx)];
+    if (hits.length >= 2) {
+      const subParts = [];
+      for (let i = 0; i < hits.length; i++) {
+        const start = hits[i].index;
+        const end = i + 1 < hits.length ? hits[i + 1].index : block.length;
+        const slice = block.slice(start, end).trim();
+        if (slice && isValidAccountBlock(slice)) {
+          subParts.push(slice);
+        }
+      }
+      if (subParts.length >= 2) {
+        return subParts.flatMap((sp) => subSplitOversizedBlock(sp, depth + 1));
+      }
+    }
+  }
+  return [block];
+}
+
+function splitAccountBlocks(fullText) {
+  const body = isolateAccountsZone(fullText);
+  let bestBlocks = [];
+  let bestFirstIndex = Infinity;
+
+  // Test EVERY single-anchor splitter strategy:
+  // 1) Slice strictly from each match index to the next (never turning a pre-match header/preamble into a fake N+1 block!)
+  // 2) Pick the strategy yielding the MAXIMUM valid tradeline blocks.
+  // 3) On a tie (e.g., Line 1 anchor vs Line 2 anchor both hitting N accounts),
+  //    pick the anchor whose FIRST match occurs EARLIEST — that is the true top of each card!
+  for (const rx of ACCOUNT_SPLITTERS) {
+    const flags = rx.flags.includes('g') ? rx.flags : `${rx.flags}g`;
+    const scanRx = new RegExp(rx.source, flags);
+    const matches = [...body.matchAll(scanRx)];
+    if (matches.length === 0) continue;
+
+    const candidateBlocks = [];
+    for (let i = 0; i < matches.length; i++) {
+      const start = matches[i].index;
+      const end = i + 1 < matches.length ? matches[i + 1].index : body.length;
+      const slice = body.slice(start, end).trim();
+      if (slice && isValidAccountBlock(slice)) {
+        candidateBlocks.push(slice);
+      }
+    }
+
+    const firstIdx = matches[0].index;
+    if (
+      candidateBlocks.length > bestBlocks.length ||
+      (candidateBlocks.length === bestBlocks.length &&
+        candidateBlocks.length > 0 &&
+        firstIdx < bestFirstIndex)
+    ) {
+      bestBlocks = candidateBlocks;
+      bestFirstIndex = firstIdx;
+    }
+  }
+
+  if (bestBlocks.length === 0) return [];
+
+  // Safety net: recursively split any oversized block that still holds 2+ loans
+  return bestBlocks.flatMap((b) => subSplitOversizedBlock(b, 0));
+}
+
+const KNOWN_LOAN_TYPE_RX = /\b(Home\s+Loan|Housing\s+Loan|Personal\s+Loan|Short\s+Term\s+Personal\s+Loan|Business\s+Loan(?:[\s\-\w]*)?|Credit\s+Card|Corporate\s+Credit\s+Card|Auto\s+Loan|Car\s+Loan|Used\s+Car\s+Loan|Two[\s-]*Wheeler\s+Loan|Gold\s+Loan|Consumer\s+Durable\s+Loan|Consumer\s+Loan|Loan\s+Against\s+Property|Property\s+Loan|Education\s+Loan|Overdraft|Cash\s+Credit|Commercial\s+Vehicle\s+Loan|Tractor\s+Loan|Agriculture\s+Loan|Kisan\s+Credit\s+Card|Microfinance[\s\-\w]*Loan|JLG\s+Loan|SHG\s+Loan|Loan\s+Against\s+Shares|Loan\s+Against\s+Bank\s+Deposits|Loan\s+Against\s+Fixed\s+Deposit|Mudra\s+Loan|Other\s+Loan)\b/i;
+
 function parseSingleAccountBlock(block) {
-  const accountType = extractFieldFromBlock(block, [
+  let accountType = extractFieldFromBlock(block, [
     'ACCOUNT\\s+TYPE',
     'LOAN\\s+TYPE',
     'TYPE\\s+OF\\s+ACCOUNT',
     'FACILITY\\s+TYPE',
+    'ACCT\\s+TYPE',
+    'PRODUCT\\s+TYPE',
+    'PRODUCT',
     'TYPE',
   ]);
+  if (!accountType) {
+    const topLines = String(block || '').split('\n').slice(0, 4).join(' ');
+    const knownM = topLines.match(KNOWN_LOAN_TYPE_RX);
+    if (knownM) accountType = cleanText(knownM[1]);
+  }
 
   const accountNumber = extractFieldFromBlock(block, [
     'ACCOUNT\\s+NUMBER',
-    'ACCOUNT\\s+NO\\.?',
     'LOAN\\s+ACCOUNT\\s+NUMBER',
     'LOAN\\s+ACCOUNT\\s+NO\\.?',
+    'ACCOUNT\\s+NO\\.?',
+    'ACCOUNT\\s*#',
+    'ACCT\\s*#',
+    'ACCT\\s+NO\\.?',
+    'ACCT\\s+NUMBER',
+    'A/C\\s+NO\\.?',
   ]);
 
   const creditGrantor = extractFieldFromBlock(block, [
-    'MEMBER\\s+NAME',
     'CREDIT\\s+GRANTOR(?:\\s*/\\s*COMPANY\\s+NAME)?',
-    'INSTITUTION\\s+NAME',
+    'MEMBER\\s+NAME',
     'REPORTING\\s+INSTITUTION',
+    'REPORTING\\s+MEMBER',
+    'INSTITUTION\\s+NAME',
+    'INSTITUTION',
     'BANK\\s+NAME',
     'LENDER\\s+NAME',
     'COMPANY\\s+NAME',
     'FINANCIER',
+    'GRANTOR',
   ]) || 'Not Disclosed';
 
   const explicitLenderType = extractFieldFromBlock(block, [
     'LENDER\\s+TYPE',
     'INSTITUTION\\s+TYPE',
     'MEMBER\\s+TYPE',
+    'GRANTOR\\s+TYPE',
   ]);
 
   const ownership = extractFieldFromBlock(block, [
-    'OWNERSHIP',
+    'OWNERSHIP\\s+TYPE',
     'ACCOUNT\\s+OWNERSHIP',
     'OWNERSHIP\\s+INDICATOR',
+    'OWNERSHIP',
     'RELATIONSHIP',
+    'RESPONSIBILITY',
   ]) || 'Individual';
 
   const disbursementDate = normalizeDateString(extractFieldFromBlock(block, [
     'DATE\\s+OPENED\\s*/\\s*DISBURSED',
-    'DATE\\s+OPENED',
-    'DATE\\s+DISBURSED',
+    'DATE\\s+OF\\s+DISBURSEMENT',
     'LOAN\\s+DISBURSEMENT\\s+DATE',
     'DISBURSEMENT\\s+DATE',
+    'DISBURSED\\s+DATE',
+    'DISBURSED\\s+DT\\.?',
+    'DISB\\.?\\s*DATE',
+    'DISB\\.?\\s*DT\\.?',
+    'DATE\\s+DISBURSED',
+    'DATE\\s+OPENED',
     'OPENED\\s+DATE',
+    'OPENED\\s+DT\\.?',
+    'OPEN\\s+DATE',
+    'OPENED',
     'SANCTION\\s+DATE',
   ]));
 
@@ -939,63 +1191,100 @@ function parseSingleAccountBlock(block) {
     'LOAN\\s+CLOS(?:URE|ER)\\s+DATE',
     'CLOSURE\\s+DATE',
     'CLOSED\\s+DATE',
+    'CLOSE\\s+DATE',
+    'CLOSE\\s+DT\\.?',
+    'CLOSED\\s+DT\\.?',
+    'CLOSURE\\s+DT\\.?',
     'DATE\\s+OF\\s+CLOSURE',
+    'CLOSED',
   ]));
 
   const loanAmountRaw = extractFieldFromBlock(block, [
     'HIGH\\s+CREDIT\\s*/\\s*SANCTIONED\\s+AMOUNT',
+    'HIGH\\s+CREDIT\\s*/\\s*SANCTIONED\\s+AMT\\.?',
     'SANCTIONED\\s+AMOUNT\\s*/\\s*HIGH\\s+CREDIT',
+    'AMT\\.?\\s*DISBD\\.?\\s*/\\s*HIGH\\s+CREDIT',
+    'DISBURSED\\s+AMT\\.?\\s*/\\s*HIGH\\s+CREDIT',
     'LOAN\\s+AMOUNT\\s*/\\s*DISBD\\s+AMT\\s*/\\s*HIGH\\s+CREDIT',
-    'HIGH\\s+CREDIT',
-    'SANCTIONED\\s+AMOUNT',
     'DISBURSED\\s+AMOUNT',
-    'DISBD\\s+AMT',
+    'DISBURSED\\s+AMT\\.?',
+    'DISBD\\.?\\s*AMT\\.?',
+    'AMT\\.?\\s*DISBD\\.?',
+    'SANCTIONED\\s+AMOUNT',
+    'SANCTIONED\\s+AMT\\.?',
+    'SANCTION\\s+AMOUNT',
+    'SANCTIONED',
+    'HIGH\\s+CREDIT',
     'LOAN\\s+AMOUNT',
+    'LOAN\\s+AMT\\.?',
     'CREDIT\\s+LIMIT',
   ]);
 
   const currentBalanceRaw = extractFieldFromBlock(block, [
     'CURRENT\\s+BALANCE',
+    'CURRENT\\s+BAL\\.?',
+    'CURR\\.?\\s*BAL(?:ANCE)?',
     'OUTSTANDING\\s+BALANCE',
+    'OUTSTANDING\\s+AMT\\.?',
     'BALANCE',
   ]);
 
   const emiRaw = extractFieldFromBlock(block, [
-    'EMI\\s+AMOUNT',
-    'EMI',
+    'INSTL\\.?\\s*AMT\\s*/\\s*FREQ',
+    'INSTALLMENT\\s+AMT\\s*/\\s*FREQ',
     'INSTALLMENT\\s+AMOUNT',
+    'INSTALLMENT\\s+AMT\\.?',
+    'INSTL\\.?\\s*AMT\\.?',
+    'EMI\\s*/\\s*FREQ',
+    'EMI\\s+AMOUNT',
     'MONTHLY\\s+EMI',
+    'SCHEDULED\\s+MONTHLY\\s+PAYMENT',
+    'EMI',
   ]);
 
   const tenureRaw = extractFieldFromBlock(block, [
     'REPAYMENT\\s+TENURE',
     'LOAN\\s+TENURE',
+    'TENURE\\s*\\(MONTHS\\)',
     'TENURE',
   ]);
 
   const overdueRaw = extractFieldFromBlock(block, [
     'AMOUNT\\s+OVERDUE',
     'OVERDUE\\s+AMOUNT',
+    'OVERDUE\\s+AMT\\.?',
+    'AMT\\.?\\s*OVERDUE',
+    'PAST\\s+DUE\\s+AMOUNT',
+    'PAST\\s+DUE\\s+AMT\\.?',
     'OVERDUE',
   ]);
 
   const writeoffRaw = extractFieldFromBlock(block, [
     'WRITTEN[\\s-]*OFF\\s+AMOUNT\\s*\\(TOTAL\\)',
+    'WRITTEN[\\s-]*OFF\\s+AMT\\.?\\s*\\(TOTAL\\)',
     'TOTAL\\s+WRITE[\\s-]*OFF\\s+AMOUNT',
+    'TOTAL\\s+WRITE[\\s-]*OFF',
     'WRITTEN[\\s-]*OFF\\s+AMOUNT',
+    'WRITTEN[\\s-]*OFF\\s+AMT\\.?',
     'WRITE[\\s-]*OFF\\s+AMOUNT',
+    'WRITE[\\s-]*OFF\\s+AMT\\.?',
+    'WO\\s+AMT\\.?',
+    'PRINCIPAL\\s+WRITE[\\s-]*OFF',
   ]);
 
   const settlementRaw = extractFieldFromBlock(block, [
     'SETTLEMENT\\s+AMOUNT',
+    'SETTLEMENT\\s+AMT\\.?',
     'SETTLED\\s+AMOUNT',
+    'SETTLED\\s+AMT\\.?',
   ]);
 
   const rawStatus = extractFieldFromBlock(block, [
     'WRITTEN[\\s-]*OFF\\s+AND\\s+SETTLED\\s+STATUS',
     'WRITTEN[\\s-]*OFF\\s*/\\s*SETTLED\\s+STATUS',
-    'LOAN\\s+STATUS',
     'ACCOUNT\\s+STATUS',
+    'ACCT\\s+STATUS',
+    'LOAN\\s+STATUS',
     'STATUS',
   ]);
 
@@ -1046,32 +1335,44 @@ function parseSingleAccountBlock(block) {
 }
 
 function parseMarkdownTableAccounts(fullText) {
-  // Support Markdown/pipe-delimited tables produced by toMarkdown or tabular bureau exports
-  const lines = fullText.split('\n');
+  // Support multi-page Markdown / pipe-delimited tables produced by PDF.js or toMarkdown
+  // IMPORTANT: Keep headerMap alive across page breaks ("--- PAGE X OF Y ---") so pages 2..N are NEVER dropped!
+  const body = isolateAccountsZone(fullText);
+  const lines = body.split('\n');
   const accounts = [];
   let headerMap = null;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line.includes('|')) {
+    if (!line || /^---\s*PAGE\s+\d+/i.test(line)) continue;
+    // Stop table only if an unrelated major section starts
+    if (/^(?:ENQUIR(?:Y|IES)\s+(?:INFORMATION|DETAILS|SECTION)|CREDIT\s+ENQUIRIES|DISCLAIMER|TERMS\s+AND\s+CONDITIONS)\b/i.test(line)) {
       headerMap = null;
+      continue;
+    }
+    if (!line.includes('|')) {
       continue;
     }
     const cells = line.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => cleanText(c));
     if (cells.length < 4) continue;
-    if (cells.every((c) => /^[-:\s]+$/.test(c))) continue; // markdown separator row
+    if (cells.every((c) => /^[-:\s]+$/.test(c))) continue;
 
+    const hasColonKeyValue = cells.some((c) => /:\s*\S/.test(c));
+    const hasDateOrAmount = cells.some((c) => /\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b|₹|\b\d{1,2},\d{2},\d{3}\b/.test(c));
     const joinedLower = cells.join(' ').toLowerCase();
-    if (
-      !headerMap &&
-      (joinedLower.includes('account type') || joinedLower.includes('loan type')) &&
-      (joinedLower.includes('balance') || joinedLower.includes('sanctioned') || joinedLower.includes('high credit') || joinedLower.includes('disbursed') || joinedLower.includes('status'))
-    ) {
+    const looksLikeHeader =
+      !hasColonKeyValue &&
+      !hasDateOrAmount &&
+      cells.every((c) => c.length <= 50) &&
+      (joinedLower.includes('account type') || joinedLower.includes('loan type') || joinedLower.includes('facility')) &&
+      (joinedLower.includes('balance') || joinedLower.includes('bal') || joinedLower.includes('sanctioned') || joinedLower.includes('high credit') || joinedLower.includes('disb') || joinedLower.includes('status'));
+
+    if (looksLikeHeader) {
       headerMap = cells.map((h) => h.toLowerCase());
       continue;
     }
 
-    if (headerMap && cells.length >= 4) {
+    if (headerMap && cells.length >= 4 && !hasColonKeyValue) {
       const getBy = (patterns) => {
         for (let i = 0; i < headerMap.length; i++) {
           if (patterns.some((p) => p.test(headerMap[i]))) {
@@ -1081,16 +1382,16 @@ function parseMarkdownTableAccounts(fullText) {
         return '';
       };
 
-      const accType = getBy([/account\s*type|loan\s*type|facility/i]);
-      if (!accType || /^total$/i.test(accType)) continue;
+      const accType = getBy([/account\s*type|loan\s*type|facility|product/i]);
+      if (!accType || /^(?:total|grand\s*total|summary|account\s*type|loan\s*type)$/i.test(accType)) continue;
       const grantor = getBy([/grantor|member|bank|institution|company|lender\s*name/i]) || 'Not Disclosed';
       const explicitLenderType = getBy([/lender\s*type|institution\s*type/i]);
-      const closureDate = normalizeDateString(getBy([/clos(?:ure|er|ed)\s*date/i]));
-      const loanAmount = parseIndianAmount(getBy([/loan\s*amt|loan\s*amount|disb(?:d|ursed)|high\s*credit|sanctioned|credit\s*limit/i]));
-      const currentBalance = parseIndianAmount(getBy([/current\s*bal|outstanding|balance/i]));
-      const emi = parseIndianAmount(getBy([/\bemi\b|installment/i]));
-      const overdueAmount = parseIndianAmount(getBy([/overdue/i]));
-      const totalWriteoffAmount = parseIndianAmount(getBy([/write[\s-]*off|written[\s-]*off/i]));
+      const closureDate = normalizeDateString(getBy([/clos(?:ure|er|ed|e)\s*(?:date|dt)/i]));
+      const loanAmount = parseIndianAmount(getBy([/loan\s*amt|loan\s*amount|disb(?:d|ursed)|amt\s*disbd|high\s*credit|sanctioned|credit\s*limit/i]));
+      const currentBalance = parseIndianAmount(getBy([/current\s*bal|curr\.?\s*bal|outstanding|balance/i]));
+      const emi = parseIndianAmount(getBy([/\bemi\b|instl|installment/i]));
+      const overdueAmount = parseIndianAmount(getBy([/overdue|past\s*due/i]));
+      const totalWriteoffAmount = parseIndianAmount(getBy([/write[\s-]*off|written[\s-]*off|\bwo\b/i]));
       const settlementAmount = parseIndianAmount(getBy([/settlement|settled\s*amt/i]));
       const rawStatus = getBy([/loan\s*status|account\s*status|^status$/i]);
       const phRaw = getBy([/payment\s*history|dpd/i]);
@@ -1098,12 +1399,12 @@ function parseMarkdownTableAccounts(fullText) {
       accounts.push(
         normalizeAccountRecord({
           account_type: accType,
-          account_number: getBy([/account\s*no|account\s*num/i]),
+          account_number: getBy([/account\s*(?:no|num|#)|acct\s*(?:no|#)/i]),
           lender_type: classifyLenderType(grantor, explicitLenderType),
           loan_amount: loanAmount,
           credit_grantor: grantor,
           ownership: getBy([/ownership|relation/i]) || 'Individual',
-          loan_disbursement_date: normalizeDateString(getBy([/disburs|open(?:ed)?\s*date/i])),
+          loan_disbursement_date: normalizeDateString(getBy([/disburs|disb\.?\s*dt|open(?:ed)?\s*(?:date|dt)/i])),
           loan_status: deriveLoanStatus(rawStatus, closureDate, totalWriteoffAmount, settlementAmount, currentBalance),
           loan_closure_date: closureDate,
           current_balance: currentBalance,
@@ -1177,9 +1478,12 @@ export function extractEnquiries(fullText) {
 
 export function normalizeAccountRecord(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
-  const grantor = cleanText(
+  const rawGrantor = cleanText(
     r.credit_grantor || r.bank_name || r.institution_name || r.company_name || r.member_name || ''
-  ) || 'Not Disclosed';
+  );
+  const grantor = (!rawGrantor || /^(?:not\s*disclosed|undisclosed|xxxx+)$/i.test(rawGrantor))
+    ? 'Not Disclosed'
+    : rawGrantor;
 
   const loanAmount = parseIndianAmount(
     r.loan_amount ?? r.disbursed_amount ?? r.sanctioned_amount ?? r.high_credit ?? 0
@@ -1312,6 +1616,8 @@ export function computeCibilSummary(profile, accounts, enquiries = []) {
     total_writeoff: Math.round(totalWriteoff * 100) / 100,
     total_settlement: Math.round(totalSettlement * 100) / 100,
     total_enquiries: enquiries.length,
+    expected_accounts_in_report: Number(profile.expected_accounts_in_report) || 0,
+    pdf_page_count: Number(profile.pdf_page_count) || 0,
     risk_grade: riskGrade,
   };
 }
@@ -1323,7 +1629,7 @@ export function parseCibilTextDeterministic(rawText) {
 
   const profile = extractApplicantProfile(normalizedText);
   const blocks = splitAccountBlocks(normalizedText);
-  let accounts = blocks.map(parseSingleAccountBlock).filter((a) => {
+  const blockAccounts = blocks.map(parseSingleAccountBlock).filter((a) => {
     return (
       a.account_type !== 'Unknown' ||
       (a.account_number && a.account_number !== '-') ||
@@ -1332,8 +1638,13 @@ export function parseCibilTextDeterministic(rawText) {
     );
   });
 
-  if (accounts.length === 0) {
-    accounts = parseMarkdownTableAccounts(normalizedText);
+  const tableAccounts = parseMarkdownTableAccounts(normalizedText);
+
+  // Pick whichever deterministic strategy captured MORE real loan accounts
+  // (e.g., CRIF / Paisabazaar multi-page tables vs card-based CIR blocks)
+  let accounts = blockAccounts;
+  if (tableAccounts.length > blockAccounts.length) {
+    accounts = tableAccounts;
   }
 
   const enquiries = extractEnquiries(normalizedText);
@@ -1349,58 +1660,121 @@ export function parseCibilTextDeterministic(rawText) {
 
 // ---------- Cloudflare Workers AI Structured Verification / Enrichment ----------
 
+function parseJsonOrRecoverAccounts(rawOut) {
+  const str = String(rawOut || '').trim();
+  if (!str) return null;
+  const jsonMatch = str.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      return JSON.parse(jsonMatch[0]);
+    } catch (_) {
+      // Fall through to partial recovery
+    }
+  }
+  // Resilient partial JSON recovery: if the LLM truncated near max_tokens,
+  // still recover every complete account object emitted so ZERO complete rows are lost!
+  const recovered = [];
+  const objRegex = /\{[^{}]*"account_type"[^{}]*\}/g;
+  let m;
+  while ((m = objRegex.exec(str)) !== null) {
+    try {
+      const obj = JSON.parse(m[0]);
+      if (obj && typeof obj === 'object') recovered.push(obj);
+    } catch (_) {
+      // ignore malformed fragment
+    }
+  }
+  if (recovered.length > 0) {
+    return { accounts: recovered };
+  }
+  return null;
+}
+
+function splitTextIntoLineSafeChunks(text, targetChunkSize = 4600, maxChunks = 25) {
+  const lines = String(text || '').split('\n');
+  const chunks = [];
+  let current = '';
+
+  for (const line of lines) {
+    if (current.length + line.length + 1 > targetChunkSize && current.length > 0) {
+      chunks.push(current);
+      if (chunks.length >= maxChunks) break;
+      // Keep a small 250-char overlap tail so an account split across a boundary is never missed
+      const overlap = current.slice(-250);
+      current = `${overlap}\n${line}`;
+    } else {
+      current = current ? `${current}\n${line}` : line;
+    }
+  }
+  if (current.trim() && chunks.length < maxChunks) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
 async function runWorkersAiCibilExtraction(env, rawText) {
   if (!env || !env.AI || typeof env.AI.run !== 'function') return null;
   const text = String(rawText || '').trim();
   if (text.length < 40) return null;
 
   const systemPrompt =
-    'You are an expert Indian Credit Bureau (TransUnion CIBIL, Experian, Equifax, CRIF High Mark) PDF underwriter parser. ' +
-    'Extract ONLY factual information explicitly present in the provided credit report text. NEVER invent or fabricate values. ' +
-    'Return ONLY valid JSON (no markdown fences) with exact keys: ' +
-    '{"applicant_name":"","pan_number":"","dob":"","gender":"","mobile":"","email":"","cibil_score":null,"control_number":"","report_date":"","bureau_name":"TransUnion CIBIL",' +
+    'You are an expert Indian Credit Bureau (CRIF High Mark, TransUnion CIBIL, Experian, Equifax) PDF underwriter parser. ' +
+    'Extract EVERY SINGLE loan and credit card account (BOTH Active AND Closed, Written-Off, Settled, or Not Disclosed) present in the provided text excerpt. ' +
+    'DO NOT skip any account. DO NOT summarize or group accounts. NEVER invent or fabricate values. ' +
+    'Return ONLY valid minified JSON (no markdown fences) with exact keys: ' +
+    '{"applicant_name":"","pan_number":"","dob":"","gender":"","mobile":"","email":"","cibil_score":null,"control_number":"","report_date":"","bureau_name":"",' +
     '"accounts":[{"account_type":"","account_number":"","lender_type":"","loan_amount":0,"credit_grantor":"","ownership":"","loan_disbursement_date":"","loan_status":"","loan_closure_date":"","current_balance":0,"emi":0,"tenure":"","overdue_amount":0,"total_writeoff_amount":0,"settlement_amount":0,"payment_history_status":""}]}. ' +
     'All numeric amounts must be plain numbers (no commas or currency symbols). Dates should be DD-MM-YYYY. If a field is absent use "" or 0.';
 
-  // Chunk large reports so every tradeline is captured within token limits
-  const chunkSize = 9500;
-  const chunks = [];
-  for (let i = 0; i < text.length && chunks.length < 5; i += chunkSize) {
-    chunks.push(text.slice(i, i + chunkSize));
-  }
+  // Focus chunking on the Accounts zone (plus header chunk 0 for profile) so every page of tradelines fits cleanly
+  const headerExcerpt = text.slice(0, 4000);
+  const accountsZone = isolateAccountsZone(text);
+  const accountChunks = splitTextIntoLineSafeChunks(accountsZone, 4600, 25);
+  const chunks = accountChunks.length > 0 ? accountChunks : [headerExcerpt];
 
   let mergedProfile = {};
   const allAccounts = [];
   const models = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct'];
 
-  for (let idx = 0; idx < chunks.length; idx++) {
-    let chunkParsed = null;
+  const processOneChunk = async (chunkText, idx) => {
+    const promptBody = idx === 0
+      ? `Extract profile AND ALL loan/credit card accounts from part 1/${chunks.length}:\n\n${headerExcerpt.slice(0, 1500)}\n\n${chunkText}`
+      : `Extract ALL loan/credit card accounts (Active and Closed) from part ${idx + 1}/${chunks.length}:\n\n${chunkText}`;
+
     for (const model of models) {
       try {
         const res = await env.AI.run(model, {
           messages: [
             { role: 'system', content: systemPrompt },
-            {
-              role: 'user',
-              content: `Extract CIBIL report data from part ${idx + 1}/${chunks.length}:\n\n${chunks[idx]}`,
-            },
+            { role: 'user', content: promptBody },
           ],
-          max_tokens: 2048,
+          max_tokens: 3072,
         });
         const rawOut = res && (res.response || (res.result && res.result.response))
           ? String(res.response || res.result.response).trim()
           : '';
-        const jsonMatch = rawOut.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          chunkParsed = JSON.parse(jsonMatch[0]);
-          break;
+        const parsed = parseJsonOrRecoverAccounts(rawOut);
+        if (parsed && typeof parsed === 'object') {
+          return parsed;
         }
       } catch (err) {
-        console.error(`Workers AI (${model}) CIBIL parse warning:`, err && err.message ? err.message : err);
+        console.error(`Workers AI (${model}) CIBIL chunk ${idx + 1} warning:`, err && err.message ? err.message : err);
       }
     }
+    return null;
+  };
 
-    if (chunkParsed && typeof chunkParsed === 'object') {
+  // Run chunks in controlled parallel batches of 4 for fast edge execution across 30-50+ page PDFs
+  const batchSize = 4;
+  for (let start = 0; start < chunks.length; start += batchSize) {
+    const batch = chunks.slice(start, start + batchSize);
+    const results = await Promise.all(
+      batch.map((ch, offset) => processOneChunk(ch, start + offset))
+    );
+    for (let offset = 0; offset < results.length; offset++) {
+      const idx = start + offset;
+      const chunkParsed = results[offset];
+      if (!chunkParsed || typeof chunkParsed !== 'object') continue;
       if (idx === 0) {
         mergedProfile = {
           applicant_name: cleanText(chunkParsed.applicant_name || ''),
@@ -1414,7 +1788,7 @@ async function runWorkersAiCibilExtraction(env, rawText) {
             : null,
           control_number: cleanText(chunkParsed.control_number || ''),
           report_date: normalizeDateString(chunkParsed.report_date || ''),
-          bureau_name: cleanText(chunkParsed.bureau_name || 'TransUnion CIBIL'),
+          bureau_name: cleanText(chunkParsed.bureau_name || ''),
         };
       }
       if (Array.isArray(chunkParsed.accounts)) {
@@ -1434,17 +1808,28 @@ async function runWorkersAiCibilExtraction(env, rawText) {
   return { profile: mergedProfile, accounts: allAccounts };
 }
 
-function deduplicateAccounts(accounts) {
+function accountRichSignature(acc) {
+  return [
+    (acc.account_type || '').toLowerCase(),
+    (acc.account_number || '').toLowerCase(),
+    (acc.credit_grantor || '').toLowerCase(),
+    acc.loan_disbursement_date || '',
+    acc.loan_closure_date || '',
+    acc.loan_amount || 0,
+    acc.current_balance || 0,
+    acc.emi || 0,
+    (acc.loan_status || '').toLowerCase(),
+  ].join('|');
+}
+
+function deduplicateCrossPassAccounts(accounts) {
+  // Used ONLY when merging overlapping chunks or deterministic + AI passes.
+  // Requires matching full financial fingerprint (type + acc# + grantor + dates + amount + balance + emi + status)
+  // so distinct "Not Disclosed" loans with different balances/dates/amounts are NEVER dropped!
   const seen = new Set();
   const result = [];
   for (const acc of accounts) {
-    const sig = [
-      (acc.account_type || '').toLowerCase(),
-      (acc.account_number || '').toLowerCase(),
-      (acc.credit_grantor || '').toLowerCase(),
-      acc.loan_disbursement_date || '',
-      acc.loan_amount || 0,
-    ].join('|');
+    const sig = accountRichSignature(acc);
     if (seen.has(sig)) continue;
     seen.add(sig);
     result.push(acc);
@@ -1491,11 +1876,22 @@ export async function analyzeCibilDocument({ env, pdfBytes, fileName, extractedT
   const finalEnquiries = deterministic.enquiries;
   let engine = `${textSource || 'text'} + deterministic-bureau-parser`;
 
-  // Use Cloudflare Workers AI LLM to enrich if deterministic parser found 0 accounts
-  // or if key profile/account fields are largely missing
+  const expectedCount = Number(finalProfile.expected_accounts_in_report) || 0;
+  const accountsZoneLen = isolateAccountsZone(workingText).length;
+  const missingMoneyCount = finalAccounts.filter(
+    (a) => (Number(a.loan_amount) || 0) === 0 && (Number(a.current_balance) || 0) === 0
+  ).length;
+
+  // Trigger full-document Workers AI pass whenever deterministic parsing appears incomplete:
+  // 1) 0 accounts found, OR
+  // 2) PDF's own summary says more total accounts exist than deterministic extracted, OR
+  // 3) Large multi-page report (>4,000 chars of accounts) produced <= 2 accounts, OR
+  // 4) Over 40% of extracted accounts are missing both sanctioned amount and balance
   const needsAiEnrichment =
     finalAccounts.length === 0 ||
-    finalAccounts.every((a) => a.loan_amount === 0 && a.current_balance === 0) ||
+    (expectedCount > 0 && finalAccounts.length < expectedCount) ||
+    (accountsZoneLen > 4000 && finalAccounts.length <= 2) ||
+    (finalAccounts.length > 0 && missingMoneyCount / finalAccounts.length > 0.4) ||
     (!finalProfile.applicant_name && !finalProfile.cibil_score);
 
   if (needsAiEnrichment && env && env.AI && typeof env.AI.run === 'function') {
@@ -1503,6 +1899,7 @@ export async function analyzeCibilDocument({ env, pdfBytes, fileName, extractedT
     if (aiResult) {
       const p = aiResult.profile || {};
       finalProfile = {
+        ...finalProfile,
         applicant_name: finalProfile.applicant_name || p.applicant_name || '',
         pan_number: finalProfile.pan_number || p.pan_number || '',
         dob: finalProfile.dob || p.dob || '',
@@ -1514,14 +1911,25 @@ export async function analyzeCibilDocument({ env, pdfBytes, fileName, extractedT
         report_date: finalProfile.report_date || p.report_date || '',
         bureau_name: finalProfile.bureau_name || p.bureau_name || 'TransUnion CIBIL',
       };
-      if (aiResult.accounts && aiResult.accounts.length > finalAccounts.length) {
-        finalAccounts = deduplicateAccounts(aiResult.accounts);
+
+      const aiAccounts = deduplicateCrossPassAccounts(aiResult.accounts || []);
+      if (aiAccounts.length > finalAccounts.length) {
+        // Merge any deterministic rows that AI missed (without dropping distinct tradelines)
+        const aiSigs = new Set(aiAccounts.map(accountRichSignature));
+        const extraFromDet = finalAccounts.filter((d) => !aiSigs.has(accountRichSignature(d)));
+        finalAccounts = [...aiAccounts, ...extraFromDet];
+      } else if (aiAccounts.length > 0 && finalAccounts.length > 0) {
+        // Enrich deterministic accounts with any additional accounts found by AI
+        const detSigs = new Set(finalAccounts.map(accountRichSignature));
+        const extraFromAi = aiAccounts.filter((a) => !detSigs.has(accountRichSignature(a)));
+        if (extraFromAi.length > 0 && (expectedCount === 0 || finalAccounts.length < expectedCount)) {
+          finalAccounts = [...finalAccounts, ...extraFromAi];
+        }
       }
-      engine = `${textSource || 'text'} + cloudflare-workers-ai`;
+      engine = `${textSource || 'text'} + universal-hybrid-ai`;
     }
   }
 
-  finalAccounts = deduplicateAccounts(finalAccounts);
   const summary = computeCibilSummary(finalProfile, finalAccounts, finalEnquiries);
 
   return {

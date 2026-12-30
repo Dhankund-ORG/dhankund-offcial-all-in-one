@@ -344,3 +344,178 @@ test('schema.sql, worker.js, openapi.js, and CRM UI are properly wired', () => {
   assert.ok(loanFetchSrc.includes('Upload CIBIL PDF'));
   assert.ok(webIndexSrc.includes('window.dhankundExtractPdfText'));
 });
+
+test('CRIF High Mark multi-page report extracts ALL 12 loans (Active, Closed, Not Disclosed, Write-off) without dropping any', () => {
+  const crifAccountsText = Array.from({ length: 12 }, (_, idx) => {
+    const n = idx + 1;
+    const isClosed = n > 7;
+    const isNotDisclosed = n === 4 || n === 5 || n === 6;
+    const grantor = isNotDisclosed
+      ? 'NOT DISCLOSED'
+      : ['BAJAJ FINANCE LIMITED', 'HDFC BANK', 'KOTAK MAHINDRA BANK', 'LIC HOUSING FINANCE', 'STATE BANK OF INDIA', 'IDFC FIRST BANK', 'TATA CAPITAL', 'AXIS BANK', 'ICICI BANK'][idx % 9];
+    const type = isNotDisclosed ? 'Consumer Loan' : ['Personal Loan', 'Home Loan', 'Credit Card', 'Auto Loan', 'Business Loan', 'Gold Loan'][idx % 6];
+    const pageBreak = n % 3 === 1 ? `\n--- PAGE ${Math.floor(idx / 3) + 2} OF 6 ---\n` : '\n';
+    return `${pageBreak}Account Type: ${type} | Account #: ${isNotDisclosed ? 'XXXX' : `CRIF${1000 + n}`} | Ownership: Individual | Status: ${isClosed ? 'Closed' : 'Active'}
+Credit Grantor: ${grantor} | Disbursed Dt: ${String(n).padStart(2, '0')}-04-2023 | Close Dt: ${isClosed ? '15-10-2025' : '-'}
+Disbursed Amt: ${(n * 100000).toLocaleString('en-IN')} | Current Bal: ${isClosed ? '0' : (n * 50000).toLocaleString('en-IN')} | Overdue Amt: ${n === 2 ? '12,000' : '0'} | InstlAmt/Freq: ₹${(n * 2500).toLocaleString('en-IN')}/Monthly
+Tenure: ${12 + n * 6} | Write-Off Amt: ${n === 10 ? '15,000' : '0'} | Settlement Amt: ${n === 10 ? '10,000' : '0'}
+Payment History / Asset Classification:
+Dec:26 | Nov:26 | Oct:26 | Sep:26
+${n === 2 ? '030/STD | 000/STD | 000/STD | 000/STD' : (n === 10 ? '090/SUB | 060/STD | 030/STD | LOS' : '000/STD | 000/STD | 000/STD | 000/STD')}`;
+  }).join('\n\n');
+
+  const fullCrifReport = `--- PAGE 1 OF 6 ---
+CRIF HIGH MARK CREDIT INFORMATION REPORT
+PERFORM CONSUMER 2.0: 758
+CHM REF#: CHM-2026-99182
+DATE OF ISSUE: 28-12-2026
+CONSUMER NAME: PRAVEEN KUMAR VERMA
+PAN: BDFPV5541K
+ACCOUNT SUMMARY
+Number of Accounts: 12 | Active Accounts: 7 | Closed Accounts: 5
+CREDIT ENQUIRIES: 3
+
+ACCOUNT INFORMATION
+${crifAccountsText}
+
+ENQUIRY INFORMATION
+HDFC BANK | 10-12-2026 | Personal Loan | 5,00,000
+`;
+
+  const parsed = parseCibilTextDeterministic(fullCrifReport);
+  assert.equal(parsed.summary.bureau_name, 'CRIF High Mark');
+  assert.equal(parsed.summary.cibil_score, 758);
+  assert.equal(parsed.summary.expected_accounts_in_report, 12);
+  assert.equal(parsed.summary.pdf_page_count, 6);
+  // MUST extract EVERY SINGLE ONE of the 12 accounts (including all 3 NOT DISCLOSED Consumer Loans!)
+  assert.equal(parsed.accounts.length, 12);
+  assert.equal(parsed.accounts[0].emi, 2500);
+  assert.equal(parsed.accounts[1].overdue_amount, 12000);
+  assert.match(parsed.accounts[1].payment_history_status, /Max DPD: 30/);
+  assert.equal(parsed.accounts[9].total_writeoff_amount, 15000);
+  assert.equal(parsed.accounts[9].settlement_amount, 10000);
+  assert.match(parsed.accounts[9].payment_history_status, /High Risk/);
+
+  // Verify Excel includes all 12 rows
+  const xlsx = buildCibilAnalysisWorkbook(parsed);
+  const xmlText = new TextDecoder().decode(xlsx);
+  assert.ok(xmlText.includes('TOTAL (12 Accounts)'));
+});
+
+test('TransUnion CIBIL 4-column no-colon layout with single ACCOUNT DETAILS header extracts ALL accounts', () => {
+  const noColonCibil = `
+TRANSUNION CIBIL SCORE: 721
+CONSUMER NAME: AMIT JOSHI
+TOTAL ACCOUNTS: 5
+
+ACCOUNT DETAILS
+ACCOUNT | DATES | AMOUNTS | STATUS
+MEMBER NAME  HDFC BANK | OPENED  01-01-2021 | HIGH CREDIT  10,00,000 | STATUS  Active
+ACCOUNT TYPE  Personal Loan | CLOSED  - | CURRENT BALANCE  4,20,000
+ACCOUNT NUMBER  PL001 | REPORTED  30-11-2026 | EMI  24,500
+OWNERSHIP  Individual | | REPAYMENT TENURE  48
+
+ACCOUNT | DATES | AMOUNTS | STATUS
+MEMBER NAME  NOT DISCLOSED | OPENED  10-05-2022 | HIGH CREDIT  2,50,000 | STATUS  Active
+ACCOUNT TYPE  Credit Card | CLOSED  - | CURRENT BALANCE  45,000
+ACCOUNT NUMBER  NOT DISCLOSED | REPORTED  30-11-2026 | AMOUNT OVERDUE  0
+OWNERSHIP  Individual
+
+ACCOUNT | DATES | AMOUNTS | STATUS
+MEMBER NAME  NOT DISCLOSED | OPENED  18-09-2022 | HIGH CREDIT  1,80,000 | STATUS  Closed
+ACCOUNT TYPE  Consumer Loan | CLOSED  20-09-2023 | CURRENT BALANCE  0
+ACCOUNT NUMBER  NOT DISCLOSED | REPORTED  30-09-2023 | AMOUNT OVERDUE  0
+OWNERSHIP  Individual
+
+ACCOUNT | DATES | AMOUNTS | STATUS
+MEMBER NAME  SBI | OPENED  11-02-2020 | HIGH CREDIT  35,00,000 | STATUS  Active
+ACCOUNT TYPE  Home Loan | CLOSED  - | CURRENT BALANCE  29,00,000
+ACCOUNT NUMBER  HL9988 | REPORTED  30-11-2026 | EMI  31,200
+OWNERSHIP  Joint | | REPAYMENT TENURE  240
+
+ACCOUNT | DATES | AMOUNTS | STATUS
+MEMBER NAME  AXIS BANK | OPENED  05-06-2019 | HIGH CREDIT  6,00,000 | STATUS  Closed
+ACCOUNT TYPE  Auto Loan | CLOSED  05-06-2024 | CURRENT BALANCE  0
+ACCOUNT NUMBER  AL5544 | REPORTED  30-06-2024 | EMI  12,500
+OWNERSHIP  Individual | | REPAYMENT TENURE  60
+`;
+  const parsed = parseCibilTextDeterministic(noColonCibil);
+  assert.equal(parsed.accounts.length, 5);
+  assert.equal(parsed.accounts[0].credit_grantor, 'HDFC BANK');
+  assert.equal(parsed.accounts[0].loan_amount, 1000000);
+  assert.equal(parsed.accounts[0].emi, 24500);
+  assert.equal(parsed.accounts[1].credit_grantor, 'Not Disclosed');
+  assert.equal(parsed.accounts[3].lender_type, 'Public Sector Bank');
+  assert.equal(parsed.accounts[4].loan_status, 'Closed');
+});
+
+test('Experian and Equifax multi-page tabular credit reports extract ALL rows across page breaks', () => {
+  const multiPageTable = `--- PAGE 1 OF 3 ---
+EXPERIAN CREDIT REPORT
+EXPERIAN SCORE: 790
+CONSUMER NAME: NEHA SHARMA
+ACCOUNT INFORMATION
+| Account Type | Account # | Credit Grantor | Ownership | Disbursed Dt | Status | Close Dt | Disbursed Amt | Current Bal | EMI | Tenure | Overdue Amt | Payment History |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Home Loan | HL101 | ICICI BANK | Individual | 12-01-2021 | Active | - | 50,00,000 | 41,00,000 | 43,000 | 240 | 0 | Clean (000) |
+| Credit Card | CC202 | HDFC BANK | Individual | 05-03-2020 | Active | - | 3,00,000 | 18,000 | 0 | - | 0 | Clean (000) |
+--- PAGE 2 OF 3 ---
+| Personal Loan | PL303 | TATA CAPITAL | Individual | 10-08-2022 | Closed | 10-08-2025 | 4,00,000 | 0 | 13,500 | 36 | 0 | Clean (000) |
+| Auto Loan | AL404 | KOTAK MAHINDRA BANK | Joint | 14-11-2023 | Active | - | 9,50,000 | 6,20,000 | 19,800 | 60 | 0 | Clean (000) |
+--- PAGE 3 OF 3 ---
+| Gold Loan | GL505 | MUTHOOT FINANCE | Individual | 01-02-2024 | Closed | 01-02-2025 | 1,20,000 | 0 | 0 | 12 | 0 | Clean (000) |
+| Business Loan | BL606 | IDFC FIRST BANK | Individual | 15-05-2024 | Active | - | 15,00,000 | 11,40,000 | 48,200 | 36 | 0 | Clean (000) |
+`;
+  const parsed = parseCibilTextDeterministic(multiPageTable);
+  assert.equal(parsed.summary.bureau_name, 'Experian');
+  assert.equal(parsed.accounts.length, 6);
+  assert.equal(parsed.accounts[4].lender_type, 'NBFC');
+  assert.equal(parsed.accounts[5].credit_grantor, 'IDFC FIRST BANK');
+});
+
+test('analyzeCibilDocument invokes Workers AI completeness pass when deterministic extracts fewer than expected accounts', async () => {
+  const unusualReportText = `
+CRIF HIGH MARK CREDIT REPORT
+CRIF SCORE: 735
+CONSUMER NAME: VIKRAM PATEL
+Number of Accounts: 4
+ACCOUNT INFORMATION
+Account 1: Home Loan from HDFC Bank disbursed 01-01-2020 amount 3000000 balance 2200000 active
+Account 2: Personal Loan from Bajaj Finance disbursed 05-05-2022 amount 500000 balance 150000 active
+Account 3: Credit Card from Axis Bank limit 200000 balance 25000 active
+Account 4: Auto Loan from SBI disbursed 10-10-2019 amount 700000 closed 10-10-2024
+`;
+  let aiCalled = false;
+  const mockEnv = {
+    AI: {
+      run: async () => {
+        aiCalled = true;
+        return {
+          response: JSON.stringify({
+            applicant_name: 'VIKRAM PATEL',
+            cibil_score: 735,
+            bureau_name: 'CRIF High Mark',
+            accounts: [
+              { account_type: 'Home Loan', credit_grantor: 'HDFC Bank', loan_amount: 3000000, current_balance: 2200000, loan_status: 'Active', loan_disbursement_date: '01-01-2020' },
+              { account_type: 'Personal Loan', credit_grantor: 'Bajaj Finance', loan_amount: 500000, current_balance: 150000, loan_status: 'Active', loan_disbursement_date: '05-05-2022' },
+              { account_type: 'Credit Card', credit_grantor: 'Axis Bank', loan_amount: 200000, current_balance: 25000, loan_status: 'Active' },
+              { account_type: 'Auto Loan', credit_grantor: 'SBI', loan_amount: 700000, current_balance: 0, loan_status: 'Closed', loan_disbursement_date: '10-10-2019', loan_closure_date: '10-10-2024' },
+            ],
+          }),
+        };
+      },
+    },
+  };
+
+  const res = await analyzeCibilDocument({
+    env: mockEnv,
+    extractedText: unusualReportText,
+    fileName: 'crif_unusual.pdf',
+  });
+  assert.equal(aiCalled, true);
+  assert.equal(res.accounts.length, 4);
+  assert.equal(res.summary.total_accounts, 4);
+  assert.equal(res.accounts[1].lender_type, 'NBFC');
+  assert.equal(res.accounts[3].lender_type, 'Public Sector Bank');
+});
+
