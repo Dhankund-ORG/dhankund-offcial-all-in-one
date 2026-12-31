@@ -1081,8 +1081,14 @@ class ApiService {
     return {'success': true};
   }
 
-  Future<Map<String, dynamic>> parseDailyLeadsSpreadsheet(List<int> bytes) async {
-    final uri = Uri.parse(ApiClient.baseUrl + '/api/v1/daily-leads/import/parse');
+  Future<Map<String, dynamic>> parseDailyLeadsSpreadsheet(
+    List<int> bytes, {
+    String? altMobileCol,
+  }) async {
+    final query = (altMobileCol != null && altMobileCol.trim().isNotEmpty)
+        ? '?alt_mobile_col=${Uri.encodeQueryComponent(altMobileCol.trim())}'
+        : '';
+    final uri = Uri.parse(ApiClient.baseUrl + '/api/v1/daily-leads/import/parse' + query);
     final response = await http.post(
       uri,
       headers: {
@@ -1414,6 +1420,64 @@ class ApiService {
     final res = await ApiClient.patch('/api/v1/leaves/$id/status', {
       'status': status,
       if (reviewRemarks != null) 'review_remarks': reviewRemarks,
+    });
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> fetchAttendanceRegularizations({
+    String? status,
+    String? employeeId,
+    String? monthPrefix,
+  }) async {
+    final params = <String>[];
+    if (status != null && status.isNotEmpty && status != 'all') {
+      params.add('status=${Uri.encodeQueryComponent(status)}');
+    }
+    if (employeeId != null && employeeId.isNotEmpty && employeeId != 'all') {
+      params.add('employee_id=${Uri.encodeQueryComponent(employeeId)}');
+    }
+    if (monthPrefix != null && monthPrefix.isNotEmpty) {
+      params.add('month_prefix=${Uri.encodeQueryComponent(monthPrefix)}');
+    }
+    final q = params.isEmpty ? '' : '?${params.join('&')}';
+    final res = await ApiClient.get('/api/v1/attendance/regularizations$q');
+    if (res is Map) return res.cast<String, dynamic>();
+    return {};
+  }
+
+  Future<Map<String, dynamic>> requestAttendanceRegularization({
+    required String attendanceDate,
+    String requestedStatus = 'present',
+    String? requestedCheckIn,
+    String? requestedCheckOut,
+    required String reason,
+  }) async {
+    final body = <String, dynamic>{
+      'attendance_date': attendanceDate,
+      'requested_status': requestedStatus,
+      'reason': reason,
+    };
+    if (requestedCheckIn != null && requestedCheckIn.isNotEmpty) {
+      body['requested_check_in'] = requestedCheckIn;
+    }
+    if (requestedCheckOut != null && requestedCheckOut.isNotEmpty) {
+      body['requested_check_out'] = requestedCheckOut;
+    }
+    final res = await ApiClient.post('/api/v1/attendance/regularizations', body);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
+
+  Future<Map<String, dynamic>> updateAttendanceRegularizationStatus(
+    String id, {
+    required String status,
+    String? reviewRemarks,
+  }) async {
+    final res = await ApiClient.patch('/api/v1/attendance/regularizations/$id/status', {
+      'status': status,
+      if (reviewRemarks != null && reviewRemarks.trim().isNotEmpty)
+        'review_remarks': reviewRemarks.trim(),
     });
     if (res is Map) return res.cast<String, dynamic>();
     return {'success': true};

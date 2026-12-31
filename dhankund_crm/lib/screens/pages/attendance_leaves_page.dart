@@ -27,12 +27,14 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
   List<Map<String, dynamic>> _attendanceRecords = [];
   List<Map<String, dynamic>> _todayTeamRecords = [];
   List<Map<String, dynamic>> _leaves = [];
+  List<Map<String, dynamic>> _regularizations = [];
   List<Map<String, dynamic>> _employees = [];
 
   int _paidSickQuota = 1;
   int _paidSickUsed = 0;
   int _paidSickRemaining = 1;
   int _pendingLeavesCount = 0;
+  int _pendingRegularizationsCount = 0;
 
   String _selectedTodayStatus = 'present';
   final TextEditingController _todayNotesCtrl = TextEditingController();
@@ -47,7 +49,7 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _isAdmin ? 3 : 1, vsync: this);
+    _tabController = TabController(length: _isAdmin ? 4 : 1, vsync: this);
     _loadAll();
   }
 
@@ -75,6 +77,10 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
           employeeId: _isAdmin ? _selectedEmpFilter : null,
           monthPrefix: _ymPrefix,
         ),
+        _api.fetchAttendanceRegularizations(
+          employeeId: _isAdmin ? _selectedEmpFilter : null,
+          monthPrefix: _ymPrefix,
+        ),
         if (_isAdmin) _api.fetchCrmEmployees(includeAdmin: true),
       ];
       final res = await Future.wait(futures);
@@ -86,8 +92,11 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
       final lvData = (res[1] is Map<String, dynamic>)
           ? res[1] as Map<String, dynamic>
           : <String, dynamic>{};
-      final emps = (_isAdmin && res.length > 2 && res[2] is List<Map<String, dynamic>>)
-          ? res[2] as List<Map<String, dynamic>>
+      final regData = (res[2] is Map<String, dynamic>)
+          ? res[2] as Map<String, dynamic>
+          : <String, dynamic>{};
+      final emps = (_isAdmin && res.length > 3 && res[3] is List<Map<String, dynamic>>)
+          ? res[3] as List<Map<String, dynamic>>
           : <Map<String, dynamic>>[];
 
       final myToday = (attData['my_today'] is Map)
@@ -121,10 +130,17 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
                 .map((e) => e.cast<String, dynamic>())
                 .toList()
             : [];
+        _regularizations = (regData['regularizations'] is List)
+            ? (regData['regularizations'] as List)
+                .whereType<Map>()
+                .map((e) => e.cast<String, dynamic>())
+                .toList()
+            : [];
         _paidSickQuota = (lvData['paid_sick_quota'] as num?)?.toInt() ?? 1;
         _paidSickUsed = (lvData['paid_sick_used'] as num?)?.toInt() ?? 0;
         _paidSickRemaining = (lvData['paid_sick_remaining'] as num?)?.toInt() ?? 1;
         _pendingLeavesCount = (lvData['pending_count'] as num?)?.toInt() ?? 0;
+        _pendingRegularizationsCount = (regData['pending_count'] as num?)?.toInt() ?? 0;
         _employees = emps;
         _loading = false;
       });
@@ -379,6 +395,336 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
     reasonCtrl.dispose();
   }
 
+  Future<void> _showRegularizeAttendanceDialog({
+    DateTime? initialDate,
+    String? initialStatus,
+  }) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    DateTime selectedDate = initialDate ?? today;
+    if (selectedDate.isAfter(today)) selectedDate = today;
+
+    String requestedStatus = (initialStatus != null && ['present', 'half_day', 'wfh'].contains(initialStatus))
+        ? initialStatus
+        : 'present';
+    TimeOfDay? checkInTime = const TimeOfDay(hour: 10, minute: 0);
+    TimeOfDay? checkOutTime = const TimeOfDay(hour: 18, minute: 30);
+    final reasonCtrl = TextEditingController();
+    bool saving = false;
+
+    String fmtDate(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+    String fmtTime24(TimeOfDay t) =>
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+    String fmtTime12(TimeOfDay? t) {
+      if (t == null) return 'Not set';
+      final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+      final m = t.minute.toString().padLeft(2, '0');
+      final period = t.period == DayPeriod.am ? 'AM' : 'PM';
+      return '$h:$m $period';
+    }
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: AppTheme.obsidianMedium,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(Icons.history_toggle_off, color: AppTheme.royalGold),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Regularize Attendance',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    ),
+                    Text(
+                      'Request correction for missed punch-in, missed check-out, or field visit.',
+                      style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close, color: AppTheme.textSecondary),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: ResponsiveUtils.dialogWidth(ctx, 500),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.royalGold.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.royalGold.withValues(alpha: 0.45)),
+                    ),
+                    child: Text(
+                      _isAdmin
+                          ? 'Admin regularization requests are applied immediately to the attendance register.'
+                          : 'Your request will be sent to Admin for approval. Once approved, attendance & salary calculation update automatically.',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.royalGold),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: selectedDate,
+                          firstDate: DateTime(2024),
+                          lastDate: today,
+                        );
+                        if (picked != null) {
+                          setDlg(() => selectedDate = picked);
+                        }
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: Text('Attendance Date *: ${fmtDate(selectedDate)}'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: requestedStatus,
+                    dropdownColor: AppTheme.obsidianMedium,
+                    decoration: const InputDecoration(
+                      labelText: 'Requested Attendance Status *',
+                      prefixIcon: Icon(Icons.fact_check_outlined, size: 18),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'present', child: Text('Present (Full Day)')),
+                      DropdownMenuItem(value: 'half_day', child: Text('Half Day')),
+                      DropdownMenuItem(value: 'wfh', child: Text('Work From Home (WFH)')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDlg(() => requestedStatus = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: ctx,
+                              initialTime: checkInTime ?? const TimeOfDay(hour: 10, minute: 0),
+                            );
+                            if (picked != null) setDlg(() => checkInTime = picked);
+                          },
+                          icon: const Icon(Icons.login, size: 16),
+                          label: Text('In: ${fmtTime12(checkInTime)}'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: ctx,
+                              initialTime: checkOutTime ?? const TimeOfDay(hour: 18, minute: 30),
+                            );
+                            if (picked != null) setDlg(() => checkOutTime = picked);
+                          },
+                          icon: const Icon(Icons.logout, size: 16),
+                          label: Text('Out: ${fmtTime12(checkOutTime)}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      'Forgot to Punch In',
+                      'Missed Check-Out',
+                      'Client / Field Visit',
+                      'Network / App Issue',
+                    ].map((quickReason) {
+                      return ActionChip(
+                        label: Text(quickReason, style: const TextStyle(fontSize: 11.5)),
+                        onPressed: () {
+                          setDlg(() {
+                            reasonCtrl.text = quickReason;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: reasonCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason for Regularization *',
+                      hintText: 'Explain why attendance needs to be regularized...',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final reason = reasonCtrl.text.trim();
+                      if (reason.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Please enter a reason for regularization.'),
+                            backgroundColor: AppTheme.rubyRed,
+                          ),
+                        );
+                        return;
+                      }
+                      if (checkInTime != null && checkOutTime != null) {
+                        final inMins = checkInTime!.hour * 60 + checkInTime!.minute;
+                        final outMins = checkOutTime!.hour * 60 + checkOutTime!.minute;
+                        if (outMins < inMins) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Check-Out time cannot be earlier than Check-In time.'),
+                              backgroundColor: AppTheme.rubyRed,
+                            ),
+                          );
+                          return;
+                        }
+                      }
+                      setDlg(() => saving = true);
+                      try {
+                        await _api.requestAttendanceRegularization(
+                          attendanceDate: fmtDate(selectedDate),
+                          requestedStatus: requestedStatus,
+                          requestedCheckIn: checkInTime != null ? fmtTime24(checkInTime!) : null,
+                          requestedCheckOut: checkOutTime != null ? fmtTime24(checkOutTime!) : null,
+                          reason: reason,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                _isAdmin
+                                    ? 'Attendance regularized & updated successfully!'
+                                    : 'Attendance regularization request submitted for Admin approval!',
+                              ),
+                              backgroundColor: AppTheme.emeraldGreen,
+                            ),
+                          );
+                        }
+                        await _loadAll();
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Regularization failed: $e'), backgroundColor: AppTheme.rubyRed),
+                          );
+                        }
+                        if (ctx.mounted) setDlg(() => saving = false);
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.royalGold,
+                foregroundColor: Colors.black,
+              ),
+              icon: saving
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send, size: 16),
+              label: const Text('Submit Regularization'),
+            ),
+          ],
+        ),
+      ),
+    );
+    reasonCtrl.dispose();
+  }
+
+  Future<void> _reviewRegularization(Map<String, dynamic> reg, String newStatus) async {
+    String? remarks;
+    if (newStatus == 'rejected') {
+      final remarkCtrl = TextEditingController();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppTheme.obsidianMedium,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: const Text('Reject Regularization Request', style: TextStyle(color: AppTheme.textPrimary)),
+          content: TextField(
+            controller: remarkCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Rejection Remarks (Optional)',
+              hintText: 'Reason for rejecting...',
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.rubyRed, foregroundColor: Colors.white),
+              child: const Text('Reject'),
+            ),
+          ],
+        ),
+      );
+      remarks = remarkCtrl.text.trim();
+      remarkCtrl.dispose();
+      if (confirmed != true) return;
+    }
+
+    try {
+      await _api.updateAttendanceRegularizationStatus(
+        reg['id'].toString(),
+        status: newStatus,
+        reviewRemarks: remarks,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            newStatus == 'approved'
+                ? 'Regularization APPROVED & attendance updated!'
+                : 'Regularization REJECTED.',
+          ),
+          backgroundColor: newStatus == 'approved' ? AppTheme.emeraldGreen : AppTheme.rubyRed,
+        ),
+      );
+      await _loadAll();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Review failed: $e'), backgroundColor: AppTheme.rubyRed),
+      );
+    }
+  }
+
   Future<void> _showAdminMarkAttendanceDialog() async {
     if (!_isAdmin || _employees.isEmpty) return;
     String selectedEmpId = _employees.first['id'].toString();
@@ -603,14 +949,29 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
                     ),
                   ],
                 ),
-                ElevatedButton.icon(
-                  onPressed: _showApplyLeaveDialog,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.indigo,
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: const Icon(Icons.event_busy_outlined, size: 17),
-                  label: Text('Apply Leave (Paid Sick Left: $_paidSickRemaining)'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: () => _showRegularizeAttendanceDialog(),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.royalGold,
+                        foregroundColor: Colors.black,
+                      ),
+                      icon: const Icon(Icons.history_toggle_off, size: 17),
+                      label: const Text('Regularize Attendance'),
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: _showApplyLeaveDialog,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.indigo,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.event_busy_outlined, size: 17),
+                      label: Text('Apply Leave (Paid Sick Left: $_paidSickRemaining)'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -678,6 +1039,9 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
     final myLeaves = _isAdmin
         ? _leaves.where((l) => l['employee_id'].toString() == myUid).toList()
         : _leaves;
+    final myRegularizations = _isAdmin
+        ? _regularizations.where((r) => r['employee_id'].toString() == myUid).toList()
+        : _regularizations;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -719,9 +1083,49 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
                     'In: ${_formatTime(r['check_in_at'])}  |  Out: ${_formatTime(r['check_out_at'])}${(r['notes'] ?? '').toString().isNotEmpty ? '  •  ${r['notes']}' : ''}',
                     style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12.5),
                   ),
+                  trailing: TextButton.icon(
+                    onPressed: () {
+                      final parsedDt = DateTime.tryParse((r['attendance_date'] ?? '').toString());
+                      _showRegularizeAttendanceDialog(
+                        initialDate: parsedDt,
+                        initialStatus: st,
+                      );
+                    },
+                    icon: const Icon(Icons.edit_calendar_outlined, size: 15, color: AppTheme.royalGold),
+                    label: const Text('Regularize', style: TextStyle(fontSize: 12, color: AppTheme.royalGold)),
+                  ),
                 ),
               );
             }),
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'My Attendance Regularization Requests (${myRegularizations.length})',
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+              ),
+              TextButton.icon(
+                onPressed: () => _showRegularizeAttendanceDialog(),
+                icon: const Icon(Icons.add_circle_outline, size: 16, color: AppTheme.royalGold),
+                label: const Text('New Request', style: TextStyle(color: AppTheme.royalGold)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (myRegularizations.isEmpty)
+            const Card(
+              color: AppTheme.obsidianMedium,
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: Text(
+                  'No attendance regularization requests for this month.',
+                  style: TextStyle(color: AppTheme.textSecondary),
+                ),
+              ),
+            )
+          else
+            ...myRegularizations.map((reg) => _buildRegularizationCard(reg, showActions: false)),
           const SizedBox(height: 20),
           Text(
             'My Leave Applications (${myLeaves.length})',
@@ -831,6 +1235,129 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
           else
             ..._leaves.map((lv) => _buildLeaveCard(lv, showActions: true)),
         ],
+      ),
+    );
+  }
+
+  Widget _buildRegularizationApprovalsTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_regularizations.isEmpty)
+            const Card(
+              color: AppTheme.obsidianMedium,
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'No attendance regularization requests found for this period.',
+                  style: TextStyle(color: AppTheme.textSecondary),
+                ),
+              ),
+            )
+          else
+            ..._regularizations.map((reg) => _buildRegularizationCard(reg, showActions: true)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRegularizationCard(Map<String, dynamic> reg, {required bool showActions}) {
+    final st = (reg['status'] ?? 'pending').toString().toLowerCase();
+    final reqStatus = (reg['requested_status'] ?? 'present').toString().toUpperCase();
+    final c = _statusColor(st);
+    final remarks = (reg['review_remarks'] ?? '').toString().trim();
+
+    return Card(
+      color: AppTheme.obsidianMedium,
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: c.withValues(alpha: 0.35)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${reg['employee_name'] ?? 'Employee'}  •  Date: ${reg['attendance_date'] ?? '-'}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: AppTheme.textPrimary),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppTheme.royalGold.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    reqStatus,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.royalGold,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: c.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    st.toUpperCase(),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Requested Timing — In: ${_formatTime(reg['requested_check_in'])}  |  Out: ${_formatTime(reg['requested_check_out'])}',
+              style: const TextStyle(fontSize: 12.5, color: AppTheme.royalGold, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Reason: ${reg['reason'] ?? '-'}',
+              style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+            ),
+            if (remarks.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Admin Remarks: $remarks',
+                style: TextStyle(fontSize: 12, color: c, fontWeight: FontWeight.w600),
+              ),
+            ],
+            if (showActions && _isAdmin && st == 'pending') ...[
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _reviewRegularization(reg, 'rejected'),
+                    style: OutlinedButton.styleFrom(foregroundColor: AppTheme.rubyRed),
+                    icon: const Icon(Icons.close, size: 16),
+                    label: const Text('Reject'),
+                  ),
+                  const SizedBox(width: 10),
+                  ElevatedButton.icon(
+                    onPressed: () => _reviewRegularization(reg, 'approved'),
+                    style: ElevatedButton.styleFrom(backgroundColor: AppTheme.emeraldGreen, foregroundColor: Colors.white),
+                    icon: const Icon(Icons.check, size: 16),
+                    label: const Text('Approve & Regularize'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -973,6 +1500,7 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
         bottom: _isAdmin
             ? TabBar(
                 controller: _tabController,
+                isScrollable: true,
                 indicatorColor: AppTheme.royalGold,
                 labelColor: AppTheme.royalGold,
                 unselectedLabelColor: AppTheme.textSecondary,
@@ -980,6 +1508,7 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
                   const Tab(text: 'My Attendance & Leaves'),
                   const Tab(text: 'Team Attendance'),
                   Tab(text: 'Leave Approvals${_pendingLeavesCount > 0 ? ' ($_pendingLeavesCount)' : ''}'),
+                  Tab(text: 'Regularizations${_pendingRegularizationsCount > 0 ? ' ($_pendingRegularizationsCount)' : ''}'),
                 ],
               )
             : null,
@@ -993,6 +1522,7 @@ class _AttendanceLeavesPageState extends State<AttendanceLeavesPage>
                     _buildMyTab(),
                     _buildTeamAttendanceTab(),
                     _buildLeaveApprovalsTab(),
+                    _buildRegularizationApprovalsTab(),
                   ],
                 )
               : _buildMyTab(),

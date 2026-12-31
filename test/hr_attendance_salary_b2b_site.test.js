@@ -8,6 +8,8 @@ import {
   countPaidSickDaysInMonth,
   computeMonthlySalarySlip,
   renderSalarySlipHtml,
+  parseRegularizationTimestamp,
+  validateRegularizationInput,
 } from '../worker/hr_attendance_salary.js';
 import { isAdminOnlyDownloadKey } from '../worker/files.js';
 
@@ -239,4 +241,76 @@ test('Official website removes blog login option, adds Career page, and adds DSA
   assert.ok(navbarSrc.includes('href="/partner"'));
   assert.ok(footerSrc.includes('href="/partner"'));
   assert.ok(siteWorkerSrc.includes('loc: `${siteUrl}/partner`'));
+});
+
+test('Attendance Regularization validation enforces date, status, timing, and reason rules', () => {
+  // Missing date / future date / missing reason / invalid status
+  assert.ok(validateRegularizationInput({ reason: 'Forgot' }, '2026-04-15').error);
+  assert.ok(
+    validateRegularizationInput({ attendance_date: '2026-04-16', reason: 'Future date' }, '2026-04-15').error,
+    'future date must be rejected'
+  );
+  assert.ok(
+    validateRegularizationInput({ attendance_date: '2026-04-14', reason: '' }, '2026-04-15').error,
+    'empty reason must be rejected'
+  );
+  assert.ok(
+    validateRegularizationInput(
+      { attendance_date: '2026-04-14', requested_status: 'absent', reason: 'Invalid status' },
+      '2026-04-15'
+    ).error
+  );
+  assert.ok(
+    validateRegularizationInput(
+      {
+        attendance_date: '2026-04-14',
+        requested_status: 'present',
+        requested_check_in: '18:00',
+        requested_check_out: '10:00',
+        reason: 'Swapped times',
+      },
+      '2026-04-15'
+    ).error,
+    'check-out earlier than check-in must be rejected'
+  );
+
+  // Valid request with HH:MM IST timings
+  const valid = validateRegularizationInput(
+    {
+      attendance_date: '2026-04-14',
+      requested_status: 'wfh',
+      requested_check_in: '10:00',
+      requested_check_out: '18:30',
+      reason: 'Field visit with client',
+    },
+    '2026-04-15'
+  );
+  assert.equal(valid.error, undefined);
+  assert.equal(valid.data.attendance_date, '2026-04-14');
+  assert.equal(valid.data.requested_status, 'wfh');
+  assert.equal(valid.data.requested_check_in, '2026-04-14T04:30:00.000Z');
+  assert.equal(valid.data.requested_check_out, '2026-04-14T13:00:00.000Z');
+  assert.equal(valid.data.reason, 'Field visit with client');
+
+  // Empty time returns null safely
+  assert.equal(parseRegularizationTimestamp('2026-04-14', '').value, null);
+});
+
+test('Attendance Regularization D1 table, protected API routes, and CRM UI are wired properly', () => {
+  assert.ok(schemaSql.includes('CREATE TABLE IF NOT EXISTS employee_attendance_regularizations'));
+  assert.ok(schemaSql.includes('idx_emp_att_reg_emp'));
+  assert.ok(schemaSql.includes('idx_emp_att_reg_status'));
+
+  assert.ok(hrWorkerSrc.includes("app.post('/api/v1/attendance/regularizations', requireAdmin"));
+  assert.ok(hrWorkerSrc.includes("app.get('/api/v1/attendance/regularizations', requireAdmin"));
+  assert.ok(
+    hrWorkerSrc.includes("app.patch('/api/v1/attendance/regularizations/:id/status', requireAdmin, requireStrictAdmin")
+  );
+  assert.ok(hrWorkerSrc.includes('applyRegularizationToAttendance'));
+
+  assert.ok(crmAttendanceSrc.includes('Regularize Attendance'));
+  assert.ok(crmAttendanceSrc.includes('_showRegularizeAttendanceDialog'));
+  assert.ok(crmAttendanceSrc.includes('_buildRegularizationApprovalsTab'));
+  assert.ok(crmAttendanceSrc.includes('requestAttendanceRegularization'));
+  assert.ok(crmAttendanceSrc.includes('updateAttendanceRegularizationStatus'));
 });

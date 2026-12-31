@@ -440,9 +440,34 @@ export function cleanPhoneCell(raw) {
   return digits;
 }
 
+export function indexToColLetter(index) {
+  let n = Number(index);
+  if (!Number.isInteger(n) || n < 0) return '';
+  let out = '';
+  n += 1;
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
 const HEADER_ALIASES = {
   name: ['name', 'full name', 'fullname', 'customer name', 'customer', 'client name', 'client', 'lead name', 'applicant', 'applicant name', 'party name', 'naam', 'contact name', 'person'],
-  mobile_no: ['mobile', 'mobile no', 'mobile no.', 'mobile number', 'mob', 'mob no', 'phone', 'phone no', 'phone number', 'contact', 'contact no', 'contact number', 'whatsapp', 'whatsapp no', 'number', 'cell', 'tel', 'telephone'],
+  alternate_mobile_no: [
+    'alternate mobile', 'alternate mobile no', 'alternate mobile no.', 'alternate mobile number',
+    'alt mobile', 'alt mobile no', 'alt mobile no.', 'alt mobile number', 'alt no', 'alt no.',
+    'alt phone', 'alt phone no', 'alternate phone', 'alternate phone no', 'alternate phone number',
+    'alternate number', 'alternate contact', 'alt contact', 'alt contact no',
+    'secondary mobile', 'secondary phone', 'secondary number', 'secondary contact',
+    'second mobile', 'second number', 'second phone',
+    'mobile 2', 'mobile no 2', 'mobile no. 2', 'mobile number 2', 'mob 2', 'mob no 2',
+    'phone 2', 'phone no 2', 'phone number 2', 'contact 2', 'contact no 2', 'number 2',
+    'other mobile', 'other number', 'other phone', 'whatsapp 2', 'whatsapp no 2',
+    'additional mobile', 'additional phone', 'additional number',
+  ],
+  mobile_no: ['mobile', 'mobile no', 'mobile no.', 'mobile number', 'mob', 'mob no', 'mobile 1', 'mobile no 1', 'phone', 'phone no', 'phone number', 'phone 1', 'contact', 'contact no', 'contact number', 'contact 1', 'whatsapp', 'whatsapp no', 'number', 'cell', 'tel', 'telephone'],
   loan_amount: ['loan amount', 'amount', 'req amount', 'required amount', 'requirement', 'ticket size', 'loan amt'],
   loan_type: ['loan type', 'product', 'product type', 'category', 'loan category', 'loan'],
   referred_by: ['referred by', 'referrer', 'source', 'lead source', 'reference', 'campaign', 'dsa', 'channel'],
@@ -466,6 +491,23 @@ function matchHeaderField(headerCell) {
     const aliases = HEADER_ALIASES[field];
     if (aliases.includes(norm)) return field;
   }
+  const looksLikeAlt =
+    norm.includes('alt') ||
+    norm.includes('second') ||
+    norm.includes('other') ||
+    norm.includes('additional') ||
+    /\b2\b/.test(norm);
+  const looksLikePhone =
+    norm.includes('mobile') ||
+    norm.includes('mob') ||
+    norm.includes('phone') ||
+    norm.includes('whatsapp') ||
+    norm.includes('contact') ||
+    norm.includes('number') ||
+    /\bno\.?\b/.test(norm);
+  if (looksLikeAlt && looksLikePhone) {
+    return 'alternate_mobile_no';
+  }
   // Partial fallbacks for descriptive headers like "Customer Mobile Number (10 Digit)"
   if (norm.includes('mobile') || norm.includes('phone') || norm.includes('whatsapp') || norm.includes('contact no')) {
     return 'mobile_no';
@@ -480,14 +522,30 @@ function matchHeaderField(headerCell) {
   return null;
 }
 
+function isPhoneLikeCell(raw) {
+  const trimmed = String(raw == null ? '' : raw).trim();
+  if (!trimmed) return false;
+  const phone = cleanPhoneCell(trimmed);
+  return phone.length >= 10 && phone.length <= 15 && /^[\d+\-\s().eE]+$/.test(trimmed);
+}
+
 export function extractDailyLeadsFromRows(rows, options) {
   const opts = options || {};
   const maxRows = opts.maxRows || 2000;
+  const altColOpt = opts.altMobileCol;
+  const altColDisabled = altColOpt === 'none' || altColOpt === -1 || altColOpt === false;
+  const explicitAltCol =
+    !altColDisabled && altColOpt !== undefined && altColOpt !== null && altColOpt !== '' && altColOpt !== 'auto'
+      ? Number(altColOpt)
+      : null;
+
   if (!Array.isArray(rows) || rows.length === 0) {
     return {
       totalRows: 0,
       hasHeader: false,
+      columns: [],
       detectedColumns: {},
+      alternateMobileCount: 0,
       validLeads: [],
       invalidRows: [],
     };
@@ -501,8 +559,12 @@ export function extractDailyLeadsFromRows(rows, options) {
     const row = rows[r] || [];
     for (let c = 0; c < row.length; c++) {
       const matched = matchHeaderField(row[c]);
-      if (matched && candidate[matched] === undefined) {
+      if (!matched) continue;
+      if (candidate[matched] === undefined) {
         candidate[matched] = c;
+      } else if (matched === 'mobile_no' && candidate.alternate_mobile_no === undefined) {
+        // Second phone/mobile header in the same sheet (e.g. "Mobile | Mobile" or "Phone | WhatsApp")
+        candidate.alternate_mobile_no = c;
       }
     }
     if (candidate.mobile_no !== undefined || (candidate.name !== undefined && Object.keys(candidate).length >= 2)) {
@@ -515,55 +577,107 @@ export function extractDailyLeadsFromRows(rows, options) {
   const hasHeader = headerRowIndex >= 0;
   const startRow = hasHeader ? headerRowIndex + 1 : 0;
 
-  // Heuristic column detection when spreadsheet has no header row (e.g. just Name + Mobile columns)
-  if (!hasHeader || colMap.mobile_no === undefined || colMap.name === undefined) {
-    const sampleRows = rows.slice(startRow, Math.min(rows.length, startRow + 25));
-    const maxCols = sampleRows.reduce(function (m, r) { return Math.max(m, (r || []).length); }, 0);
-    const phoneScore = new Array(maxCols).fill(0);
-    const nameScore = new Array(maxCols).fill(0);
+  const sampleRows = rows.slice(startRow, Math.min(rows.length, startRow + 50));
+  const maxCols = Math.max(
+    hasHeader && rows[headerRowIndex] ? rows[headerRowIndex].length : 0,
+    sampleRows.reduce(function (m, r) { return Math.max(m, (r || []).length); }, 0)
+  );
 
-    for (const r of sampleRows) {
-      for (let c = 0; c < maxCols; c++) {
-        const raw = String((r && r[c]) || '').trim();
-        if (!raw) continue;
-        const phone = cleanPhoneCell(raw);
-        if (phone.length >= 10 && phone.length <= 15 && /^[\d+\-\s().eE]+$/.test(raw)) {
-          phoneScore[c] += 1;
-        } else if (/[a-zA-Z\u0900-\u097F]{2,}/.test(raw)) {
+  // Build column descriptors so UI can display & let user pick any Excel column
+  const columns = [];
+  const headerRow = hasHeader ? (rows[headerRowIndex] || []) : [];
+  for (let c = 0; c < maxCols; c++) {
+    columns.push({
+      index: c,
+      letter: indexToColLetter(c),
+      header: hasHeader ? String(headerRow[c] || '').trim() : '',
+    });
+  }
+
+  // Heuristic column detection when spreadsheet has no header row or missing primary/alternate mobile columns
+  const phoneScore = new Array(maxCols).fill(0);
+  const nonPhoneScore = new Array(maxCols).fill(0);
+  const nameScore = new Array(maxCols).fill(0);
+
+  for (const r of sampleRows) {
+    for (let c = 0; c < maxCols; c++) {
+      const raw = String((r && r[c]) || '').trim();
+      if (!raw) continue;
+      if (isPhoneLikeCell(raw)) {
+        phoneScore[c] += 1;
+      } else {
+        nonPhoneScore[c] += 1;
+        if (/[a-zA-Z\u0900-\u097F]{2,}/.test(raw)) {
           nameScore[c] += 1;
         }
       }
     }
+  }
 
-    if (colMap.mobile_no === undefined) {
-      let bestPhoneCol = -1;
-      let bestScore = 0;
-      for (let c = 0; c < maxCols; c++) {
-        if (phoneScore[c] > bestScore) {
-          bestScore = phoneScore[c];
-          bestPhoneCol = c;
-        }
+  if (colMap.mobile_no === undefined) {
+    let bestPhoneCol = -1;
+    let bestScore = 0;
+    for (let c = 0; c < maxCols; c++) {
+      if (phoneScore[c] > bestScore) {
+        bestScore = phoneScore[c];
+        bestPhoneCol = c;
       }
-      if (bestPhoneCol >= 0) colMap.mobile_no = bestPhoneCol;
     }
+    if (bestPhoneCol >= 0) colMap.mobile_no = bestPhoneCol;
+  }
 
-    if (colMap.name === undefined) {
-      let bestNameCol = -1;
-      let bestScore = 0;
+  if (colMap.name === undefined) {
+    let bestNameCol = -1;
+    let bestScore = 0;
+    for (let c = 0; c < maxCols; c++) {
+      if (c === colMap.mobile_no || c === colMap.alternate_mobile_no) continue;
+      if (nameScore[c] > bestScore) {
+        bestScore = nameScore[c];
+        bestNameCol = c;
+      }
+    }
+    if (bestNameCol >= 0) colMap.name = bestNameCol;
+  }
+
+  // Alternate mobile column resolution:
+  //   1) Explicit user choice from UI dropdown (none or specific column index)
+  //   2) Auto-detected from header
+  //   3) Next-column heuristic: if the column immediately next to mobile_no (mobile_no + 1)
+  //      is unassigned and contains 10-15 digit phone numbers for the same person, auto-map it!
+  if (altColDisabled) {
+    delete colMap.alternate_mobile_no;
+  } else if (Number.isInteger(explicitAltCol) && explicitAltCol >= 0 && explicitAltCol < maxCols && explicitAltCol !== colMap.mobile_no) {
+    colMap.alternate_mobile_no = explicitAltCol;
+  } else if (colMap.alternate_mobile_no === undefined && colMap.mobile_no !== undefined) {
+    const usedCols = new Set(Object.values(colMap));
+    const nextCol = colMap.mobile_no + 1;
+    if (
+      nextCol < maxCols &&
+      !usedCols.has(nextCol) &&
+      phoneScore[nextCol] >= 1 &&
+      phoneScore[nextCol] >= nonPhoneScore[nextCol]
+    ) {
+      colMap.alternate_mobile_no = nextCol;
+    } else {
+      let bestAltCol = -1;
+      let bestAltScore = 0;
       for (let c = 0; c < maxCols; c++) {
-        if (c === colMap.mobile_no) continue;
-        if (nameScore[c] > bestScore) {
-          bestScore = nameScore[c];
-          bestNameCol = c;
+        if (usedCols.has(c)) continue;
+        if (phoneScore[c] >= 1 && phoneScore[c] >= nonPhoneScore[c] && phoneScore[c] > bestAltScore) {
+          bestAltScore = phoneScore[c];
+          bestAltCol = c;
         }
       }
-      if (bestNameCol >= 0) colMap.name = bestNameCol;
+      if (bestAltCol >= 0) {
+        colMap.alternate_mobile_no = bestAltCol;
+      }
     }
   }
 
   const validLeads = [];
   const invalidRows = [];
   const dataRows = rows.slice(startRow, startRow + maxRows);
+  let alternateMobileCount = 0;
 
   for (let i = 0; i < dataRows.length; i++) {
     const row = dataRows[i] || [];
@@ -584,11 +698,21 @@ export function extractDailyLeadsFromRows(rows, options) {
       continue;
     }
 
+    const rawAltMobile = (!altColDisabled && colMap.alternate_mobile_no !== undefined)
+      ? String(row[colMap.alternate_mobile_no] || '').trim()
+      : '';
+    const cleanedAlt = cleanPhoneCell(rawAltMobile);
+    const alternateMobile = (cleanedAlt.length >= 10 && cleanedAlt.length <= 15 && cleanedAlt !== mobile)
+      ? cleanedAlt
+      : '';
+    if (alternateMobile) alternateMobileCount += 1;
+
     const name = rawName || ('Lead ' + mobile.slice(-4));
     const lead = {
       rowNumber: excelRowNum,
       name: name.slice(0, 160),
       mobile_no: mobile,
+      alternate_mobile_no: alternateMobile,
       loan_amount: colMap.loan_amount !== undefined ? String(row[colMap.loan_amount] || '').trim().slice(0, 64) : '',
       loan_type: colMap.loan_type !== undefined ? String(row[colMap.loan_type] || '').trim().slice(0, 80) : '',
       referred_by: colMap.referred_by !== undefined ? String(row[colMap.referred_by] || '').trim().slice(0, 160) : '',
@@ -602,7 +726,9 @@ export function extractDailyLeadsFromRows(rows, options) {
   return {
     totalRows: dataRows.length,
     hasHeader: hasHeader,
+    columns: columns,
     detectedColumns: colMap,
+    alternateMobileCount: alternateMobileCount,
     validLeads: validLeads,
     invalidRows: invalidRows,
   };

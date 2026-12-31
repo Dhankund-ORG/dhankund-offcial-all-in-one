@@ -661,6 +661,7 @@ CREATE TABLE IF NOT EXISTS daily_leads (
   lead_id TEXT,
   name TEXT NOT NULL,
   mobile_no TEXT NOT NULL,
+  alternate_mobile_no TEXT,
   loan_amount TEXT,
   loan_type TEXT,
   referred_by TEXT,
@@ -881,6 +882,29 @@ CREATE TABLE IF NOT EXISTS employee_leaves (
 
 CREATE INDEX IF NOT EXISTS idx_emp_leaves_emp ON employee_leaves (employee_id, start_date DESC);
 CREATE INDEX IF NOT EXISTS idx_emp_leaves_status ON employee_leaves (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS employee_attendance_regularizations (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT,
+  employee_email TEXT,
+  employee_role TEXT,
+  attendance_date TEXT NOT NULL,
+  requested_status TEXT NOT NULL DEFAULT 'present',
+  requested_check_in TEXT,
+  requested_check_out TEXT,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reviewed_by TEXT,
+  reviewed_by_email TEXT,
+  reviewed_at TEXT,
+  review_remarks TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_emp_att_reg_emp ON employee_attendance_regularizations (employee_id, attendance_date DESC);
+CREATE INDEX IF NOT EXISTS idx_emp_att_reg_status ON employee_attendance_regularizations (status, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS employee_salary_profiles (
   employee_id TEXT PRIMARY KEY,

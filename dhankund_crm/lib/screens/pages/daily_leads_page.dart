@@ -396,6 +396,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController(text: (existing?['name'] ?? '').toString());
     final mobileCtrl = TextEditingController(text: (existing?['mobile_no'] ?? '').toString());
+    final altMobileCtrl = TextEditingController(text: (existing?['alternate_mobile_no'] ?? '').toString());
     final amountCtrl = TextEditingController(text: formatIndianInput(existing?['loan_amount']));
     final referredByCtrl = TextEditingController(text: (existing?['referred_by'] ?? '').toString());
     final descCtrl = TextEditingController(text: (existing?['description'] ?? '').toString());
@@ -549,6 +550,23 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: altMobileCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Alternate Mobile No. (Optional)',
+                          hintText: 'Second mobile number of the same person',
+                          prefixIcon: Icon(Icons.phone_forwarded_outlined, size: 18),
+                        ),
+                        validator: (v) {
+                          final raw = (v ?? '').trim();
+                          if (raw.isEmpty) return null;
+                          final digits = raw.replaceAll(RegExp(r'\D'), '');
+                          if (digits.length < 10) return 'Enter at least 10 digits (or leave empty)';
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -836,6 +854,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                           final payload = {
                             'name': nameCtrl.text.trim(),
                             'mobile_no': mobileCtrl.text.trim(),
+                            'alternate_mobile_no': altMobileCtrl.text.trim(),
                             'loan_amount': stripIndianCommas(amountCtrl.text.trim()),
                             'loan_type': selectedLoanType,
                             'referred_by': referredByCtrl.text.trim(),
@@ -876,6 +895,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
 
     nameCtrl.dispose();
     mobileCtrl.dispose();
+    altMobileCtrl.dispose();
     amountCtrl.dispose();
     referredByCtrl.dispose();
     descCtrl.dispose();
@@ -1256,6 +1276,8 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
     bool skipDuplicates = true;
     String? fileName;
     String? parseError;
+    List<int>? lastPickedBytes;
+    String altMobileColSelection = 'auto'; // 'auto' | 'none' | column index as string
     String defaultLoanType = dailyLeadLoanTypes.first;
     final sourceCtrl = TextEditingController(text: 'Excel Import');
     Map<String, dynamic>? parseResult;
@@ -1274,6 +1296,15 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
           final invalidRows = (parseResult?['invalid_rows'] is List)
               ? (parseResult!['invalid_rows'] as List).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
               : <Map<String, dynamic>>[];
+          final sheetColumns = (parseResult?['columns'] is List)
+              ? (parseResult!['columns'] as List).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
+              : <Map<String, dynamic>>[];
+          final detectedCols = (parseResult?['detected_columns'] is Map)
+              ? (parseResult!['detected_columns'] as Map).cast<String, dynamic>()
+              : <String, dynamic>{};
+          final detectedPrimaryCol = (detectedCols['mobile_no'] as num?)?.toInt();
+          final detectedAltCol = (detectedCols['alternate_mobile_no'] as num?)?.toInt();
+          final altMobileCount = (parseResult?['alternate_mobile_count'] ?? 0) as num;
           final existingDups = (parseResult?['existing_duplicates'] ?? 0) as num;
           final fileDups = (parseResult?['file_duplicates'] ?? 0) as num;
           final readyToImportCount = skipDuplicates
@@ -1282,6 +1313,30 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                   .length
               : parsedLeads.length;
 
+          Future<void> parseBytes(List<int> bytes, {required String altCol}) async {
+            setDialogState(() {
+              isParsing = true;
+              parseError = null;
+            });
+            try {
+              final res = await _apiService.parseDailyLeadsSpreadsheet(
+                bytes,
+                altMobileCol: altCol,
+              );
+              if (!ctx.mounted) return;
+              setDialogState(() {
+                parseResult = res;
+                isParsing = false;
+              });
+            } catch (e) {
+              if (!ctx.mounted) return;
+              setDialogState(() {
+                isParsing = false;
+                parseError = e.toString();
+              });
+            }
+          }
+
           Future<void> pickAndParseSpreadsheet() async {
             try {
               final picked = await FilePicker.pickFile(
@@ -1289,19 +1344,14 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                 allowedExtensions: const ['xlsx', 'csv', 'tsv', 'xls', 'txt'],
               );
               if (picked == null) return;
+              final bytes = await picked.readAsBytes();
               setDialogState(() {
-                isParsing = true;
-                parseError = null;
                 fileName = picked.name;
+                lastPickedBytes = bytes;
+                altMobileColSelection = 'auto';
                 parseResult = null;
               });
-              final bytes = await picked.readAsBytes();
-              final res = await _apiService.parseDailyLeadsSpreadsheet(bytes);
-              if (!ctx.mounted) return;
-              setDialogState(() {
-                parseResult = res;
-                isParsing = false;
-              });
+              await parseBytes(bytes, altCol: 'auto');
             } catch (e) {
               if (!ctx.mounted) return;
               setDialogState(() {
@@ -1401,7 +1451,7 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                                 ),
                                 const SizedBox(height: 2),
                                 const Text(
-                                  'Columns auto-detected: Name, Mobile Number, Loan Amount, Loan Type, Referred By, Remarks (Max 2,000 rows)',
+                                  'Columns auto-detected: Name, Mobile Number, Alternate Mobile (Next Column), Loan Amount, Loan Type, Referred By, Remarks (Max 2,000 rows)',
                                   style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                                 ),
                               ],
@@ -1565,6 +1615,90 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                     ],
 
                     if (parseResult != null) ...[
+                      if (sheetColumns.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: PolicyPalette.subtleSurface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: PolicyPalette.cardBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.phone_forwarded_outlined, size: 17, color: AppTheme.emeraldGreen),
+                                  const SizedBox(width: 6),
+                                  const Expanded(
+                                    child: Text(
+                                      'Alternate Mobile Number Column (Same Person — Next Column / Custom)',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Builder(builder: (_) {
+                                final altColItems = <DropdownMenuItem<String>>[
+                                  DropdownMenuItem<String>(
+                                    value: 'auto',
+                                    child: Text(
+                                      detectedAltCol != null
+                                          ? 'Auto-Detected (Column ${sheetColumns.where((c) => (c['index'] as num?)?.toInt() == detectedAltCol).map((c) => (c['letter'] ?? '').toString() + ((c['header'] ?? '').toString().isNotEmpty ? ' — ${c['header']}' : '')).join('')})'
+                                          : 'Auto-Detect (None detected in sheet)',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const DropdownMenuItem<String>(
+                                    value: 'none',
+                                    child: Text('Do Not Import Alternate Mobile'),
+                                  ),
+                                  ...sheetColumns
+                                      .where((c) => (c['index'] as num?)?.toInt() != detectedPrimaryCol)
+                                      .map((c) {
+                                    final idxStr = '${c['index']}';
+                                    final letter = (c['letter'] ?? '').toString();
+                                    final header = (c['header'] ?? '').toString().trim();
+                                    final label = header.isNotEmpty
+                                        ? 'Column $letter — $header'
+                                        : 'Column $letter (No Header)';
+                                    return DropdownMenuItem<String>(
+                                      value: idxStr,
+                                      child: Text(label, overflow: TextOverflow.ellipsis),
+                                    );
+                                  }),
+                                ];
+                                final validValues = altColItems.map((i) => i.value).toSet();
+                                final currentVal = validValues.contains(altMobileColSelection)
+                                    ? altMobileColSelection
+                                    : 'auto';
+                                return DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  value: currentVal,
+                                  dropdownColor: AppTheme.obsidianMedium,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Select Alternate Mobile Column',
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                  ),
+                                  items: altColItems,
+                                  onChanged: (isParsing || isImporting || lastPickedBytes == null)
+                                      ? null
+                                      : (v) async {
+                                          if (v == null || v == altMobileColSelection) return;
+                                          setDialogState(() => altMobileColSelection = v);
+                                          await parseBytes(lastPickedBytes!, altCol: v);
+                                        },
+                                );
+                              }),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
@@ -1573,6 +1707,8 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                           _importBadge('Total Rows: ${parseResult!['total_rows'] ?? 0}', PolicyPalette.neutralFg, PolicyPalette.neutralBg, PolicyPalette.neutralBorder),
                           _importBadge('Valid Leads: ${parsedLeads.length}', PolicyPalette.positiveFg, PolicyPalette.positiveBg, PolicyPalette.positiveBorder),
                           _importBadge('Ready to Import: $readyToImportCount', PolicyPalette.primaryFg, PolicyPalette.primaryBg, PolicyPalette.primaryBorder),
+                          if (altMobileCount > 0)
+                            _importBadge('With Alt Mobile: $altMobileCount', PolicyPalette.positiveFg, PolicyPalette.positiveBg, PolicyPalette.positiveBorder),
                           if (existingDups > 0 || fileDups > 0)
                             _importBadge('Duplicates: ${existingDups + fileDups}', PolicyPalette.cautionFg, PolicyPalette.cautionBg, PolicyPalette.cautionBorder),
                           if (invalidRows.isNotEmpty)
@@ -1622,9 +1758,19 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                                     ),
                                     Expanded(
                                       flex: 2,
-                                      child: Text(
-                                        (item['mobile_no'] ?? '').toString(),
-                                        style: const TextStyle(fontSize: 12, color: PolicyPalette.primaryFg, fontWeight: FontWeight.w600),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            (item['mobile_no'] ?? '').toString(),
+                                            style: const TextStyle(fontSize: 12, color: PolicyPalette.primaryFg, fontWeight: FontWeight.w600),
+                                          ),
+                                          if ((item['alternate_mobile_no'] ?? '').toString().trim().isNotEmpty)
+                                            Text(
+                                              'Alt: ${item['alternate_mobile_no']}',
+                                              style: const TextStyle(fontSize: 11, color: AppTheme.emeraldGreen, fontWeight: FontWeight.w600),
+                                            ),
+                                        ],
                                       ),
                                     ),
                                     Expanded(
@@ -2274,6 +2420,17 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
             icon: const Icon(Icons.call, size: 15),
             label: const Text('Call', style: TextStyle(fontSize: 12)),
           ),
+        if ((lead['alternate_mobile_no'] ?? '').toString().trim().isNotEmpty)
+          OutlinedButton.icon(
+            onPressed: () => _callLeadMobile((lead['alternate_mobile_no'] ?? '').toString()),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.emeraldGreen,
+              side: const BorderSide(color: AppTheme.emeraldGreen),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            ),
+            icon: const Icon(Icons.phone_forwarded_outlined, size: 15),
+            label: const Text('Call Alt', style: TextStyle(fontSize: 12)),
+          ),
         if (!isConverted)
           ElevatedButton.icon(
             onPressed: converting ? null : () => _convertOneClick(lead),
@@ -2479,6 +2636,8 @@ class _DailyLeadsPageState extends State<DailyLeadsPage> {
                       runSpacing: 6,
                       children: [
                         _infoPill(Icons.phone, (lead['mobile_no'] ?? '-').toString()),
+                        if ((lead['alternate_mobile_no'] ?? '').toString().trim().isNotEmpty)
+                          _infoPill(Icons.phone_forwarded_outlined, 'Alt: ${lead['alternate_mobile_no']}'),
                         _infoPill(Icons.currency_rupee, formatIndianAmount(lead['loan_amount'], emptyFallback: 'Not specified')),
                         _infoPill(Icons.category_outlined, (lead['loan_type'] ?? 'Personal Loan').toString()),
                         _infoPill(Icons.person_pin_outlined, 'Ref: ${(lead['referred_by'] ?? '').toString().isEmpty ? 'Direct' : lead['referred_by']}'),

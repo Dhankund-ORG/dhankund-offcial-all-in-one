@@ -85,6 +85,7 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
   bool _updatingStatus = false;
   bool _converting = false;
   bool _hasChanges = false;
+  bool _useAlternateForWhatsApp = false;
 
   @override
   void initState() {
@@ -219,8 +220,16 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
     );
   }
 
-  Future<void> _callLead() async {
-    final mobile = (_lead['mobile_no'] ?? '').toString();
+  String get _activeWhatsAppMobile {
+    final alt = (_lead['alternate_mobile_no'] ?? '').toString().trim();
+    if (_useAlternateForWhatsApp && alt.isNotEmpty) return alt;
+    return (_lead['mobile_no'] ?? '').toString().trim();
+  }
+
+  Future<void> _callLead({bool alternate = false}) async {
+    final mobile = alternate
+        ? (_lead['alternate_mobile_no'] ?? '').toString()
+        : (_lead['mobile_no'] ?? '').toString();
     final digits = mobile.replaceAll(RegExp(r'[^0-9+]'), '');
     if (digits.isEmpty) return;
     final uri = Uri(scheme: 'tel', path: digits);
@@ -232,7 +241,7 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
   }
 
   Future<void> _sendGreetingViaWhatsAppWeb() async {
-    final phone = normalizeWhatsAppPhone((_lead['mobile_no'] ?? '').toString());
+    final phone = normalizeWhatsAppPhone(_activeWhatsAppMobile);
     if (phone.length < 10) {
       _toast('Valid mobile number is required for WhatsApp.', error: true);
       return;
@@ -249,7 +258,7 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
 
   Future<void> _sendGreetingViaCrmWhatsAppApi() async {
     if (_sendingWaApi) return;
-    final phone = normalizeWhatsAppPhone((_lead['mobile_no'] ?? '').toString());
+    final phone = normalizeWhatsAppPhone(_activeWhatsAppMobile);
     final text = _greetingController.text.trim();
     if (phone.length < 10) {
       _toast('Valid mobile number is required.', error: true);
@@ -362,6 +371,7 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
     final isMobile = ResponsiveUtils.isMobile(context);
     final name = (_lead['name'] ?? 'Unnamed Lead').toString();
     final mobile = (_lead['mobile_no'] ?? '').toString();
+    final altMobile = (_lead['alternate_mobile_no'] ?? '').toString().trim();
     final leadId = (_lead['lead_id'] ?? '').toString();
     final loanType = (_lead['loan_type'] ?? 'Personal Loan').toString();
     final loanAmount = (_lead['loan_amount'] ?? '').toString();
@@ -421,9 +431,22 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
                     child: OutlinedButton.icon(
-                      onPressed: _callLead,
+                      onPressed: () => _callLead(),
                       icon: const Icon(Icons.call, size: 16),
                       label: const Text('Call Now'),
+                    ),
+                  ),
+                if (altMobile.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                    child: OutlinedButton.icon(
+                      onPressed: () => _callLead(alternate: true),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.emeraldGreen,
+                        side: const BorderSide(color: AppTheme.emeraldGreen),
+                      ),
+                      icon: const Icon(Icons.phone_forwarded_outlined, size: 16),
+                      label: const Text('Call Alt'),
                     ),
                   ),
                 if (!isConverted)
@@ -467,9 +490,15 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
                           ),
                           if (mobile.isNotEmpty)
                             OutlinedButton.icon(
-                              onPressed: _callLead,
+                              onPressed: () => _callLead(),
                               icon: const Icon(Icons.call, size: 16),
                               label: const Text('Call Now'),
+                            ),
+                          if (altMobile.isNotEmpty)
+                            OutlinedButton.icon(
+                              onPressed: () => _callLead(alternate: true),
+                              icon: const Icon(Icons.phone_forwarded_outlined, size: 16),
+                              label: const Text('Call Alt'),
                             ),
                           if (!isConverted)
                             ElevatedButton.icon(
@@ -608,6 +637,8 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
                           runSpacing: 16,
                           children: [
                             _detailBlock('Mobile Number', mobile.isEmpty ? 'Not provided' : mobile, Icons.phone),
+                            if (altMobile.isNotEmpty)
+                              _detailBlock('Alternate Mobile Number', altMobile, Icons.phone_forwarded_outlined),
                             _detailBlock('Loan Type', loanType, Icons.category_outlined),
                             _detailBlock('Loan Amount', loanAmount.isEmpty ? 'Not specified' : formatIndianAmount(loanAmount), Icons.currency_rupee),
                             _detailBlock('Referred By / Source', referredBy.isEmpty ? 'Direct' : referredBy, Icons.group_outlined),
@@ -784,6 +815,30 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
                           ),
                         ),
                         const SizedBox(height: 14),
+                        if (altMobile.isNotEmpty) ...[
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'Send Greeting To:',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
+                              ),
+                              ChoiceChip(
+                                label: Text('Primary ($mobile)', style: const TextStyle(fontSize: 12)),
+                                selected: !_useAlternateForWhatsApp,
+                                onSelected: (_) => setState(() => _useAlternateForWhatsApp = false),
+                              ),
+                              ChoiceChip(
+                                label: Text('Alternate ($altMobile)', style: const TextStyle(fontSize: 12)),
+                                selected: _useAlternateForWhatsApp,
+                                onSelected: (_) => setState(() => _useAlternateForWhatsApp = true),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         Wrap(
                           spacing: 12,
                           runSpacing: 10,
@@ -812,12 +867,23 @@ class _DailyLeadDetailPageState extends State<DailyLeadDetailPage> {
                             ),
                             if (mobile.isNotEmpty)
                               OutlinedButton.icon(
-                                onPressed: _callLead,
+                                onPressed: () => _callLead(),
                                 style: OutlinedButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                                 ),
                                 icon: const Icon(Icons.call, size: 17),
                                 label: Text('Call $mobile'),
+                              ),
+                            if (altMobile.isNotEmpty)
+                              OutlinedButton.icon(
+                                onPressed: () => _callLead(alternate: true),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.emeraldGreen,
+                                  side: const BorderSide(color: AppTheme.emeraldGreen),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                ),
+                                icon: const Icon(Icons.phone_forwarded_outlined, size: 17),
+                                label: Text('Call Alt $altMobile'),
                               ),
                           ],
                         ),

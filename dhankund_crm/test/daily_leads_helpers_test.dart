@@ -76,16 +76,17 @@ void main() {
       );
     });
 
-    test('filterDailyLeads filters by assigned employee and searches assignee name', () {
+    test('filterDailyLeads filters by assigned employee and searches assignee name and alternate mobile', () {
       final leads = <Map<String, dynamic>>[
-        {'id': '1', 'name': 'Lead A', 'mobile_no': '9876543210', 'assigned_to': 'staff_mayank', 'assigned_to_name': 'Mayank'},
-        {'id': '2', 'name': 'Lead B', 'mobile_no': '9876543211', 'assigned_to': 'staff_divya', 'assigned_to_name': 'Divya'},
+        {'id': '1', 'name': 'Lead A', 'mobile_no': '9876543210', 'alternate_mobile_no': '9000011111', 'assigned_to': 'staff_mayank', 'assigned_to_name': 'Mayank'},
+        {'id': '2', 'name': 'Lead B', 'mobile_no': '9876543211', 'alternate_mobile_no': '', 'assigned_to': 'staff_divya', 'assigned_to_name': 'Divya'},
         {'id': '3', 'name': 'Lead C', 'mobile_no': '9876543212', 'assigned_to': null, 'assigned_to_name': null},
       ];
 
       expect(filterDailyLeads(leads, assignedTo: 'staff_mayank').single['id'], '1');
       expect(filterDailyLeads(leads, assignedTo: 'Unassigned').single['id'], '3');
       expect(filterDailyLeads(leads, searchQuery: 'divya').single['id'], '2');
+      expect(filterDailyLeads(leads, searchQuery: '9000011111').single['id'], '1');
     });
 
     test('computeRoundRobinDistribution splits leads evenly across 5 CRM employees', () {

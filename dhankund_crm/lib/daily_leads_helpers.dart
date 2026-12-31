@@ -81,6 +81,7 @@ List<Map<String, dynamic>> filterDailyLeads(
       final hay = [
         lead['name'],
         lead['mobile_no'],
+        lead['alternate_mobile_no'],
         lead['referred_by'],
         lead['description'],
         lead['lead_id'],
