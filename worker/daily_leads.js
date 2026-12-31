@@ -54,6 +54,7 @@ export async function ensureDailyLeadsSchema(env) {
       lead_id TEXT,
       name TEXT NOT NULL,
       mobile_no TEXT NOT NULL,
+      alternate_mobile_no TEXT,
       loan_amount TEXT,
       loan_type TEXT,
       referred_by TEXT,
@@ -80,6 +81,9 @@ export async function ensureDailyLeadsSchema(env) {
       if (colNames.size > 0 && !colNames.has('assigned_at')) {
         await run(env, 'ALTER TABLE daily_leads ADD COLUMN assigned_at TEXT');
       }
+      if (colNames.size > 0 && !colNames.has('alternate_mobile_no')) {
+        await run(env, 'ALTER TABLE daily_leads ADD COLUMN alternate_mobile_no TEXT');
+      }
     } catch (migErr) {
       console.error('ensureDailyLeadsSchema column migration warning:', migErr && migErr.message);
     }
@@ -88,6 +92,9 @@ export async function ensureDailyLeadsSchema(env) {
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_created ON daily_leads (created_at)');
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_mobile ON daily_leads (mobile_no)');
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_assigned ON daily_leads (assigned_to)');
+    try {
+      await run(env, 'CREATE INDEX IF NOT EXISTS idx_daily_leads_alt_mobile ON daily_leads (alternate_mobile_no)');
+    } catch (_) {}
     dailyLeadsSchemaEnsured = true;
   } catch (err) {
     console.error('ensureDailyLeadsSchema warning:', err && err.message);
@@ -156,6 +163,12 @@ export function normalizeDailyLeadInput(body, options) {
   const mobileNo = b.mobile_no != null
     ? String(b.mobile_no).trim().slice(0, 32)
     : (b.mobile != null ? String(b.mobile).trim().slice(0, 32) : undefined);
+  const rawAltMobile = b.alternate_mobile_no !== undefined
+    ? b.alternate_mobile_no
+    : (b.alternate_mobile !== undefined ? b.alternate_mobile : b.alt_mobile);
+  const altMobileNo = rawAltMobile !== undefined
+    ? String(rawAltMobile == null ? '' : rawAltMobile).trim().slice(0, 32)
+    : undefined;
 
   if (!opts.partial) {
     if (!name) return { error: 'Lead name is required' };
@@ -167,9 +180,25 @@ export function normalizeDailyLeadInput(body, options) {
     if (digits.length < 10) return { error: 'Mobile number must have at least 10 digits' };
   }
 
+  if (altMobileNo !== undefined && altMobileNo !== '') {
+    const altDigits = altMobileNo.replace(/\D/g, '');
+    if (altDigits.length < 10) return { error: 'Alternate mobile number must have at least 10 digits' };
+  }
+
   const out = {};
   if (name !== undefined) out.name = name;
   if (mobileNo !== undefined) out.mobile_no = mobileNo;
+  if (altMobileNo !== undefined) {
+    if (!altMobileNo) {
+      out.alternate_mobile_no = null;
+    } else {
+      const cleanedPrimary = mobileNo ? cleanPhoneCell(mobileNo) : '';
+      const cleanedAlt = cleanPhoneCell(altMobileNo);
+      out.alternate_mobile_no = (cleanedPrimary && cleanedAlt && cleanedPrimary === cleanedAlt)
+        ? null
+        : altMobileNo;
+    }
+  }
   if (b.loan_amount !== undefined) out.loan_amount = String(b.loan_amount == null ? '' : b.loan_amount).trim().slice(0, 64) || null;
   if (b.loan_type !== undefined) out.loan_type = String(b.loan_type == null ? '' : b.loan_type).trim().slice(0, 80) || null;
   if (b.referred_by !== undefined) out.referred_by = String(b.referred_by == null ? '' : b.referred_by).trim().slice(0, 160) || null;
@@ -203,6 +232,7 @@ export function rowToDailyLead(row) {
     lead_id: row.lead_id || null,
     name: row.name || '',
     mobile_no: row.mobile_no || '',
+    alternate_mobile_no: row.alternate_mobile_no || '',
     loan_amount: row.loan_amount || '',
     loan_type: row.loan_type || '',
     referred_by: row.referred_by || '',
@@ -358,6 +388,9 @@ export function buildConvertedLoanPayload(lead, context) {
   if (lead.description && String(lead.description).trim()) {
     docsMap.daily_lead_notes = String(lead.description).trim();
   }
+  if (lead.alternate_mobile_no && String(lead.alternate_mobile_no).trim()) {
+    docsMap.daily_lead_alternate_mobile = String(lead.alternate_mobile_no).trim();
+  }
 
   const hasDocs = Object.keys(docsMap).length > 0;
   const referrerLabel = String(lead.referred_by || '').trim() || 'Daily Lead';
@@ -499,6 +532,7 @@ export function registerDailyLeadsRoutes(app, deps) {
       leads = leads.filter(function (l) {
         return (l.name || '').toLowerCase().includes(search) ||
           (l.mobile_no || '').toLowerCase().includes(search) ||
+          (l.alternate_mobile_no || '').toLowerCase().includes(search) ||
           (l.referred_by || '').toLowerCase().includes(search) ||
           (l.description || '').toLowerCase().includes(search) ||
           (l.lead_id || '').toLowerCase().includes(search) ||
@@ -609,6 +643,7 @@ export function registerDailyLeadsRoutes(app, deps) {
       lead_id: leadId,
       name: data.name,
       mobile_no: data.mobile_no,
+      alternate_mobile_no: data.alternate_mobile_no || null,
       loan_amount: data.loan_amount || null,
       loan_type: data.loan_type || 'Personal Loan',
       referred_by: data.referred_by || null,
@@ -859,7 +894,14 @@ export function registerDailyLeadsRoutes(app, deps) {
     if (parsedFile.error) {
       return c.json({ error: parsedFile.error }, 400);
     }
-    const extracted = extractDailyLeadsFromRows(parsedFile.rows, { maxRows: 2000 });
+    const rawAltCol = (c.req.query('alt_mobile_col') || 'auto').trim().toLowerCase();
+    let altMobileCol = 'auto';
+    if (rawAltCol === 'none' || rawAltCol === '-1' || rawAltCol === 'false') {
+      altMobileCol = 'none';
+    } else if (/^\d+$/.test(rawAltCol)) {
+      altMobileCol = parseInt(rawAltCol, 10);
+    }
+    const extracted = extractDailyLeadsFromRows(parsedFile.rows, { maxRows: 2000, altMobileCol });
     const existingRows = await all(c.env, 'SELECT mobile_no FROM daily_leads');
     const existingPhones = new Set();
     for (const r of existingRows || []) {
@@ -887,7 +929,9 @@ export function registerDailyLeadsRoutes(app, deps) {
       success: true,
       format: parsedFile.format || 'csv',
       has_header: extracted.hasHeader,
+      columns: extracted.columns,
       detected_columns: extracted.detectedColumns,
+      alternate_mobile_count: extracted.alternateMobileCount,
       total_rows: extracted.totalRows,
       valid_count: previewLeads.length,
       invalid_count: extracted.invalidRows.length,
@@ -951,9 +995,19 @@ export function registerDailyLeadsRoutes(app, deps) {
     let invalidCount = 0;
 
     for (const rawLead of incoming) {
+      const cleanedPrimary = cleanPhoneCell(rawLead && (rawLead.mobile_no != null ? rawLead.mobile_no : rawLead.mobile));
+      const rawAlt = cleanPhoneCell(
+        rawLead && (
+          rawLead.alternate_mobile_no != null
+            ? rawLead.alternate_mobile_no
+            : (rawLead.alternate_mobile != null ? rawLead.alternate_mobile : rawLead.alt_mobile)
+        )
+      );
+      const validAlt = (rawAlt.length >= 10 && rawAlt.length <= 15 && rawAlt !== cleanedPrimary) ? rawAlt : '';
       const mergedInput = {
         name: rawLead && rawLead.name,
-        mobile_no: cleanPhoneCell(rawLead && (rawLead.mobile_no != null ? rawLead.mobile_no : rawLead.mobile)),
+        mobile_no: cleanedPrimary,
+        alternate_mobile_no: validAlt,
         loan_amount: (rawLead && rawLead.loan_amount) || defaults.loan_amount || '',
         loan_type: (rawLead && rawLead.loan_type) || defaults.loan_type || 'Personal Loan',
         referred_by: (rawLead && rawLead.referred_by) || defaults.referred_by || 'Excel Import',
@@ -991,6 +1045,7 @@ export function registerDailyLeadsRoutes(app, deps) {
         lead_id: leadId,
         name: parsed.data.name,
         mobile_no: parsed.data.mobile_no,
+        alternate_mobile_no: parsed.data.alternate_mobile_no || null,
         loan_amount: parsed.data.loan_amount || null,
         loan_type: parsed.data.loan_type || 'Personal Loan',
         referred_by: parsed.data.referred_by || 'Excel Import',
@@ -1011,7 +1066,7 @@ export function registerDailyLeadsRoutes(app, deps) {
     }
 
     const COLS = [
-      'id', 'lead_id', 'name', 'mobile_no', 'loan_amount', 'loan_type',
+      'id', 'lead_id', 'name', 'mobile_no', 'alternate_mobile_no', 'loan_amount', 'loan_type',
       'referred_by', 'description', 'next_followup_at', 'status',
       'attachments_json', 'converted_loan_id', 'converted_at',
       'created_by', 'created_by_name', 'assigned_to', 'assigned_to_name', 'assigned_at',

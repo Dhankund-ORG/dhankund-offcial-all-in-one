@@ -13,6 +13,8 @@ import { all, first, run, insertRow, updateRow, nowIso, randomId } from './db.js
 export const ATTENDANCE_STATUSES = ['present', 'half_day', 'wfh', 'on_leave', 'absent'];
 export const LEAVE_TYPES = ['paid_sick', 'casual', 'unpaid', 'half_day'];
 export const LEAVE_STATUSES = ['pending', 'approved', 'rejected'];
+export const REGULARIZATION_REQUEST_STATUSES = ['present', 'half_day', 'wfh'];
+export const REGULARIZATION_APPROVAL_STATUSES = ['pending', 'approved', 'rejected'];
 export const PAID_SICK_LEAVE_MONTHLY_LIMIT = 1;
 
 const MONTH_NAMES = [
@@ -70,6 +72,28 @@ export async function ensureHrSchema(env) {
     )`);
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_emp_leaves_emp ON employee_leaves (employee_id, start_date DESC)');
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_emp_leaves_status ON employee_leaves (status, created_at DESC)');
+
+    await run(env, `CREATE TABLE IF NOT EXISTS employee_attendance_regularizations (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL,
+      employee_name TEXT,
+      employee_email TEXT,
+      employee_role TEXT,
+      attendance_date TEXT NOT NULL,
+      requested_status TEXT NOT NULL DEFAULT 'present',
+      requested_check_in TEXT,
+      requested_check_out TEXT,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by TEXT,
+      reviewed_by_email TEXT,
+      reviewed_at TEXT,
+      review_remarks TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+    await run(env, 'CREATE INDEX IF NOT EXISTS idx_emp_att_reg_emp ON employee_attendance_regularizations (employee_id, attendance_date DESC)');
+    await run(env, 'CREATE INDEX IF NOT EXISTS idx_emp_att_reg_status ON employee_attendance_regularizations (status, created_at DESC)');
 
     await run(env, `CREATE TABLE IF NOT EXISTS employee_salary_profiles (
       employee_id TEXT PRIMARY KEY,
@@ -184,6 +208,76 @@ export function daysInMonth(year, month) {
 
 export function roundMoney(val) {
   return Math.round((Number(val) || 0) * 100) / 100;
+}
+
+/**
+ * Parses a check-in / check-out time input for a given YYYY-MM-DD attendance date.
+ * Accepts either 24-hour "HH:MM" (interpreted in IST +05:30) or an ISO-8601 timestamp.
+ */
+export function parseRegularizationTimestamp(dateStr, rawTime) {
+  const s = String(rawTime == null ? '' : rawTime).trim();
+  if (!s) return { value: null };
+  const hhmm = s.match(/^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
+  if (hhmm) {
+    const hh = String(hhmm[1]).padStart(2, '0');
+    const mm = String(hhmm[2]).padStart(2, '0');
+    const ss = String(hhmm[3] || '00').padStart(2, '0');
+    const dt = new Date(`${dateStr}T${hh}:${mm}:${ss}+05:30`);
+    if (Number.isNaN(dt.getTime())) {
+      return { error: 'Invalid time value.' };
+    }
+    return { value: dt.toISOString() };
+  }
+  const dt = new Date(s);
+  if (Number.isNaN(dt.getTime())) {
+    return { error: 'Invalid time format. Use HH:MM (24-hour) or ISO timestamp.' };
+  }
+  return { value: dt.toISOString() };
+}
+
+/**
+ * Pure validation helper for Attendance Regularization requests.
+ */
+export function validateRegularizationInput(body, todayIst) {
+  const b = body && typeof body === 'object' ? body : {};
+  const effectiveToday = normalizeDateStr(todayIst) || getIstDateString();
+  const attendanceDate = normalizeDateStr(b.attendance_date || b.date);
+  if (!attendanceDate) {
+    return { error: 'Valid attendance_date (YYYY-MM-DD) is required.' };
+  }
+  if (attendanceDate > effectiveToday) {
+    return { error: 'Attendance regularization cannot be requested for a future date.' };
+  }
+
+  const rawReqStatus = String(b.requested_status || b.status || 'present').trim().toLowerCase();
+  if (!REGULARIZATION_REQUEST_STATUSES.includes(rawReqStatus)) {
+    return { error: 'Invalid requested_status. Allowed: present, half_day, wfh.' };
+  }
+
+  const reason = String(b.reason || '').trim().slice(0, 1000);
+  if (!reason) {
+    return { error: 'Please provide a reason for attendance regularization.' };
+  }
+
+  const parsedIn = parseRegularizationTimestamp(attendanceDate, b.requested_check_in ?? b.check_in_time);
+  if (parsedIn.error) return { error: 'Invalid check-in time: ' + parsedIn.error };
+
+  const parsedOut = parseRegularizationTimestamp(attendanceDate, b.requested_check_out ?? b.check_out_time);
+  if (parsedOut.error) return { error: 'Invalid check-out time: ' + parsedOut.error };
+
+  if (parsedIn.value && parsedOut.value && parsedOut.value < parsedIn.value) {
+    return { error: 'Check-out time cannot be earlier than check-in time.' };
+  }
+
+  return {
+    data: {
+      attendance_date: attendanceDate,
+      requested_status: rawReqStatus,
+      requested_check_in: parsedIn.value,
+      requested_check_out: parsedOut.value,
+      reason,
+    },
+  };
 }
 
 export function countPaidSickDaysInMonth(leaveRows, yearMonthPrefix) {
@@ -858,6 +952,180 @@ export function registerHrAttendanceSalaryRoutes(app, deps) {
 
     const fresh = await first(c.env, 'SELECT * FROM employee_leaves WHERE id = ?', [id]);
     return c.json({ success: true, leave: fresh });
+  });
+
+  // ==================== 2B. ATTENDANCE REGULARIZATION ====================
+
+  async function applyRegularizationToAttendance(env, reg, reviewerId, now) {
+    const existingAtt = await first(
+      env,
+      'SELECT * FROM employee_attendance WHERE employee_id = ? AND attendance_date = ?',
+      [reg.employee_id, reg.attendance_date]
+    );
+    const noteText = `Regularized: ${String(reg.reason || '').trim()}`.slice(0, 500);
+    if (existingAtt) {
+      await updateRow(env, 'employee_attendance', 'id', existingAtt.id, {
+        status: reg.requested_status || 'present',
+        check_in_at: reg.requested_check_in || existingAtt.check_in_at || now,
+        check_out_at: reg.requested_check_out || existingAtt.check_out_at || null,
+        notes: noteText,
+        marked_by: reviewerId,
+        updated_at: now,
+      });
+    } else {
+      await insertRow(env, 'employee_attendance', {
+        id: 'att_' + randomId(),
+        employee_id: reg.employee_id,
+        employee_name: reg.employee_name || 'Employee',
+        employee_email: reg.employee_email || '',
+        employee_role: reg.employee_role || 'staff',
+        attendance_date: reg.attendance_date,
+        status: reg.requested_status || 'present',
+        check_in_at: reg.requested_check_in || now,
+        check_out_at: reg.requested_check_out || null,
+        notes: noteText,
+        marked_by: reviewerId,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+  }
+
+  // Submit attendance regularization request (Employees & Admin)
+  app.post('/api/v1/attendance/regularizations', requireAdmin, async function (c) {
+    await ensureUserSchema(c.env);
+    await ensureHrSchema(c.env);
+    const me = c.get('user');
+    const isStrictAdmin = isStrictAdminUser(me);
+    const b = await readJson(c);
+    const todayIst = getIstDateString();
+
+    const validated = validateRegularizationInput(b, todayIst);
+    if (validated.error) return c.json({ error: validated.error }, 400);
+    const d = validated.data;
+
+    const targetEmpId = (isStrictAdmin && b.employee_id && String(b.employee_id).trim())
+      ? String(b.employee_id).trim()
+      : me.sub;
+
+    const emp = await first(
+      c.env,
+      "SELECT id, name, email, role FROM users WHERE id = ? AND lower(role) IN ('staff', 'admin')",
+      [targetEmpId]
+    );
+    if (!emp) return c.json({ error: 'Employee not found' }, 404);
+
+    // Prevent duplicate pending regularization request for the same employee and date
+    const existingPending = await first(
+      c.env,
+      "SELECT id FROM employee_attendance_regularizations WHERE employee_id = ? AND attendance_date = ? AND lower(status) = 'pending'",
+      [emp.id, d.attendance_date]
+    );
+    if (existingPending) {
+      return c.json({ error: 'A pending regularization request already exists for this date.' }, 409);
+    }
+
+    const now = nowIso();
+    const autoApprove = isStrictAdmin;
+    const row = {
+      id: 'reg_' + randomId(),
+      employee_id: emp.id,
+      employee_name: (emp && emp.name) || me.name || me.email || 'Employee',
+      employee_email: (emp && emp.email) || me.email || '',
+      employee_role: String((emp && emp.role) || me.role || 'staff').toLowerCase(),
+      attendance_date: d.attendance_date,
+      requested_status: d.requested_status,
+      requested_check_in: d.requested_check_in,
+      requested_check_out: d.requested_check_out,
+      reason: d.reason,
+      status: autoApprove ? 'approved' : 'pending',
+      reviewed_by: autoApprove ? me.sub : null,
+      reviewed_by_email: autoApprove ? (me.email || '') : null,
+      reviewed_at: autoApprove ? now : null,
+      review_remarks: autoApprove ? 'Auto-approved by Admin' : null,
+      created_at: now,
+      updated_at: now,
+    };
+
+    await insertRow(c.env, 'employee_attendance_regularizations', row);
+    if (autoApprove) {
+      await applyRegularizationToAttendance(c.env, row, me.sub, now);
+    }
+    return c.json({ success: true, regularization: row }, 201);
+  });
+
+  // List attendance regularization requests (Staff: own only; Admin: all employees)
+  app.get('/api/v1/attendance/regularizations', requireAdmin, async function (c) {
+    await ensureHrSchema(c.env);
+    const me = c.get('user');
+    const isStrictAdmin = isStrictAdminUser(me);
+    const statusFilter = (c.req.query('status') || '').trim().toLowerCase();
+    const empFilter = (c.req.query('employee_id') || '').trim();
+    const ymFilter = (c.req.query('month_prefix') || '').trim();
+
+    let rows;
+    if (isStrictAdmin) {
+      rows = await all(c.env, 'SELECT * FROM employee_attendance_regularizations ORDER BY created_at DESC');
+      if (empFilter && empFilter !== 'all') {
+        rows = (rows || []).filter((r) => String(r.employee_id) === empFilter);
+      }
+    } else {
+      rows = await all(
+        c.env,
+        'SELECT * FROM employee_attendance_regularizations WHERE employee_id = ? ORDER BY created_at DESC',
+        [me.sub]
+      );
+    }
+
+    if (statusFilter && statusFilter !== 'all') {
+      rows = (rows || []).filter((r) => String(r.status || '').toLowerCase() === statusFilter);
+    }
+    if (ymFilter && ymFilter !== 'all') {
+      rows = (rows || []).filter((r) => String(r.attendance_date || '').startsWith(ymFilter));
+    }
+
+    const pendingCount = isStrictAdmin
+      ? (await all(c.env, "SELECT id FROM employee_attendance_regularizations WHERE lower(status) = 'pending'")).length
+      : 0;
+
+    return c.json({
+      is_admin: isStrictAdmin,
+      pending_count: pendingCount,
+      regularizations: rows || [],
+    });
+  });
+
+  // Approve or reject attendance regularization request (Strictly Admin only)
+  app.patch('/api/v1/attendance/regularizations/:id/status', requireAdmin, requireStrictAdmin, async function (c) {
+    await ensureHrSchema(c.env);
+    const id = c.req.param('id');
+    const existing = await first(c.env, 'SELECT * FROM employee_attendance_regularizations WHERE id = ?', [id]);
+    if (!existing) return c.json({ error: 'Regularization request not found' }, 404);
+
+    const me = c.get('user');
+    const b = await readJson(c);
+    const newStatus = String(b.status || '').trim().toLowerCase();
+    if (!REGULARIZATION_APPROVAL_STATUSES.includes(newStatus)) {
+      return c.json({ error: 'Invalid status. Allowed: pending, approved, rejected.' }, 400);
+    }
+
+    const now = nowIso();
+    const remarks = String(b.review_remarks || b.remarks || '').trim().slice(0, 500) || null;
+    await updateRow(c.env, 'employee_attendance_regularizations', 'id', id, {
+      status: newStatus,
+      reviewed_by: me.sub,
+      reviewed_by_email: me.email || '',
+      reviewed_at: now,
+      review_remarks: remarks,
+      updated_at: now,
+    });
+
+    if (newStatus === 'approved') {
+      await applyRegularizationToAttendance(c.env, existing, me.sub, now);
+    }
+
+    const fresh = await first(c.env, 'SELECT * FROM employee_attendance_regularizations WHERE id = ?', [id]);
+    return c.json({ success: true, regularization: fresh });
   });
 
   // ==================== 3. SALARY SETUP (ADMIN ONLY) ====================
