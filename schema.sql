@@ -439,14 +439,26 @@ INSERT INTO users (
 INSERT INTO users (
   id, email, password_hash, role, name,
   kyc_completed, bank_details_completed, profile_completed,
-  data, created_at, updated_at
+  designation, data, created_at, updated_at
 ) VALUES
-  ('staff_mayank', 'mayank@dhankund.com', NULL, 'staff', 'Mayank', 1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  ('staff_anil',   'anil@dhankund.com',   NULL, 'staff', 'Anil',   1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  ('staff_pawan',  'pawan@dhankund.com',  NULL, 'staff', 'Pawan',  1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  ('staff_divya',  'divya@dhankund.com',  NULL, 'staff', 'Divya',  1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  ('staff_preeti', 'preeti@dhankund.com', NULL, 'staff', 'Preeti', 1, 1, 1, '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+  ('staff_mayank', 'mayank@dhankund.com', NULL, 'staff', 'Mayank', 1, 1, 1, 'Operations Head', '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('staff_anil',   'anil@dhankund.com',   NULL, 'staff', 'Anil',   1, 1, 1, 'Customer Support Manager', '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('staff_pawan',  'pawan@dhankund.com',  NULL, 'staff', 'Pawan',  1, 1, 1, 'Marketing / Business Development Manager', '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('staff_divya',  'divya@dhankund.com',  NULL, 'staff', 'Divya',  1, 1, 1, 'Telecalling / Relationship Manager', '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('staff_preeti', 'preeti@dhankund.com', NULL, 'staff', 'Preeti', 1, 1, 1, 'Telecalling / Relationship Manager', '{"seededCrmStaff":true}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 ON CONFLICT(email) DO NOTHING;
+
+-- Backfill default designations for the 5 CRM staff ONLY when currently blank (never overwrite live values)
+UPDATE users SET designation = 'Operations Head', updated_at = CURRENT_TIMESTAMP
+WHERE id = 'staff_mayank' AND (designation IS NULL OR trim(designation) = '');
+UPDATE users SET designation = 'Customer Support Manager', updated_at = CURRENT_TIMESTAMP
+WHERE id = 'staff_anil' AND (designation IS NULL OR trim(designation) = '');
+UPDATE users SET designation = 'Marketing / Business Development Manager', updated_at = CURRENT_TIMESTAMP
+WHERE id = 'staff_pawan' AND (designation IS NULL OR trim(designation) = '');
+UPDATE users SET designation = 'Telecalling / Relationship Manager', updated_at = CURRENT_TIMESTAMP
+WHERE id = 'staff_divya' AND (designation IS NULL OR trim(designation) = '');
+UPDATE users SET designation = 'Telecalling / Relationship Manager', updated_at = CURRENT_TIMESTAMP
+WHERE id = 'staff_preeti' AND (designation IS NULL OR trim(designation) = '');
 
 CREATE TABLE IF NOT EXISTS blog_admin_otps (
   mobile TEXT NOT NULL,
@@ -912,6 +924,7 @@ CREATE TABLE IF NOT EXISTS employee_salary_profiles (
   employee_email TEXT,
   employee_code TEXT,
   designation TEXT,
+  incentive_category TEXT,
   basic_salary REAL NOT NULL DEFAULT 0,
   hra REAL NOT NULL DEFAULT 0,
   other_allowance REAL NOT NULL DEFAULT 0,
@@ -926,6 +939,56 @@ CREATE TABLE IF NOT EXISTS employee_salary_profiles (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS employee_incentive_structures (
+  category TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  subtitle TEXT,
+  loan_scope TEXT,
+  min_target_amount REAL NOT NULL DEFAULT 0,
+  bumper_incentive REAL NOT NULL DEFAULT 3000,
+  unsecured_rate_pct REAL NOT NULL DEFAULT 0,
+  secured_rate_pct REAL NOT NULL DEFAULT 0,
+  require_both_secured_unsecured INTEGER NOT NULL DEFAULT 0,
+  poster_image_url TEXT,
+  notes TEXT,
+  updated_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+INSERT OR IGNORE INTO employee_incentive_structures (
+  category, title, subtitle, loan_scope, min_target_amount, bumper_incentive,
+  unsecured_rate_pct, secured_rate_pct, require_both_secured_unsecured,
+  poster_image_url, notes, created_at, updated_at
+) VALUES
+  (
+    'operations_head',
+    'Operations Head — Whole Branch Disbursement',
+    'Whole Branch Disbursement Incentive Structure (PL, BL, HL, LAP)',
+    'PL, BL, HL, LAP (Unsecured & Secured Both)',
+    40000000, 3000, 0.35, 0.10, 1, NULL,
+    'Minimum Target ₹4 Crore (PL, BL, HL, LAP — Unsecured & Secured Loans dono se). ₹4 Cr+ par Salary Justify + ₹3,000 Bumper Incentive. ₹4 Cr ke upar Unsecured Business par flat 0.35% aur Secured Business par flat 0.10% incentive.',
+    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+  ),
+  (
+    'telecaller',
+    'Telecalling Team — Direct Lead Disbursement',
+    'Telecaller Direct Lead Disbursement Incentive Structure (PL & BL)',
+    'Personal Loan & Business Loan (Unsecured Only)',
+    1500000, 3000, 0.70, 0, 0, NULL,
+    'Minimum Target ₹15 Lakh (Personal Loan & Business Loan — Unsecured Loan se hi). ₹15 Lakh+ par Salary Justify + ₹3,000 Bumper Incentive. ₹15 Lakh ke upar flat 0.70% unlimited incentive.',
+    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+  ),
+  (
+    'marketing_support',
+    'Marketing & Customer Support Managers',
+    'Marketing & Customer Support Managers Incentive Structure (HL & Mortgage)',
+    'Home Loan & Mortgage Loan / LAP (Secured Only)',
+    5000000, 3000, 0, 0.20, 0, NULL,
+    'Minimum Target ₹50 Lakh (Home Loan & Mortgage Loan — Secured Loan se hi). ₹50 Lakh+ par Salary Justify + ₹3,000 Bumper Incentive. ₹50 Lakh ke upar flat 0.20% unlimited incentive.',
+    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+  );
+
 CREATE TABLE IF NOT EXISTS employee_salary_slips (
   id TEXT PRIMARY KEY,
   employee_id TEXT NOT NULL,
@@ -933,6 +996,7 @@ CREATE TABLE IF NOT EXISTS employee_salary_slips (
   employee_email TEXT,
   employee_code TEXT,
   designation TEXT,
+  incentive_category TEXT,
   date_of_joining TEXT,
   year INTEGER NOT NULL,
   month INTEGER NOT NULL,
@@ -954,6 +1018,17 @@ CREATE TABLE IF NOT EXISTS employee_salary_slips (
   gross_salary REAL NOT NULL DEFAULT 0,
   attendance_deduction REAL NOT NULL DEFAULT 0,
   total_deductions REAL NOT NULL DEFAULT 0,
+  unsecured_disbursement REAL NOT NULL DEFAULT 0,
+  secured_disbursement REAL NOT NULL DEFAULT 0,
+  total_disbursement REAL NOT NULL DEFAULT 0,
+  incentive_min_target REAL NOT NULL DEFAULT 0,
+  salary_justified INTEGER NOT NULL DEFAULT 0,
+  bumper_incentive REAL NOT NULL DEFAULT 0,
+  extra_unsecured_disbursement REAL NOT NULL DEFAULT 0,
+  extra_secured_disbursement REAL NOT NULL DEFAULT 0,
+  extra_incentive REAL NOT NULL DEFAULT 0,
+  total_incentive REAL NOT NULL DEFAULT 0,
+  incentive_breakdown_json TEXT,
   net_salary REAL NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'generated',
   notes TEXT,

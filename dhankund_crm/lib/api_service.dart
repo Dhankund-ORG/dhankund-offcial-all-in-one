@@ -1483,7 +1483,22 @@ class ApiService {
     return {'success': true};
   }
 
-  // ==================== SALARY SETUP & AUTOMATIC SALARY SLIPS ====================
+  // ==================== SALARY SETUP, INCENTIVE STRUCTURES & AUTOMATIC SALARY SLIPS ====================
+
+  Future<Map<String, dynamic>> fetchIncentiveStructures() async {
+    final res = await ApiClient.get('/api/v1/salary/incentive-structures');
+    if (res is Map) return res.cast<String, dynamic>();
+    return {};
+  }
+
+  Future<Map<String, dynamic>> updateIncentiveStructure(
+    String category,
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await ApiClient.put('/api/v1/salary/incentive-structures/$category', payload);
+    if (res is Map) return res.cast<String, dynamic>();
+    return {'success': true};
+  }
 
   Future<List<Map<String, dynamic>>> fetchSalaryProfiles() async {
     final res = await ApiClient.get('/api/v1/salary/profiles');
@@ -1504,12 +1519,24 @@ class ApiService {
     required int month,
     String? employeeId,
     String? notes,
+    Map<String, Map<String, dynamic>>? disbursements,
+    double? unsecuredDisbursement,
+    double? securedDisbursement,
+    double? extraUnsecuredDisbursement,
+    double? extraSecuredDisbursement,
+    String? incentiveCategory,
   }) async {
     final res = await ApiClient.post('/api/v1/salary/slips/generate', {
       'year': year,
       'month': month,
       if (employeeId != null && employeeId.isNotEmpty) 'employee_id': employeeId,
       if (notes != null && notes.isNotEmpty) 'notes': notes,
+      if (disbursements != null && disbursements.isNotEmpty) 'disbursements': disbursements,
+      if (unsecuredDisbursement != null) 'unsecured_disbursement': unsecuredDisbursement,
+      if (securedDisbursement != null) 'secured_disbursement': securedDisbursement,
+      if (extraUnsecuredDisbursement != null) 'extra_unsecured_disbursement': extraUnsecuredDisbursement,
+      if (extraSecuredDisbursement != null) 'extra_secured_disbursement': extraSecuredDisbursement,
+      if (incentiveCategory != null && incentiveCategory.isNotEmpty) 'incentive_category': incentiveCategory,
     });
     if (res is Map) return res.cast<String, dynamic>();
     return {'success': true};
