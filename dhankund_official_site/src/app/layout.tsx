@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import { LOCATION_STATES } from "@/lib/locations";
 import {
   COMPANY_NAME,
   DEFAULT_DESCRIPTION,
@@ -99,7 +100,13 @@ const organizationJsonLd = {
         postalCode: "452010",
         addressCountry: "IN",
       },
-      areaServed: { "@type": "Country", name: "India" },
+      areaServed: [
+        { "@type": "Country", name: "India" },
+        ...LOCATION_STATES.map((st) => ({
+          "@type": "State",
+          name: st.state,
+        })),
+      ],
       openingHoursSpecification: [
         {
           "@type": "OpeningHoursSpecification",

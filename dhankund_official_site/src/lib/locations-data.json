@@ -1,0 +1,339 @@
+[
+  {
+    "state": "Madhya Pradesh",
+    "stateSlug": "madhya-pradesh",
+    "region": "Central India",
+    "badge": "All 55 Districts Covered",
+    "cities": [
+      { "name": "Agar Malwa", "slug": "agar-malwa" },
+      { "name": "Alirajpur", "slug": "alirajpur" },
+      { "name": "Anuppur", "slug": "anuppur" },
+      { "name": "Ashoknagar", "slug": "ashoknagar" },
+      { "name": "Balaghat", "slug": "balaghat" },
+      { "name": "Barwani", "slug": "barwani" },
+      { "name": "Betul", "slug": "betul" },
+      { "name": "Bhind", "slug": "bhind" },
+      { "name": "Bhopal", "slug": "bhopal" },
+      { "name": "Burhanpur", "slug": "burhanpur" },
+      { "name": "Chhatarpur", "slug": "chhatarpur" },
+      { "name": "Chhindwara", "slug": "chhindwara" },
+      { "name": "Damoh", "slug": "damoh" },
+      { "name": "Datia", "slug": "datia" },
+      { "name": "Dewas", "slug": "dewas" },
+      { "name": "Dhar", "slug": "dhar" },
+      { "name": "Dindori", "slug": "dindori" },
+      { "name": "Guna", "slug": "guna" },
+      { "name": "Gwalior", "slug": "gwalior" },
+      { "name": "Harda", "slug": "harda" },
+      { "name": "Indore", "slug": "indore", "isHQ": true },
+      { "name": "Jabalpur", "slug": "jabalpur" },
+      { "name": "Jhabua", "slug": "jhabua" },
+      { "name": "Katni", "slug": "katni" },
+      { "name": "Khandwa (East Nimar)", "slug": "khandwa", "aliases": ["East Nimar"] },
+      { "name": "Khargone (West Nimar)", "slug": "khargone", "aliases": ["West Nimar"] },
+      { "name": "Maihar", "slug": "maihar" },
+      { "name": "Mandla", "slug": "mandla" },
+      { "name": "Mandsaur", "slug": "mandsaur" },
+      { "name": "Mauganj", "slug": "mauganj" },
+      { "name": "Morena", "slug": "morena" },
+      { "name": "Narmadapuram (Hoshangabad)", "slug": "narmadapuram", "aliases": ["Hoshangabad"] },
+      { "name": "Narsinghpur", "slug": "narsinghpur" },
+      { "name": "Neemuch", "slug": "neemuch" },
+      { "name": "Niwari", "slug": "niwari" },
+      { "name": "Pandhurna", "slug": "pandhurna" },
+      { "name": "Panna", "slug": "panna" },
+      { "name": "Raisen", "slug": "raisen" },
+      { "name": "Rajgarh", "slug": "rajgarh" },
+      { "name": "Ratlam", "slug": "ratlam" },
+      { "name": "Rewa", "slug": "rewa" },
+      { "name": "Sagar", "slug": "sagar" },
+      { "name": "Satna", "slug": "satna" },
+      { "name": "Sehore", "slug": "sehore" },
+      { "name": "Seoni", "slug": "seoni" },
+      { "name": "Shahdol", "slug": "shahdol" },
+      { "name": "Shajapur", "slug": "shajapur" },
+      { "name": "Sheopur", "slug": "sheopur" },
+      { "name": "Shivpuri", "slug": "shivpuri" },
+      { "name": "Sidhi", "slug": "sidhi" },
+      { "name": "Singrauli", "slug": "singrauli" },
+      { "name": "Tikamgarh", "slug": "tikamgarh" },
+      { "name": "Ujjain", "slug": "ujjain" },
+      { "name": "Umaria", "slug": "umaria" },
+      { "name": "Vidisha", "slug": "vidisha" }
+    ]
+  },
+  {
+    "state": "Rajasthan",
+    "stateSlug": "rajasthan",
+    "region": "North-West India",
+    "cities": [
+      { "name": "Jaipur", "slug": "jaipur" },
+      { "name": "Jodhpur", "slug": "jodhpur" },
+      { "name": "Kota", "slug": "kota" },
+      { "name": "Bikaner", "slug": "bikaner" },
+      { "name": "Ajmer", "slug": "ajmer" },
+      { "name": "Udaipur", "slug": "udaipur" },
+      { "name": "Bhilwara", "slug": "bhilwara" },
+      { "name": "Alwar", "slug": "alwar" },
+      { "name": "Bhiwadi", "slug": "bhiwadi", "aliases": ["Bhiwandi", "Alwar Industrial Area"] },
+      { "name": "Bharatpur", "slug": "bharatpur" },
+      { "name": "Sikar", "slug": "sikar" }
+    ]
+  },
+  {
+    "state": "Uttar Pradesh",
+    "stateSlug": "uttar-pradesh",
+    "region": "North India",
+    "cities": [
+      { "name": "Kanpur", "slug": "kanpur" },
+      { "name": "Lucknow", "slug": "lucknow" },
+      { "name": "Ghaziabad", "slug": "ghaziabad" },
+      { "name": "Agra", "slug": "agra" },
+      { "name": "Varanasi", "slug": "varanasi" },
+      { "name": "Meerut", "slug": "meerut" },
+      { "name": "Prayagraj", "slug": "prayagraj", "aliases": ["Allahabad"] },
+      { "name": "Noida", "slug": "noida" },
+      { "name": "Bareilly", "slug": "bareilly" },
+      { "name": "Aligarh", "slug": "aligarh" },
+      { "name": "Moradabad", "slug": "moradabad" }
+    ]
+  },
+  {
+    "state": "Chhattisgarh",
+    "stateSlug": "chhattisgarh",
+    "region": "Central India",
+    "cities": [
+      { "name": "Raipur", "slug": "raipur" },
+      { "name": "Bhilai-Durg (Twin Cities)", "slug": "bhilai-durg", "aliases": ["Bhilai", "Durg"] },
+      { "name": "Bilaspur", "slug": "bilaspur" },
+      { "name": "Korba", "slug": "korba" }
+    ]
+  },
+  {
+    "state": "Maharashtra",
+    "stateSlug": "maharashtra",
+    "region": "West India",
+    "cities": [
+      { "name": "Mumbai", "slug": "mumbai" },
+      { "name": "Pune", "slug": "pune" },
+      { "name": "Nagpur", "slug": "nagpur" },
+      { "name": "Nashik", "slug": "nashik" },
+      { "name": "Chhatrapati Sambhajinagar (Aurangabad)", "slug": "chhatrapati-sambhajinagar", "aliases": ["Aurangabad"] },
+      { "name": "Navi Mumbai", "slug": "navi-mumbai" }
+    ]
+  },
+  {
+    "state": "Gujarat",
+    "stateSlug": "gujarat",
+    "region": "West India",
+    "cities": [
+      { "name": "Ahmedabad", "slug": "ahmedabad" },
+      { "name": "Surat", "slug": "surat" },
+      { "name": "Vadodara", "slug": "vadodara", "aliases": ["Baroda"] },
+      { "name": "Rajkot", "slug": "rajkot" },
+      { "name": "Gandhinagar", "slug": "gandhinagar" }
+    ]
+  },
+  {
+    "state": "New Delhi",
+    "stateSlug": "new-delhi",
+    "region": "Delhi NCR",
+    "cities": [
+      { "name": "New Delhi", "slug": "new-delhi", "aliases": ["Delhi", "Delhi NCR"] }
+    ]
+  },
+  {
+    "state": "Haryana",
+    "stateSlug": "haryana",
+    "region": "North India",
+    "cities": [
+      { "name": "Faridabad", "slug": "faridabad" },
+      { "name": "Gurugram", "slug": "gurugram", "aliases": ["Gurgaon"] },
+      { "name": "Rohtak", "slug": "rohtak" },
+      { "name": "Hisar", "slug": "hisar" },
+      { "name": "Panipat", "slug": "panipat" },
+      { "name": "Karnal", "slug": "karnal" },
+      { "name": "Sonipat", "slug": "sonipat" },
+      { "name": "Yamunanagar", "slug": "yamunanagar" },
+      { "name": "Panchkula", "slug": "panchkula" },
+      { "name": "Ambala", "slug": "ambala" }
+    ]
+  },
+  {
+    "state": "Punjab",
+    "stateSlug": "punjab",
+    "region": "North India",
+    "cities": [
+      { "name": "Ludhiana", "slug": "ludhiana" },
+      { "name": "Amritsar", "slug": "amritsar" },
+      { "name": "Jalandhar", "slug": "jalandhar" },
+      { "name": "Patiala", "slug": "patiala" },
+      { "name": "Bathinda", "slug": "bathinda" },
+      { "name": "Mohali (SAS Nagar)", "slug": "mohali", "aliases": ["SAS Nagar"] }
+    ]
+  },
+  {
+    "state": "Uttarakhand",
+    "stateSlug": "uttarakhand",
+    "region": "North India",
+    "cities": [
+      { "name": "Dehradun", "slug": "dehradun" },
+      { "name": "Haridwar", "slug": "haridwar" },
+      { "name": "Roorkee", "slug": "roorkee" },
+      { "name": "Haldwani (Haldwani-cum-Kathgodam)", "slug": "haldwani", "aliases": ["Kathgodam"] },
+      { "name": "Rudrapur", "slug": "rudrapur" },
+      { "name": "Kashipur", "slug": "kashipur" },
+      { "name": "Rishikesh", "slug": "rishikesh" }
+    ]
+  },
+  {
+    "state": "Himachal Pradesh",
+    "stateSlug": "himachal-pradesh",
+    "region": "North India",
+    "cities": [
+      { "name": "Shimla", "slug": "shimla" },
+      { "name": "Dharamshala", "slug": "dharamshala" },
+      { "name": "Solan", "slug": "solan" },
+      { "name": "Mandi", "slug": "mandi" },
+      { "name": "Palampur", "slug": "palampur" },
+      { "name": "Baddi", "slug": "baddi" },
+      { "name": "Nahan", "slug": "nahan" },
+      { "name": "Paonta Sahib", "slug": "paonta-sahib" },
+      { "name": "Kullu", "slug": "kullu" },
+      { "name": "Manali", "slug": "manali" }
+    ]
+  },
+  {
+    "state": "Jammu and Kashmir",
+    "stateSlug": "jammu-and-kashmir",
+    "region": "North India",
+    "cities": [
+      { "name": "Srinagar", "slug": "srinagar" },
+      { "name": "Jammu", "slug": "jammu" },
+      { "name": "Anantnag", "slug": "anantnag" },
+      { "name": "Udhampur", "slug": "udhampur" },
+      { "name": "Baramulla", "slug": "baramulla" },
+      { "name": "Sopore", "slug": "sopore" },
+      { "name": "Kathua", "slug": "kathua" }
+    ]
+  },
+  {
+    "state": "Andhra Pradesh",
+    "stateSlug": "andhra-pradesh",
+    "region": "South India",
+    "cities": [
+      { "name": "Visakhapatnam", "slug": "visakhapatnam", "aliases": ["Vizag"] },
+      { "name": "Vijayawada", "slug": "vijayawada" },
+      { "name": "Guntur", "slug": "guntur" },
+      { "name": "Nellore", "slug": "nellore" },
+      { "name": "Kurnool", "slug": "kurnool" }
+    ]
+  },
+  {
+    "state": "Telangana",
+    "stateSlug": "telangana",
+    "region": "South India",
+    "cities": [
+      { "name": "Hyderabad", "slug": "hyderabad" },
+      { "name": "Warangal", "slug": "warangal" },
+      { "name": "Nizamabad", "slug": "nizamabad" },
+      { "name": "Karimnagar", "slug": "karimnagar" },
+      { "name": "Khammam", "slug": "khammam" }
+    ]
+  },
+  {
+    "state": "Karnataka",
+    "stateSlug": "karnataka",
+    "region": "South India",
+    "cities": [
+      { "name": "Bengaluru", "slug": "bengaluru", "aliases": ["Bangalore"] },
+      { "name": "Mysuru", "slug": "mysuru", "aliases": ["Mysore"] },
+      { "name": "Hubballi-Dharwad", "slug": "hubballi-dharwad", "aliases": ["Hubli", "Dharwad"] },
+      { "name": "Mangaluru", "slug": "mangaluru", "aliases": ["Mangalore"] },
+      { "name": "Belagavi", "slug": "belagavi", "aliases": ["Belgaum"] },
+      { "name": "Kalaburagi", "slug": "kalaburagi", "aliases": ["Gulbarga"] }
+    ]
+  },
+  {
+    "state": "Tamil Nadu",
+    "stateSlug": "tamil-nadu",
+    "region": "South India",
+    "cities": [
+      { "name": "Chennai", "slug": "chennai" },
+      { "name": "Coimbatore", "slug": "coimbatore" },
+      { "name": "Madurai", "slug": "madurai" },
+      { "name": "Tiruchirappalli (Trichy)", "slug": "tiruchirappalli", "aliases": ["Trichy"] },
+      { "name": "Salem", "slug": "salem" },
+      { "name": "Tiruppur", "slug": "tiruppur" },
+      { "name": "Erode", "slug": "erode" },
+      { "name": "Tirunelveli", "slug": "tirunelveli" },
+      { "name": "Vellore", "slug": "vellore" },
+      { "name": "Thoothukudi", "slug": "thoothukudi", "aliases": ["Tuticorin"] }
+    ]
+  },
+  {
+    "state": "Kerala",
+    "stateSlug": "kerala",
+    "region": "South India",
+    "cities": [
+      { "name": "Thiruvananthapuram", "slug": "thiruvananthapuram", "aliases": ["Trivandrum"] },
+      { "name": "Kochi", "slug": "kochi", "aliases": ["Cochin"] },
+      { "name": "Kozhikode", "slug": "kozhikode", "aliases": ["Calicut"] },
+      { "name": "Kollam", "slug": "kollam" },
+      { "name": "Thrissur", "slug": "thrissur" },
+      { "name": "Kannur", "slug": "kannur" }
+    ]
+  },
+  {
+    "state": "Goa",
+    "stateSlug": "goa",
+    "region": "West India",
+    "cities": [
+      { "name": "Vasco da Gama (Mormugao)", "slug": "vasco-da-gama", "aliases": ["Mormugao"] },
+      { "name": "Margao (Madgaon)", "slug": "margao", "aliases": ["Madgaon"] },
+      { "name": "Panaji (Panjim)", "slug": "panaji", "aliases": ["Panjim"] },
+      { "name": "Mapusa", "slug": "mapusa" },
+      { "name": "Ponda", "slug": "ponda" }
+    ]
+  },
+  {
+    "state": "Odisha",
+    "stateSlug": "odisha",
+    "region": "East India",
+    "cities": [
+      { "name": "Bhubaneswar", "slug": "bhubaneswar" },
+      { "name": "Cuttack", "slug": "cuttack" },
+      { "name": "Rourkela", "slug": "rourkela" },
+      { "name": "Berhampur (Brahmapur)", "slug": "berhampur", "aliases": ["Brahmapur"] },
+      { "name": "Sambalpur", "slug": "sambalpur" }
+    ]
+  },
+  {
+    "state": "Jharkhand",
+    "stateSlug": "jharkhand",
+    "region": "East India",
+    "cities": [
+      { "name": "Jamshedpur", "slug": "jamshedpur" },
+      { "name": "Dhanbad", "slug": "dhanbad" },
+      { "name": "Ranchi", "slug": "ranchi" },
+      { "name": "Bokaro", "slug": "bokaro" }
+    ]
+  },
+  {
+    "state": "West Bengal",
+    "stateSlug": "west-bengal",
+    "region": "East India",
+    "cities": [
+      { "name": "Kolkata", "slug": "kolkata" },
+      { "name": "Asansol", "slug": "asansol" },
+      { "name": "Howrah", "slug": "howrah" },
+      { "name": "Durgapur", "slug": "durgapur" },
+      { "name": "Siliguri", "slug": "siliguri" },
+      { "name": "Bardhaman", "slug": "bardhaman" },
+      { "name": "Malda", "slug": "malda" },
+      { "name": "Barasat", "slug": "barasat" },
+      { "name": "Haldia", "slug": "haldia" },
+      { "name": "Kharagpur", "slug": "kharagpur" }
+    ]
+  }
+]

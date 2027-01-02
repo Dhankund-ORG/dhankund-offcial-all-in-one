@@ -4,6 +4,7 @@
 // robots.txt (/robots.txt), and an advanced Blog Authoring Studio (/blog/admin)
 // with OTP login restricted exclusively to mobile number 6268147177.
 import nextWorker from "./.open-next/worker.js";
+import locationsData from "./src/lib/locations-data.json";
 
 const SITE_NAME = "DHANKUND GLOBAL PRIVATE LIMITED";
 const AUTHORIZED_BLOG_MOBILE = "6268147177";
@@ -177,6 +178,7 @@ ${opts.author ? `<meta name="author" content="${escapeHtml(opts.author)}" />` : 
 
   const navItems = [
     { href: "/", label: "Home", key: "home" },
+    { href: "/locations", label: "Locations", key: "locations" },
     { href: "/blog", label: "Blog", key: "blog" },
     { href: "/about", label: "About Us", key: "about" },
     { href: "/career", label: "Career", key: "career" },
@@ -785,6 +787,7 @@ async function renderSitemap(request) {
   const todayIso = new Date().toISOString().split("T")[0];
   const staticUrls = [
     { loc: `${siteUrl}/`, lastmod: todayIso, priority: "1.0", changefreq: "daily" },
+    { loc: `${siteUrl}/locations`, lastmod: todayIso, priority: "0.95", changefreq: "weekly" },
     { loc: `${siteUrl}/about`, lastmod: todayIso, priority: "0.9", changefreq: "weekly" },
     { loc: `${siteUrl}/blog`, lastmod: todayIso, priority: "0.9", changefreq: "hourly" },
     { loc: `${siteUrl}/career`, lastmod: todayIso, priority: "0.8", changefreq: "weekly" },
@@ -795,6 +798,15 @@ async function renderSitemap(request) {
     { loc: `${siteUrl}/terms`, priority: "0.5", changefreq: "yearly" },
   ];
 
+  const locationUrls = (Array.isArray(locationsData) ? locationsData : []).flatMap((st) =>
+    (Array.isArray(st.cities) ? st.cities : []).map((city) => ({
+      loc: `${siteUrl}/locations/${encodeURIComponent(city.slug)}`,
+      lastmod: todayIso,
+      priority: city.isHQ ? "0.9" : "0.85",
+      changefreq: "monthly",
+    }))
+  );
+
   const blogUrls = posts.map((p) => ({
     loc: `${siteUrl}/blog/${encodeURIComponent(p.slug)}`,
     lastmod: (p.updated_at || p.published_at || new Date().toISOString()).split("T")[0],
@@ -803,7 +815,7 @@ async function renderSitemap(request) {
     image: p.cover_image ? resolveUrl(p.cover_image, apiBase) : undefined,
   }));
 
-  const allUrls = [...staticUrls, ...blogUrls];
+  const allUrls = [...staticUrls, ...locationUrls, ...blogUrls];
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
@@ -1693,6 +1705,10 @@ export default {
         const mobile = String(body.mobile ?? "").trim();
         const email = String(body.email ?? "").trim();
         const message = String(body.message ?? "").trim();
+        const city = String(body.city ?? "").trim();
+        const state = String(body.state ?? "").trim();
+        const loanType = String(body.loanType ?? "").trim();
+        const loanAmount = String(body.loanAmount ?? "").trim();
         const website = String(body.website ?? "").trim();
 
         if (!firstName || !mobile || !email || !message) {
@@ -1715,7 +1731,18 @@ export default {
                 ? { "X-Forwarded-For": request.headers.get("cf-connecting-ip") }
                 : {}),
             },
-            body: JSON.stringify({ firstName, lastName, mobile, email, message, website }),
+            body: JSON.stringify({
+              firstName,
+              lastName,
+              mobile,
+              email,
+              city,
+              state,
+              loanType,
+              loanAmount,
+              message,
+              website,
+            }),
           });
           crmSynced = crmRes.ok;
         } catch (crmErr) {

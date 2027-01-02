@@ -40,6 +40,7 @@ export default function Footer() {
           <h4 className="text-white font-semibold mb-4">Quick Links</h4>
           <ul className="space-y-2 text-sm">
             <li><Link href="/" className="hover:text-white transition-colors">Home</Link></li>
+            <li><Link href="/locations" className="hover:text-white transition-colors font-semibold text-amber-300">Loan Locations (21 States &amp; 189 Cities)</Link></li>
             <li><Link href="/blog" className="hover:text-white transition-colors">Blog</Link></li>
             <li><Link href="/about" className="hover:text-white transition-colors">About Us</Link></li>
             <li><Link href="/career" className="hover:text-white transition-colors">Career</Link></li>
