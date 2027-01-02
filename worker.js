@@ -3567,6 +3567,10 @@ app.post('/api/v1/contact-lead', async function (c) {
   const mobile = (b.mobile || b.mobile_number || '').toString().trim();
   const email = (b.email || '').toString().trim();
   const message = (b.message || '').toString().trim();
+  const city = (b.city || '').toString().trim().slice(0, 100);
+  const state = (b.state || '').toString().trim().slice(0, 100);
+  const loanType = (b.loanType || b.loan_type || '').toString().trim().slice(0, 100);
+  const loanAmount = (b.loanAmount || b.loan_amount || '').toString().trim().slice(0, 60);
 
   if (!fullName || !mobile) {
     return c.json({ error: 'Name and Mobile Number are required.' }, 400);
@@ -3589,6 +3593,14 @@ app.post('/api/v1/contact-lead', async function (c) {
 
   const id = randomId();
   const leadId = await generateUniqueLeadId(c.env, new Date());
+  const locationTag = [city, state].filter(Boolean).join(', ');
+  const leadSourceLabel = locationTag
+    ? `Website Location Lead (${locationTag})`
+    : 'Website Contact Form';
+  const resolvedLoanType = loanType || 'Website Lead';
+  const resolvedEstimatedAmount = loanAmount
+    ? `${loanAmount}${locationTag ? ' • ' + locationTag : ''}${message ? ' | ' + message : ''}`
+    : (message ? 'Message: ' + message : 'Website Inquiry');
 
   await insertRow(c.env, 'referrals', {
     id: id,
@@ -3597,9 +3609,9 @@ app.post('/api/v1/contact-lead', async function (c) {
     friend_name: fullName,
     friend_mobile: mobile,
     friend_email: email || null,
-    relationship: 'Website Contact Form',
-    loan_type: 'Website Lead',
-    estimated_amount: message ? 'Message: ' + message : 'Website Inquiry',
+    relationship: leadSourceLabel,
+    loan_type: resolvedLoanType,
+    estimated_amount: resolvedEstimatedAmount,
     document_url: null,
     consent_given: 1,
     status: 'Invited',
@@ -3611,14 +3623,18 @@ app.post('/api/v1/contact-lead', async function (c) {
       const safeName = escapeHtml(fullName);
       const safeMobile = escapeHtml(mobile);
       const safeEmail = escapeHtml(email);
+      const safeLocation = escapeHtml(locationTag || 'Not specified');
+      const safeLoanType = escapeHtml(resolvedLoanType);
+      const safeAmount = escapeHtml(loanAmount || 'Not specified');
       const safeMessage = escapeHtml(message);
+      const subjectSuffix = locationTag ? ` (${locationTag})` : '';
       await sendEmail(c.env, {
         to: 'info@dhankund.com',
         from: 'noreply@dhankund.com',
         replyTo: email || undefined,
-        subject: `New website enquiry from ${fullName.replace(/[\r\n]+/g, ' ').slice(0, 120)}`,
-        text: `New contact enquiry received from the Dhankund website.\n\nName: ${fullName}\nMobile: ${mobile}\nEmail: ${email}\n\nMessage:\n${message}\n`,
-        html: `<h2>New website enquiry</h2><p>A visitor submitted the contact form on Dhankund website.</p><p><strong>Name:</strong> ${safeName}<br/><strong>Mobile:</strong> ${safeMobile}<br/><strong>Email:</strong> ${safeEmail}</p><p><strong>Message:</strong></p><blockquote>${safeMessage}</blockquote>`
+        subject: `New website enquiry from ${fullName.replace(/[\r\n]+/g, ' ').slice(0, 100)}${subjectSuffix.replace(/[\r\n]+/g, ' ').slice(0, 60)}`,
+        text: `New contact enquiry received from the Dhankund website.\n\nName: ${fullName}\nMobile: ${mobile}\nEmail: ${email}\nLocation: ${locationTag || 'Not specified'}\nLoan Type: ${resolvedLoanType}\nLoan Amount: ${loanAmount || 'Not specified'}\n\nMessage:\n${message}\n`,
+        html: `<h2>New website enquiry</h2><p>A visitor submitted an enquiry on the Dhankund website.</p><p><strong>Name:</strong> ${safeName}<br/><strong>Mobile:</strong> ${safeMobile}<br/><strong>Email:</strong> ${safeEmail}<br/><strong>Location:</strong> ${safeLocation}<br/><strong>Loan Type:</strong> ${safeLoanType}<br/><strong>Loan Amount:</strong> ${safeAmount}</p><p><strong>Message:</strong></p><blockquote>${safeMessage}</blockquote>`
       });
     } catch (e) {
       console.error('Email send warning:', e.message);

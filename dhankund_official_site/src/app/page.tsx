@@ -1,6 +1,13 @@
 import Link from "next/link";
 import Image from "next/image";
 import {
+  FEATURED_CITY_SLUGS,
+  LOCATION_STATES,
+  TOTAL_CITIES_COUNT,
+  TOTAL_STATES_COUNT,
+  getCityLocationBySlug,
+} from "@/lib/locations";
+import {
   COMPANY_NAME,
   DEFAULT_DESCRIPTION,
   DEFAULT_TITLE,
@@ -490,8 +497,66 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Pan-India Loan Service Locations */}
+      <section className="w-full py-20 bg-white border-t border-slate-100">
+        <div className="container mx-auto px-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+            <div className="max-w-3xl">
+              <p className="text-sm font-semibold uppercase tracking-wider text-accent mb-2">
+                Pan-India Loan Network &bull; {TOTAL_STATES_COUNT} States &amp; UTs
+              </p>
+              <h2 className="text-3xl lg:text-4xl font-bold text-slate-900">
+                Serving {TOTAL_CITIES_COUNT}+ Cities &amp; All 55 Districts of Madhya Pradesh
+              </h2>
+              <p className="text-slate-600 text-sm md:text-base mt-3">
+                Select your city or state to explore local Home Loan, Business Loan, Loan Against Property (LAP), Personal Loan &amp; ₹5 Cr – ₹500 Cr Project Finance services.
+              </p>
+            </div>
+            <Link
+              href="/locations"
+              className="btn-primary px-6 py-3 text-sm rounded-xl whitespace-nowrap self-start md:self-auto"
+            >
+              Explore All {TOTAL_CITIES_COUNT} Locations &rarr;
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap gap-2 mb-8">
+            {LOCATION_STATES.map((st) => (
+              <Link
+                key={st.stateSlug}
+                href={`/locations#${st.stateSlug}`}
+                className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-primary hover:text-white transition-colors"
+              >
+                {st.state} ({st.cities.length})
+              </Link>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+            {FEATURED_CITY_SLUGS.map((slug) => {
+              const city = getCityLocationBySlug(slug);
+              if (!city) return null;
+              return (
+                <Link
+                  key={city.slug}
+                  href={`/locations/${city.slug}`}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 hover:border-primary hover:bg-blue-50/60 transition-all"
+                >
+                  <div className="text-sm font-bold text-slate-900 truncate">
+                    {city.name}
+                  </div>
+                  <div className="text-xs text-slate-500 truncate mt-0.5">
+                    {city.state}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
       {/* FAQ */}
-      <section className="w-full py-20 bg-white">
+      <section className="w-full py-20 bg-slate-50">
         <div className="container mx-auto px-6 max-w-3xl">
           <div className="text-center mb-12">
             <p className="text-sm font-semibold uppercase tracking-wider text-accent mb-3">
