@@ -16,6 +16,86 @@ export const LEAVE_STATUSES = ['pending', 'approved', 'rejected'];
 export const REGULARIZATION_REQUEST_STATUSES = ['present', 'half_day', 'wfh'];
 export const REGULARIZATION_APPROVAL_STATUSES = ['pending', 'approved', 'rejected'];
 export const PAID_SICK_LEAVE_MONTHLY_LIMIT = 1;
+export const INCENTIVE_CATEGORIES = ['operations_head', 'telecaller', 'marketing_support'];
+
+export const DEFAULT_INCENTIVE_STRUCTURES = {
+  operations_head: {
+    category: 'operations_head',
+    title: 'Operations Head — Whole Branch Disbursement',
+    subtitle: 'Whole Branch Disbursement Incentive Structure (PL, BL, HL, LAP)',
+    loan_scope: 'PL, BL, HL, LAP (Unsecured & Secured Both)',
+    min_target_amount: 40000000,
+    bumper_incentive: 3000,
+    unsecured_rate_pct: 0.35,
+    secured_rate_pct: 0.10,
+    require_both_secured_unsecured: 1,
+    asset_path: 'assets/incentives/operations_head_incentive.jpg',
+    poster_image_url: null,
+    notes: 'Minimum Target ₹4 Crore (PL, BL, HL, LAP — Unsecured & Secured Loans dono se). ₹4 Cr+ par Salary Justify + ₹3,000 Bumper Incentive. ₹4 Cr ke upar Unsecured Business par flat 0.35% aur Secured Business par flat 0.10% incentive.',
+  },
+  telecaller: {
+    category: 'telecaller',
+    title: 'Telecalling Team — Direct Lead Disbursement',
+    subtitle: 'Telecaller Direct Lead Disbursement Incentive Structure (PL & BL)',
+    loan_scope: 'Personal Loan & Business Loan (Unsecured Only)',
+    min_target_amount: 1500000,
+    bumper_incentive: 3000,
+    unsecured_rate_pct: 0.70,
+    secured_rate_pct: 0,
+    require_both_secured_unsecured: 0,
+    asset_path: 'assets/incentives/telecaller_incentive.jpg',
+    poster_image_url: null,
+    notes: 'Minimum Target ₹15 Lakh (Personal Loan & Business Loan — Unsecured Loan se hi). ₹15 Lakh+ par Salary Justify + ₹3,000 Bumper Incentive. ₹15 Lakh ke upar flat 0.70% unlimited incentive.',
+  },
+  marketing_support: {
+    category: 'marketing_support',
+    title: 'Marketing & Customer Support Managers',
+    subtitle: 'Marketing & Customer Support Managers Incentive Structure (HL & Mortgage)',
+    loan_scope: 'Home Loan & Mortgage Loan / LAP (Secured Only)',
+    min_target_amount: 5000000,
+    bumper_incentive: 3000,
+    unsecured_rate_pct: 0,
+    secured_rate_pct: 0.20,
+    require_both_secured_unsecured: 0,
+    asset_path: 'assets/incentives/marketing_support_incentive.jpg',
+    poster_image_url: null,
+    notes: 'Minimum Target ₹50 Lakh (Home Loan & Mortgage Loan — Secured Loan se hi). ₹50 Lakh+ par Salary Justify + ₹3,000 Bumper Incentive. ₹50 Lakh ke upar flat 0.20% unlimited incentive.',
+  },
+};
+
+export function normalizeIncentiveCategory(raw) {
+  const s = String(raw == null ? '' : raw).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (INCENTIVE_CATEGORIES.includes(s)) return s;
+  if (s === 'operation_head' || s === 'ops_head' || s === 'operations') return 'operations_head';
+  if (s === 'telecalling' || s === 'telecalling_team' || s === 'relationship_manager') return 'telecaller';
+  if (s === 'marketing' || s === 'customer_support' || s === 'marketing_and_customer_support' || s === 'bdm') {
+    return 'marketing_support';
+  }
+  return null;
+}
+
+/**
+ * Resolves an employee's incentive category from explicit override first,
+ * then automatically from their CRM Designation, and finally from known staff identity.
+ */
+export function inferIncentiveCategory({ explicitCategory, designation, employeeId, employeeEmail } = {}) {
+  const explicit = normalizeIncentiveCategory(explicitCategory);
+  if (explicit) return explicit;
+
+  const desig = String(designation || '').trim().toLowerCase();
+  if (desig) {
+    if (/operation|ops\s*head|branch\s*head/.test(desig)) return 'operations_head';
+    if (/marketing|customer\s*support|support|business\s*dev|\bbdm\b/.test(desig)) return 'marketing_support';
+    if (/telecall|relationship|calling|telesales/.test(desig)) return 'telecaller';
+  }
+
+  const key = `${String(employeeId || '').toLowerCase()} ${String(employeeEmail || '').toLowerCase()}`;
+  if (key.includes('mayank')) return 'operations_head';
+  if (key.includes('anil') || key.includes('pawan')) return 'marketing_support';
+  if (key.includes('divya') || key.includes('preeti')) return 'telecaller';
+
+  return 'telecaller';
+}
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -101,6 +181,7 @@ export async function ensureHrSchema(env) {
       employee_email TEXT,
       employee_code TEXT,
       designation TEXT,
+      incentive_category TEXT,
       basic_salary REAL NOT NULL DEFAULT 0,
       hra REAL NOT NULL DEFAULT 0,
       other_allowance REAL NOT NULL DEFAULT 0,
@@ -115,6 +196,51 @@ export async function ensureHrSchema(env) {
       updated_at TEXT NOT NULL
     )`);
 
+    await run(env, `CREATE TABLE IF NOT EXISTS employee_incentive_structures (
+      category TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      subtitle TEXT,
+      loan_scope TEXT,
+      min_target_amount REAL NOT NULL DEFAULT 0,
+      bumper_incentive REAL NOT NULL DEFAULT 3000,
+      unsecured_rate_pct REAL NOT NULL DEFAULT 0,
+      secured_rate_pct REAL NOT NULL DEFAULT 0,
+      require_both_secured_unsecured INTEGER NOT NULL DEFAULT 0,
+      poster_image_url TEXT,
+      notes TEXT,
+      updated_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+
+    const seedNow = nowIso();
+    for (const cat of INCENTIVE_CATEGORIES) {
+      const def = DEFAULT_INCENTIVE_STRUCTURES[cat];
+      await run(
+        env,
+        `INSERT OR IGNORE INTO employee_incentive_structures (
+          category, title, subtitle, loan_scope, min_target_amount, bumper_incentive,
+          unsecured_rate_pct, secured_rate_pct, require_both_secured_unsecured,
+          poster_image_url, notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          def.category,
+          def.title,
+          def.subtitle,
+          def.loan_scope,
+          def.min_target_amount,
+          def.bumper_incentive,
+          def.unsecured_rate_pct,
+          def.secured_rate_pct,
+          def.require_both_secured_unsecured,
+          def.poster_image_url,
+          def.notes,
+          seedNow,
+          seedNow,
+        ]
+      );
+    }
+
     await run(env, `CREATE TABLE IF NOT EXISTS employee_salary_slips (
       id TEXT PRIMARY KEY,
       employee_id TEXT NOT NULL,
@@ -122,6 +248,7 @@ export async function ensureHrSchema(env) {
       employee_email TEXT,
       employee_code TEXT,
       designation TEXT,
+      incentive_category TEXT,
       date_of_joining TEXT,
       year INTEGER NOT NULL,
       month INTEGER NOT NULL,
@@ -143,6 +270,17 @@ export async function ensureHrSchema(env) {
       gross_salary REAL NOT NULL DEFAULT 0,
       attendance_deduction REAL NOT NULL DEFAULT 0,
       total_deductions REAL NOT NULL DEFAULT 0,
+      unsecured_disbursement REAL NOT NULL DEFAULT 0,
+      secured_disbursement REAL NOT NULL DEFAULT 0,
+      total_disbursement REAL NOT NULL DEFAULT 0,
+      incentive_min_target REAL NOT NULL DEFAULT 0,
+      salary_justified INTEGER NOT NULL DEFAULT 0,
+      bumper_incentive REAL NOT NULL DEFAULT 0,
+      extra_unsecured_disbursement REAL NOT NULL DEFAULT 0,
+      extra_secured_disbursement REAL NOT NULL DEFAULT 0,
+      extra_incentive REAL NOT NULL DEFAULT 0,
+      total_incentive REAL NOT NULL DEFAULT 0,
+      incentive_breakdown_json TEXT,
       net_salary REAL NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'generated',
       notes TEXT,
@@ -154,6 +292,41 @@ export async function ensureHrSchema(env) {
     )`);
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_salary_slips_period ON employee_salary_slips (year DESC, month DESC)');
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_salary_slips_emp ON employee_salary_slips (employee_id, year DESC, month DESC)');
+
+    // Safe additive column migrations for existing production D1 databases
+    try {
+      const profCols = await all(env, 'PRAGMA table_info(employee_salary_profiles)');
+      const profColNames = new Set((profCols || []).map((col) => String(col.name || '').toLowerCase()));
+      if (profColNames.size > 0 && !profColNames.has('incentive_category')) {
+        await run(env, 'ALTER TABLE employee_salary_profiles ADD COLUMN incentive_category TEXT');
+      }
+
+      const slipCols = await all(env, 'PRAGMA table_info(employee_salary_slips)');
+      const slipColNames = new Set((slipCols || []).map((col) => String(col.name || '').toLowerCase()));
+      if (slipColNames.size > 0) {
+        const additiveSlipCols = [
+          ['incentive_category', 'TEXT'],
+          ['unsecured_disbursement', 'REAL NOT NULL DEFAULT 0'],
+          ['secured_disbursement', 'REAL NOT NULL DEFAULT 0'],
+          ['total_disbursement', 'REAL NOT NULL DEFAULT 0'],
+          ['incentive_min_target', 'REAL NOT NULL DEFAULT 0'],
+          ['salary_justified', 'INTEGER NOT NULL DEFAULT 0'],
+          ['bumper_incentive', 'REAL NOT NULL DEFAULT 0'],
+          ['extra_unsecured_disbursement', 'REAL NOT NULL DEFAULT 0'],
+          ['extra_secured_disbursement', 'REAL NOT NULL DEFAULT 0'],
+          ['extra_incentive', 'REAL NOT NULL DEFAULT 0'],
+          ['total_incentive', 'REAL NOT NULL DEFAULT 0'],
+          ['incentive_breakdown_json', 'TEXT'],
+        ];
+        for (const [colName, colDef] of additiveSlipCols) {
+          if (!slipColNames.has(colName)) {
+            await run(env, `ALTER TABLE employee_salary_slips ADD COLUMN ${colName} ${colDef}`);
+          }
+        }
+      }
+    } catch (migErr) {
+      console.error('ensureHrSchema column migration warning:', migErr && migErr.message);
+    }
 
     hrSchemaEnsured = true;
   } catch (err) {
@@ -298,8 +471,123 @@ export function countPaidSickDaysInMonth(leaveRows, yearMonthPrefix) {
 }
 
 /**
+ * Pure role-based incentive calculation engine matching the 3 official Dhankund
+ * Bumper Incentive Dhamaka structures:
+ *   1. telecaller: Min ₹15 Lakh (Unsecured PL+BL) -> ₹3,000 Bumper + 0.70% above ₹15L
+ *   2. operations_head: Min ₹4 Crore (Whole Branch PL+BL+HL+LAP, both Unsecured & Secured)
+ *      -> ₹3,000 Bumper + 0.35% on Extra Unsecured + 0.10% on Extra Secured above ₹4Cr
+ *   3. marketing_support: Min ₹50 Lakh (Secured HL+Mortgage/LAP) -> ₹3,000 Bumper + 0.20% above ₹50L
+ */
+export function computeEmployeeIncentive({
+  category,
+  structure,
+  unsecuredDisbursement = 0,
+  securedDisbursement = 0,
+  extraUnsecuredDisbursement = null,
+  extraSecuredDisbursement = null,
+} = {}) {
+  const cat = normalizeIncentiveCategory(category) || 'telecaller';
+  const def = DEFAULT_INCENTIVE_STRUCTURES[cat] || DEFAULT_INCENTIVE_STRUCTURES.telecaller;
+  const s = Object.assign({}, def, structure || {});
+
+  const unsec = Math.max(0, roundMoney(unsecuredDisbursement));
+  const sec = Math.max(0, roundMoney(securedDisbursement));
+  const minTarget = Math.max(0, roundMoney(s.min_target_amount));
+  const bumperRate = Math.max(0, roundMoney(s.bumper_incentive));
+  const unsecRate = Math.max(0, Number(s.unsecured_rate_pct) || 0);
+  const secRate = Math.max(0, Number(s.secured_rate_pct) || 0);
+  const requireBoth = Number(s.require_both_secured_unsecured) === 1;
+
+  let eligibleDisbursement = 0;
+  let targetMet = false;
+  let requireBothMissing = false;
+  let bumperIncentive = 0;
+  let extraUnsec = 0;
+  let extraSec = 0;
+  let extraUnsecIncentive = 0;
+  let extraSecIncentive = 0;
+
+  if (cat === 'telecaller') {
+    eligibleDisbursement = unsec;
+    targetMet = minTarget > 0 ? eligibleDisbursement >= minTarget : eligibleDisbursement > 0;
+    if (targetMet) {
+      bumperIncentive = bumperRate;
+      extraUnsec = roundMoney(Math.max(0, eligibleDisbursement - minTarget));
+      extraUnsecIncentive = roundMoney(extraUnsec * (unsecRate / 100));
+    }
+  } else if (cat === 'marketing_support') {
+    eligibleDisbursement = sec;
+    targetMet = minTarget > 0 ? eligibleDisbursement >= minTarget : eligibleDisbursement > 0;
+    if (targetMet) {
+      bumperIncentive = bumperRate;
+      extraSec = roundMoney(Math.max(0, eligibleDisbursement - minTarget));
+      extraSecIncentive = roundMoney(extraSec * (secRate / 100));
+    }
+  } else if (cat === 'operations_head') {
+    eligibleDisbursement = roundMoney(unsec + sec);
+    const hasVolume = minTarget > 0 ? eligibleDisbursement >= minTarget : eligibleDisbursement > 0;
+    const hasBoth = !requireBoth || (unsec > 0 && sec > 0);
+    if (hasVolume && !hasBoth) {
+      requireBothMissing = true;
+    }
+    targetMet = hasVolume && hasBoth;
+    if (targetMet) {
+      bumperIncentive = bumperRate;
+      const totalExcess = roundMoney(Math.max(0, eligibleDisbursement - minTarget));
+      const hasExplicitSplit =
+        (extraUnsecuredDisbursement !== null && extraUnsecuredDisbursement !== undefined && extraUnsecuredDisbursement !== '') ||
+        (extraSecuredDisbursement !== null && extraSecuredDisbursement !== undefined && extraSecuredDisbursement !== '');
+
+      if (hasExplicitSplit) {
+        const rawExtraUnsec = Math.max(0, roundMoney(extraUnsecuredDisbursement || 0));
+        const rawExtraSec = Math.max(0, roundMoney(extraSecuredDisbursement || 0));
+        if (rawExtraUnsec + rawExtraSec <= totalExcess + 0.01) {
+          extraUnsec = rawExtraUnsec;
+          extraSec = rawExtraSec;
+        } else {
+          // Cap proportionally to totalExcess so extra incentive never exceeds actual excess business
+          const sum = rawExtraUnsec + rawExtraSec;
+          extraUnsec = sum > 0 ? roundMoney(totalExcess * (rawExtraUnsec / sum)) : 0;
+          extraSec = roundMoney(Math.max(0, totalExcess - extraUnsec));
+        }
+      } else if (totalExcess > 0 && eligibleDisbursement > 0) {
+        extraUnsec = roundMoney(totalExcess * (unsec / eligibleDisbursement));
+        extraSec = roundMoney(Math.max(0, totalExcess - extraUnsec));
+      }
+      extraUnsecIncentive = roundMoney(extraUnsec * (unsecRate / 100));
+      extraSecIncentive = roundMoney(extraSec * (secRate / 100));
+    }
+  }
+
+  const extraIncentive = roundMoney(extraUnsecIncentive + extraSecIncentive);
+  const totalIncentive = roundMoney(bumperIncentive + extraIncentive);
+
+  return {
+    incentive_category: cat,
+    structure_title: s.title,
+    loan_scope: s.loan_scope,
+    unsecured_disbursement: unsec,
+    secured_disbursement: sec,
+    total_disbursement: eligibleDisbursement,
+    incentive_min_target: minTarget,
+    salary_justified: targetMet ? 1 : 0,
+    require_both_missing: requireBothMissing,
+    bumper_incentive: bumperIncentive,
+    extra_unsecured_disbursement: extraUnsec,
+    extra_secured_disbursement: extraSec,
+    extra_unsecured_incentive: extraUnsecIncentive,
+    extra_secured_incentive: extraSecIncentive,
+    unsecured_rate_pct: unsecRate,
+    secured_rate_pct: secRate,
+    extra_incentive: extraIncentive,
+    total_incentive: totalIncentive,
+  };
+}
+
+/**
  * Pure salary calculation engine based on Basic Salary, Date of Joining,
- * Monthly Attendance, Weekly Offs (Sundays), and Approved Leaves (including 1 Paid Sick Leave/month).
+ * Monthly Attendance, Weekly Offs (Sundays), Approved Leaves (including 1 Paid Sick Leave/month),
+ * and Role-Based Bumper Incentive Structure.
  */
 export function computeMonthlySalarySlip({
   employee,
@@ -309,6 +597,8 @@ export function computeMonthlySalarySlip({
   attendanceRows,
   leaveRows,
   todayIst,
+  disbursement,
+  incentiveStructure,
 }) {
   const y = Number(year);
   const m = Number(month);
@@ -417,16 +707,38 @@ export function computeMonthlySalarySlip({
   const perDaySalary = totalDays > 0 ? roundMoney(monthlyPackage / totalDays) : 0;
   const earnedGross = totalDays > 0 ? roundMoney((monthlyPackage / totalDays) * payableDays) : 0;
   const attendanceDeduction = roundMoney(Math.max(0, monthlyPackage - earnedGross));
-  const appliedFixedDeduction = payableDays > 0 ? Math.min(fixedDeductions, earnedGross) : 0;
+
+  const resolvedDesignation = (profile && profile.designation) || (employee && employee.designation) || 'Relationship Executive';
+  const resolvedCategory = inferIncentiveCategory({
+    explicitCategory: (disbursement && disbursement.incentive_category) || (profile && profile.incentive_category),
+    designation: resolvedDesignation,
+    employeeId: employee && employee.id,
+    employeeEmail: (employee && employee.email) || (profile && profile.employee_email),
+  });
+
+  const incentive = computeEmployeeIncentive({
+    category: resolvedCategory,
+    structure: incentiveStructure,
+    unsecuredDisbursement: disbursement ? disbursement.unsecured_disbursement : 0,
+    securedDisbursement: disbursement ? disbursement.secured_disbursement : 0,
+    extraUnsecuredDisbursement: disbursement ? disbursement.extra_unsecured_disbursement : null,
+    extraSecuredDisbursement: disbursement ? disbursement.extra_secured_disbursement : null,
+  });
+
+  const earnedPlusIncentive = roundMoney(earnedGross + incentive.total_incentive);
+  const appliedFixedDeduction = payableDays > 0 || incentive.total_incentive > 0
+    ? Math.min(fixedDeductions, earnedPlusIncentive)
+    : 0;
   const totalDeductions = roundMoney(attendanceDeduction + appliedFixedDeduction);
-  const netSalary = roundMoney(Math.max(0, earnedGross - appliedFixedDeduction));
+  const netSalary = roundMoney(Math.max(0, earnedPlusIncentive - appliedFixedDeduction));
 
   return {
     employee_id: employee.id,
     employee_name: (profile && profile.employee_name) || employee.name || employee.email || 'Employee',
     employee_email: employee.email || (profile && profile.employee_email) || '',
     employee_code: (profile && profile.employee_code) || `DK-EMP-${String(employee.id || '').slice(-4).toUpperCase()}`,
-    designation: (profile && profile.designation) || employee.designation || 'Relationship Executive',
+    designation: resolvedDesignation,
+    incentive_category: incentive.incentive_category,
     date_of_joining: doj || null,
     year: y,
     month: m,
@@ -448,6 +760,25 @@ export function computeMonthlySalarySlip({
     gross_salary: earnedGross,
     attendance_deduction: attendanceDeduction,
     total_deductions: totalDeductions,
+    unsecured_disbursement: incentive.unsecured_disbursement,
+    secured_disbursement: incentive.secured_disbursement,
+    total_disbursement: incentive.total_disbursement,
+    incentive_min_target: incentive.incentive_min_target,
+    salary_justified: incentive.salary_justified,
+    bumper_incentive: incentive.bumper_incentive,
+    extra_unsecured_disbursement: incentive.extra_unsecured_disbursement,
+    extra_secured_disbursement: incentive.extra_secured_disbursement,
+    extra_incentive: incentive.extra_incentive,
+    total_incentive: incentive.total_incentive,
+    incentive_breakdown_json: JSON.stringify({
+      structure_title: incentive.structure_title,
+      loan_scope: incentive.loan_scope,
+      unsecured_rate_pct: incentive.unsecured_rate_pct,
+      secured_rate_pct: incentive.secured_rate_pct,
+      extra_unsecured_incentive: incentive.extra_unsecured_incentive,
+      extra_secured_incentive: incentive.extra_secured_incentive,
+      require_both_missing: incentive.require_both_missing,
+    }),
     net_salary: netSalary,
     status: 'generated',
   };
@@ -469,9 +800,54 @@ function formatInr(amount) {
 
 export function renderSalarySlipHtml(slip, profile) {
   const monthlyGross = roundMoney((Number(slip.basic_salary) || 0) + (Number(slip.hra) || 0) + (Number(slip.other_allowance) || 0));
+  const bumperIncentive = roundMoney(slip.bumper_incentive || 0);
+  const extraIncentive = roundMoney(slip.extra_incentive || 0);
+  const totalIncentive = roundMoney(slip.total_incentive || (bumperIncentive + extraIncentive));
+  const totalEarningsWithIncentive = roundMoney(monthlyGross + totalIncentive);
+  const totalDisb = roundMoney(slip.total_disbursement || 0);
+  const minTarget = roundMoney(slip.incentive_min_target || 0);
+  const salaryJustified = Number(slip.salary_justified) === 1;
+  const catKey = normalizeIncentiveCategory(slip.incentive_category) || inferIncentiveCategory({
+    designation: slip.designation,
+    employeeId: slip.employee_id,
+    employeeEmail: slip.employee_email,
+  });
+  const catMeta = DEFAULT_INCENTIVE_STRUCTURES[catKey] || DEFAULT_INCENTIVE_STRUCTURES.telecaller;
+  let breakdown = {};
+  try {
+    if (slip.incentive_breakdown_json) {
+      breakdown = typeof slip.incentive_breakdown_json === 'string'
+        ? JSON.parse(slip.incentive_breakdown_json)
+        : slip.incentive_breakdown_json;
+    }
+  } catch (_) {}
+
   const bankLine = profile && (profile.bank_name || profile.bank_account_number)
     ? `${escapeHtml(profile.bank_name || '')} ${profile.bank_account_number ? '• A/C: ' + escapeHtml(profile.bank_account_number) : ''} ${profile.bank_ifsc ? '• IFSC: ' + escapeHtml(profile.bank_ifsc) : ''}`
     : 'As per company records';
+
+  const extraDetailNote = catKey === 'operations_head'
+    ? `Unsecured: ${formatInr(slip.extra_unsecured_disbursement || 0)} @ ${breakdown.unsecured_rate_pct ?? 0.35}% + Secured: ${formatInr(slip.extra_secured_disbursement || 0)} @ ${breakdown.secured_rate_pct ?? 0.10}%`
+    : catKey === 'marketing_support'
+      ? `Extra Secured: ${formatInr(slip.extra_secured_disbursement || 0)} @ ${breakdown.secured_rate_pct ?? 0.20}%`
+      : `Extra Unsecured: ${formatInr(slip.extra_unsecured_disbursement || 0)} @ ${breakdown.unsecured_rate_pct ?? 0.70}%`;
+
+  const incentiveBannerHtml = (minTarget > 0 || totalDisb > 0 || totalIncentive > 0)
+    ? `<div style="background:${salaryJustified ? '#ecfdf5' : '#fef3c7'};border:1px solid ${salaryJustified ? '#a7f3d0' : '#fde68a'};border-radius:10px;padding:12px 16px;margin-bottom:18px;font-size:13px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <strong style="color:${salaryJustified ? '#065f46' : '#92400e'};">Incentive Plan: ${escapeHtml(breakdown.structure_title || catMeta.title)}</strong>
+          <span style="padding:3px 10px;border-radius:999px;font-weight:700;font-size:11.5px;background:${salaryJustified ? '#10b981' : '#f59e0b'};color:#fff;">
+            ${salaryJustified ? 'TARGET MET • SALARY JUSTIFIED' : 'TARGET NOT MET • INCENTIVE ₹0'}
+          </span>
+        </div>
+        <div style="margin-top:6px;color:#334155;display:flex;flex-wrap:wrap;gap:14px;">
+          <span>Min Target: <strong>${formatInr(minTarget || catMeta.min_target_amount)}</strong></span>
+          <span>Unsecured (PL+BL): <strong>${formatInr(slip.unsecured_disbursement || 0)}</strong></span>
+          <span>Secured (HL+LAP): <strong>${formatInr(slip.secured_disbursement || 0)}</strong></span>
+          <span>Eligible Disbursement: <strong>${formatInr(totalDisb)}</strong></span>
+        </div>
+      </div>`
+    : '';
 
   return `<!doctype html>
 <html lang="en">
@@ -536,6 +912,8 @@ export function renderSalarySlipHtml(slip, profile) {
         <div class="row-item"><span class="label">Bank / Payment Info</span><span class="val">${bankLine}</span></div>
       </div>
 
+      ${incentiveBannerHtml}
+
       <div class="att-strip">
         <div class="att-box"><div class="att-num">${slip.total_days_in_month}</div><div class="att-lbl">Month Days</div></div>
         <div class="att-box"><div class="att-num">${slip.present_days}</div><div class="att-lbl">Present</div></div>
@@ -549,7 +927,7 @@ export function renderSalarySlipHtml(slip, profile) {
         <thead>
           <tr>
             <th>Earnings</th>
-            <th class="num">Monthly Rate</th>
+            <th class="num">Amount</th>
             <th>Deductions</th>
             <th class="num">Amount</th>
           </tr>
@@ -574,8 +952,20 @@ export function renderSalarySlipHtml(slip, profile) {
             <td class="num"></td>
           </tr>
           <tr>
-            <th>Gross Monthly Package</th>
-            <th class="num">${formatInr(monthlyGross)}</th>
+            <td>Bumper Incentive</td>
+            <td class="num">${formatInr(bumperIncentive)}</td>
+            <td></td>
+            <td class="num"></td>
+          </tr>
+          <tr>
+            <td>Extra Disbursement Incentive<div style="font-size:11px;color:#64748b;">${escapeHtml(extraDetailNote)}</div></td>
+            <td class="num">${formatInr(extraIncentive)}</td>
+            <td></td>
+            <td class="num"></td>
+          </tr>
+          <tr>
+            <th>Total Earnings (Package + Incentive)</th>
+            <th class="num">${formatInr(totalEarningsWithIncentive)}</th>
             <th>Total Deductions</th>
             <th class="num">${formatInr(slip.total_deductions)}</th>
           </tr>
@@ -585,7 +975,7 @@ export function renderSalarySlipHtml(slip, profile) {
       <div class="net-box">
         <div>
           <div class="net-label">NET PAYABLE SALARY</div>
-          <div style="font-size:12px;color:#047857;margin-top:2px;">Per Day Rate: ${formatInr(slip.per_day_salary)} × ${slip.payable_days} Payable Days (incl. ${slip.weekly_off_days} Weekly Offs &amp; ${slip.paid_sick_leave_days} Paid Sick Leave)</div>
+          <div style="font-size:12px;color:#047857;margin-top:2px;">Per Day Rate: ${formatInr(slip.per_day_salary)} × ${slip.payable_days} Payable Days (incl. ${slip.weekly_off_days} Weekly Offs &amp; ${slip.paid_sick_leave_days} Paid Sick Leave) + Incentive: ${formatInr(totalIncentive)}</div>
         </div>
         <div class="net-val">${formatInr(slip.net_salary)}</div>
       </div>
@@ -1128,7 +1518,158 @@ export function registerHrAttendanceSalaryRoutes(app, deps) {
     return c.json({ success: true, regularization: fresh });
   });
 
-  // ==================== 3. SALARY SETUP (ADMIN ONLY) ====================
+  // ==================== 3. INCENTIVE STRUCTURES & SALARY SETUP ====================
+
+  async function loadIncentiveStructuresMap(env) {
+    const rows = await all(env, 'SELECT * FROM employee_incentive_structures');
+    const byCat = new Map();
+    for (const cat of INCENTIVE_CATEGORIES) {
+      byCat.set(cat, Object.assign({}, DEFAULT_INCENTIVE_STRUCTURES[cat]));
+    }
+    for (const r of rows || []) {
+      const cat = normalizeIncentiveCategory(r.category);
+      if (!cat) continue;
+      byCat.set(cat, Object.assign({}, DEFAULT_INCENTIVE_STRUCTURES[cat], {
+        category: cat,
+        title: r.title || DEFAULT_INCENTIVE_STRUCTURES[cat].title,
+        subtitle: r.subtitle || DEFAULT_INCENTIVE_STRUCTURES[cat].subtitle,
+        loan_scope: r.loan_scope || DEFAULT_INCENTIVE_STRUCTURES[cat].loan_scope,
+        min_target_amount: Number(r.min_target_amount ?? DEFAULT_INCENTIVE_STRUCTURES[cat].min_target_amount),
+        bumper_incentive: Number(r.bumper_incentive ?? DEFAULT_INCENTIVE_STRUCTURES[cat].bumper_incentive),
+        unsecured_rate_pct: Number(r.unsecured_rate_pct ?? DEFAULT_INCENTIVE_STRUCTURES[cat].unsecured_rate_pct),
+        secured_rate_pct: Number(r.secured_rate_pct ?? DEFAULT_INCENTIVE_STRUCTURES[cat].secured_rate_pct),
+        require_both_secured_unsecured: Number(r.require_both_secured_unsecured ?? DEFAULT_INCENTIVE_STRUCTURES[cat].require_both_secured_unsecured),
+        poster_image_url: r.poster_image_url || null,
+        notes: r.notes || DEFAULT_INCENTIVE_STRUCTURES[cat].notes,
+        updated_by: r.updated_by || null,
+        updated_at: r.updated_at || null,
+      }));
+    }
+    return byCat;
+  }
+
+  // Get all 3 official incentive structures + logged-in employee's mapped category (Admin & Staff)
+  app.get('/api/v1/salary/incentive-structures', requireAdmin, async function (c) {
+    await ensureUserSchema(c.env);
+    await ensureHrSchema(c.env);
+    const me = c.get('user');
+    const isStrictAdmin = isStrictAdminUser(me);
+
+    const [structMap, meUser, meProf] = await Promise.all([
+      loadIncentiveStructuresMap(c.env),
+      first(c.env, 'SELECT id, name, email, role, designation FROM users WHERE id = ?', [me.sub]),
+      first(c.env, 'SELECT employee_id, designation, incentive_category, basic_salary FROM employee_salary_profiles WHERE employee_id = ?', [me.sub]),
+    ]);
+
+    const myDesignation = (meProf && meProf.designation) || (meUser && meUser.designation) || '';
+    const myCategory = inferIncentiveCategory({
+      explicitCategory: meProf && meProf.incentive_category,
+      designation: myDesignation,
+      employeeId: (meUser && meUser.id) || me.sub,
+      employeeEmail: (meUser && meUser.email) || me.email,
+    });
+
+    const structures = INCENTIVE_CATEGORIES.map((cat) => structMap.get(cat));
+
+    let employeesMapping = [];
+    if (isStrictAdmin) {
+      const [users, profiles] = await Promise.all([
+        all(c.env, "SELECT id, name, email, role, designation, is_active FROM users WHERE lower(role) = 'staff' ORDER BY name ASC"),
+        all(c.env, 'SELECT employee_id, designation, incentive_category, basic_salary FROM employee_salary_profiles'),
+      ]);
+      const profById = new Map((profiles || []).map((p) => [String(p.employee_id), p]));
+      employeesMapping = (users || [])
+        .filter((u) => !(u.is_active === 0 || u.is_active === false || u.is_active === '0'))
+        .map((u) => {
+          const p = profById.get(String(u.id));
+          const desig = (p && p.designation) || u.designation || 'Relationship Executive';
+          const cat = inferIncentiveCategory({
+            explicitCategory: p && p.incentive_category,
+            designation: desig,
+            employeeId: u.id,
+            employeeEmail: u.email,
+          });
+          return {
+            employee_id: u.id,
+            employee_name: u.name || u.email || 'Employee',
+            employee_email: u.email || '',
+            designation: desig,
+            incentive_category: cat,
+            basic_salary: p ? Number(p.basic_salary) || 0 : 0,
+          };
+        });
+    }
+
+    return c.json({
+      is_admin: isStrictAdmin,
+      my_category: myCategory,
+      my_designation: myDesignation,
+      my_basic_salary: meProf ? Number(meProf.basic_salary) || 0 : 0,
+      structures,
+      employees_mapping: employeesMapping,
+    });
+  });
+
+  // Update incentive structure rules or uploaded R2 poster image (Strictly Admin only)
+  app.put('/api/v1/salary/incentive-structures/:category', requireAdmin, requireStrictAdmin, async function (c) {
+    await ensureHrSchema(c.env);
+    const category = normalizeIncentiveCategory(c.req.param('category'));
+    if (!category) {
+      return c.json({ error: 'Invalid incentive category. Allowed: operations_head, telecaller, marketing_support.' }, 400);
+    }
+
+    const b = await readJson(c);
+    const def = DEFAULT_INCENTIVE_STRUCTURES[category];
+    const existing = await first(c.env, 'SELECT * FROM employee_incentive_structures WHERE category = ?', [category]);
+    const current = Object.assign({}, def, existing || {});
+
+    const minTarget = b.min_target_amount !== undefined ? Number(b.min_target_amount) : Number(current.min_target_amount);
+    const bumper = b.bumper_incentive !== undefined ? Number(b.bumper_incentive) : Number(current.bumper_incentive);
+    const unsecRate = b.unsecured_rate_pct !== undefined ? Number(b.unsecured_rate_pct) : Number(current.unsecured_rate_pct);
+    const secRate = b.secured_rate_pct !== undefined ? Number(b.secured_rate_pct) : Number(current.secured_rate_pct);
+
+    if (
+      !Number.isFinite(minTarget) || minTarget < 0 ||
+      !Number.isFinite(bumper) || bumper < 0 ||
+      !Number.isFinite(unsecRate) || unsecRate < 0 || unsecRate > 100 ||
+      !Number.isFinite(secRate) || secRate < 0 || secRate > 100
+    ) {
+      return c.json({ error: 'Invalid numeric values for target, bumper incentive, or percentage rates.' }, 400);
+    }
+
+    const me = c.get('user');
+    const now = nowIso();
+    const record = {
+      title: String(b.title !== undefined ? b.title : current.title).trim().slice(0, 160) || def.title,
+      subtitle: String(b.subtitle !== undefined ? b.subtitle : (current.subtitle || '')).trim().slice(0, 240) || def.subtitle,
+      loan_scope: String(b.loan_scope !== undefined ? b.loan_scope : (current.loan_scope || '')).trim().slice(0, 180) || def.loan_scope,
+      min_target_amount: roundMoney(minTarget),
+      bumper_incentive: roundMoney(bumper),
+      unsecured_rate_pct: Math.round(unsecRate * 1000) / 1000,
+      secured_rate_pct: Math.round(secRate * 1000) / 1000,
+      require_both_secured_unsecured: b.require_both_secured_unsecured !== undefined
+        ? (b.require_both_secured_unsecured ? 1 : 0)
+        : Number(current.require_both_secured_unsecured || 0),
+      poster_image_url: b.poster_image_url !== undefined
+        ? (String(b.poster_image_url || '').trim().slice(0, 500) || null)
+        : (current.poster_image_url || null),
+      notes: String(b.notes !== undefined ? b.notes : (current.notes || '')).trim().slice(0, 1000) || def.notes,
+      updated_by: me.sub,
+      updated_at: now,
+    };
+
+    if (existing) {
+      await updateRow(c.env, 'employee_incentive_structures', 'category', category, record);
+    } else {
+      await insertRow(c.env, 'employee_incentive_structures', Object.assign({ category, created_at: now }, record));
+    }
+
+    const fresh = await first(c.env, 'SELECT * FROM employee_incentive_structures WHERE category = ?', [category]);
+    return c.json({
+      success: true,
+      structure: Object.assign({}, def, fresh || {}),
+    });
+  });
 
   app.get('/api/v1/salary/profiles', requireAdmin, requireStrictAdmin, async function (c) {
     await ensureUserSchema(c.env);
@@ -1151,13 +1692,21 @@ export function registerHrAttendanceSalaryRoutes(app, deps) {
       .filter((u) => !(u.is_active === 0 || u.is_active === false || u.is_active === '0'))
       .map((u) => {
         const p = profileById.get(String(u.id)) || null;
+        const resolvedDesig = (p && p.designation) || u.designation || (String(u.role).toLowerCase() === 'admin' ? 'Administrator' : 'Relationship Executive');
+        const resolvedCat = inferIncentiveCategory({
+          explicitCategory: p && p.incentive_category,
+          designation: resolvedDesig,
+          employeeId: u.id,
+          employeeEmail: u.email,
+        });
         return {
           employee_id: u.id,
           employee_name: (p && p.employee_name) || u.name || u.email || 'Employee',
           employee_email: u.email || '',
           mobile: u.mobile || '',
           role: String(u.role || 'staff').toLowerCase(),
-          designation: (p && p.designation) || u.designation || (String(u.role).toLowerCase() === 'admin' ? 'Administrator' : 'Relationship Executive'),
+          designation: resolvedDesig,
+          incentive_category: resolvedCat,
           employee_code: (p && p.employee_code) || `DK-EMP-${String(u.id).slice(-4).toUpperCase()}`,
           basic_salary: p ? Number(p.basic_salary) || 0 : 0,
           hra: p ? Number(p.hra) || 0 : 0,
@@ -1210,11 +1759,20 @@ export function registerHrAttendanceSalaryRoutes(app, deps) {
     const now = nowIso();
     const existing = await first(c.env, 'SELECT * FROM employee_salary_profiles WHERE employee_id = ?', [employeeId]);
 
+    const nextDesignation = String(b.designation || emp.designation || (existing && existing.designation) || 'Relationship Executive').trim().slice(0, 120);
+    const nextCategory = inferIncentiveCategory({
+      explicitCategory: b.incentive_category !== undefined ? b.incentive_category : (existing && existing.incentive_category),
+      designation: nextDesignation,
+      employeeId: emp.id,
+      employeeEmail: emp.email,
+    });
+
     const record = {
       employee_name: emp.name || emp.email || 'Employee',
       employee_email: emp.email || '',
       employee_code: String(b.employee_code || (existing && existing.employee_code) || `DK-EMP-${String(emp.id).slice(-4).toUpperCase()}`).trim().slice(0, 40),
-      designation: String(b.designation || emp.designation || 'Relationship Executive').trim().slice(0, 120),
+      designation: nextDesignation,
+      incentive_category: nextCategory,
       basic_salary: roundMoney(basicSalary),
       hra: roundMoney(hra),
       other_allowance: roundMoney(otherAllowance),
@@ -1232,6 +1790,13 @@ export function registerHrAttendanceSalaryRoutes(app, deps) {
       await updateRow(c.env, 'employee_salary_profiles', 'employee_id', employeeId, record);
     } else {
       await insertRow(c.env, 'employee_salary_profiles', Object.assign({ employee_id: employeeId, created_at: now }, record));
+    }
+
+    // Keep users.designation in sync when Admin edits designation from Salary Setup
+    if (b.designation !== undefined && nextDesignation) {
+      try {
+        await updateRow(c.env, 'users', 'id', employeeId, { designation: nextDesignation, updated_at: now });
+      } catch (_) {}
     }
 
     const fresh = await first(c.env, 'SELECT * FROM employee_salary_profiles WHERE employee_id = ?', [employeeId]);
@@ -1270,14 +1835,17 @@ export function registerHrAttendanceSalaryRoutes(app, deps) {
     }
 
     const ymPrefix = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
-    const [allUsers, allAttendance, allLeaves] = await Promise.all([
+    const [allUsers, allAttendance, allLeaves, structMap] = await Promise.all([
       all(c.env, "SELECT id, name, email, role, designation, is_active FROM users WHERE lower(role) IN ('staff', 'admin')"),
       all(c.env, 'SELECT * FROM employee_attendance WHERE attendance_date LIKE ?', [ymPrefix + '%']),
       all(c.env, "SELECT * FROM employee_leaves WHERE lower(status) = 'approved'"),
+      loadIncentiveStructuresMap(c.env),
     ]);
 
     const userById = new Map();
     for (const u of allUsers || []) userById.set(String(u.id), u);
+
+    const disbMap = (b.disbursements && typeof b.disbursements === 'object') ? b.disbursements : {};
 
     const now = nowIso();
     const generated = [];
@@ -1290,6 +1858,42 @@ export function registerHrAttendanceSalaryRoutes(app, deps) {
       const empAtt = (allAttendance || []).filter((a) => String(a.employee_id) === String(emp.id));
       const empLeaves = (allLeaves || []).filter((lv) => String(lv.employee_id) === String(emp.id));
 
+      const existingSlip = await first(
+        c.env,
+        'SELECT id, unsecured_disbursement, secured_disbursement, extra_unsecured_disbursement, extra_secured_disbursement FROM employee_salary_slips WHERE employee_id = ? AND year = ? AND month = ?',
+        [emp.id, year, month]
+      );
+
+      // Resolve monthly disbursement input (per-employee map -> flat body fields -> preserve existing slip's disbursement)
+      let empDisb = disbMap[String(emp.id)] || null;
+      if (!empDisb && targetEmpId && (
+        b.unsecured_disbursement !== undefined ||
+        b.secured_disbursement !== undefined ||
+        b.extra_unsecured_disbursement !== undefined ||
+        b.extra_secured_disbursement !== undefined ||
+        b.incentive_category !== undefined
+      )) {
+        empDisb = {
+          unsecured_disbursement: b.unsecured_disbursement,
+          secured_disbursement: b.secured_disbursement,
+          extra_unsecured_disbursement: b.extra_unsecured_disbursement,
+          extra_secured_disbursement: b.extra_secured_disbursement,
+          incentive_category: b.incentive_category,
+        };
+      } else if (!empDisb && existingSlip) {
+        empDisb = {
+          unsecured_disbursement: existingSlip.unsecured_disbursement || 0,
+          secured_disbursement: existingSlip.secured_disbursement || 0,
+        };
+      }
+
+      const resolvedCat = inferIncentiveCategory({
+        explicitCategory: (empDisb && empDisb.incentive_category) || prof.incentive_category,
+        designation: prof.designation || emp.designation,
+        employeeId: emp.id,
+        employeeEmail: emp.email,
+      });
+
       const calc = computeMonthlySalarySlip({
         employee: emp,
         profile: prof,
@@ -1298,22 +1902,18 @@ export function registerHrAttendanceSalaryRoutes(app, deps) {
         attendanceRows: empAtt,
         leaveRows: empLeaves,
         todayIst,
+        disbursement: empDisb,
+        incentiveStructure: structMap.get(resolvedCat),
       });
 
-      const existing = await first(
-        c.env,
-        'SELECT id FROM employee_salary_slips WHERE employee_id = ? AND year = ? AND month = ?',
-        [emp.id, year, month]
-      );
-
-      if (existing) {
-        await updateRow(c.env, 'employee_salary_slips', 'id', existing.id, Object.assign({}, calc, {
+      if (existingSlip) {
+        await updateRow(c.env, 'employee_salary_slips', 'id', existingSlip.id, Object.assign({}, calc, {
           notes: b.notes ? String(b.notes).trim().slice(0, 500) : null,
           generated_by: me.sub,
           generated_by_email: me.email || '',
           updated_at: now,
         }));
-        const updated = await first(c.env, 'SELECT * FROM employee_salary_slips WHERE id = ?', [existing.id]);
+        const updated = await first(c.env, 'SELECT * FROM employee_salary_slips WHERE id = ?', [existingSlip.id]);
         generated.push(updated);
       } else {
         const slipId = 'slip_' + randomId();

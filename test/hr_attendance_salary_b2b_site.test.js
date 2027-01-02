@@ -7,6 +7,9 @@ import {
   PAID_SICK_LEAVE_MONTHLY_LIMIT,
   countPaidSickDaysInMonth,
   computeMonthlySalarySlip,
+  computeEmployeeIncentive,
+  inferIncentiveCategory,
+  DEFAULT_INCENTIVE_STRUCTURES,
   renderSalarySlipHtml,
   parseRegularizationTimestamp,
   validateRegularizationInput,
@@ -313,4 +316,185 @@ test('Attendance Regularization D1 table, protected API routes, and CRM UI are w
   assert.ok(crmAttendanceSrc.includes('_buildRegularizationApprovalsTab'));
   assert.ok(crmAttendanceSrc.includes('requestAttendanceRegularization'));
   assert.ok(crmAttendanceSrc.includes('updateAttendanceRegularizationStatus'));
+});
+
+test('inferIncentiveCategory maps all 5 employees accurately from CRM designations', () => {
+  assert.equal(
+    inferIncentiveCategory({ designation: 'Operations Head', employeeId: 'staff_mayank' }),
+    'operations_head'
+  );
+  assert.equal(
+    inferIncentiveCategory({ designation: 'Customer Support Manager', employeeId: 'staff_anil' }),
+    'marketing_support'
+  );
+  assert.equal(
+    inferIncentiveCategory({ designation: 'Marketing / Business Development Manager', employeeId: 'staff_pawan' }),
+    'marketing_support'
+  );
+  assert.equal(
+    inferIncentiveCategory({ designation: 'Telecalling / Relationship Manager', employeeId: 'staff_divya' }),
+    'telecaller'
+  );
+  assert.equal(
+    inferIncentiveCategory({ designation: 'Telecalling / Relationship Manager', employeeId: 'staff_preeti' }),
+    'telecaller'
+  );
+  // Explicit category override always wins
+  assert.equal(
+    inferIncentiveCategory({ explicitCategory: 'operations_head', designation: 'Telecalling' }),
+    'operations_head'
+  );
+});
+
+test('computeEmployeeIncentive matches all 3 official Bumper Incentive Dhamaka poster examples verbatim', () => {
+  // 1. Telecaller poster example: Basic ₹13,000 + ₹30 Lakh (PL+BL) => Bumper ₹3,000 + Extra ₹10,500 = ₹13,500 incentive (Total ₹26,500)
+  const tc = computeEmployeeIncentive({
+    category: 'telecaller',
+    unsecuredDisbursement: 3000000,
+    securedDisbursement: 0,
+  });
+  assert.equal(tc.salary_justified, 1);
+  assert.equal(tc.bumper_incentive, 3000);
+  assert.equal(tc.extra_unsecured_disbursement, 1500000);
+  assert.equal(tc.extra_incentive, 10500);
+  assert.equal(tc.total_incentive, 13500);
+
+  // Telecaller below ₹15 Lakh target => ₹0 incentive, salary_justified = 0
+  const tcBelow = computeEmployeeIncentive({
+    category: 'telecaller',
+    unsecuredDisbursement: 1400000,
+  });
+  assert.equal(tcBelow.salary_justified, 0);
+  assert.equal(tcBelow.bumper_incentive, 0);
+  assert.equal(tcBelow.extra_incentive, 0);
+  assert.equal(tcBelow.total_incentive, 0);
+
+  // 2. Operations Head poster example: ₹5 Crore Branch (4 Cr target + 50L Secured @ 0.10% + 50L Unsecured @ 0.35%)
+  // => Bumper ₹3,000 + Secured ₹5,000 + Unsecured ₹17,500 = ₹25,500 incentive (+ ₹13,000 Basic = ₹38,500)
+  const ops = computeEmployeeIncentive({
+    category: 'operations_head',
+    unsecuredDisbursement: 25000000,
+    securedDisbursement: 25000000,
+  });
+  assert.equal(ops.salary_justified, 1);
+  assert.equal(ops.bumper_incentive, 3000);
+  assert.equal(ops.extra_unsecured_disbursement, 5000000);
+  assert.equal(ops.extra_secured_disbursement, 5000000);
+  assert.equal(ops.extra_unsecured_incentive, 17500);
+  assert.equal(ops.extra_secured_incentive, 5000);
+  assert.equal(ops.extra_incentive, 22500);
+  assert.equal(ops.total_incentive, 25500);
+
+  // Operations Head with ₹4.5 Cr ONLY from secured (missing unsecured) => require_both_missing = true, ₹0 incentive
+  const opsOnlySec = computeEmployeeIncentive({
+    category: 'operations_head',
+    unsecuredDisbursement: 0,
+    securedDisbursement: 45000000,
+  });
+  assert.equal(opsOnlySec.salary_justified, 0);
+  assert.equal(opsOnlySec.require_both_missing, true);
+  assert.equal(opsOnlySec.total_incentive, 0);
+
+  // 3. Marketing & Customer Support poster example: ₹2 Crore (HL + Mortgage)
+  // => Bumper ₹3,000 + Extra ₹1.5 Cr @ 0.20% = ₹30,000 => ₹33,000 incentive (+ ₹13,000 Basic = ₹46,000)
+  const mkt = computeEmployeeIncentive({
+    category: 'marketing_support',
+    unsecuredDisbursement: 0,
+    securedDisbursement: 20000000,
+  });
+  assert.equal(mkt.salary_justified, 1);
+  assert.equal(mkt.bumper_incentive, 3000);
+  assert.equal(mkt.extra_secured_disbursement, 15000000);
+  assert.equal(mkt.extra_incentive, 30000);
+  assert.equal(mkt.total_incentive, 33000);
+});
+
+test('computeMonthlySalarySlip integrates role-based incentive into net_salary and printable HTML', () => {
+  const fullAtt = buildFullMonthWorkingAttendance(2026, 4);
+
+  // Telecaller Divya: ₹13,000 base + ₹30L PL/BL => ₹26,500 net salary
+  const divyaSlip = computeMonthlySalarySlip({
+    employee: { id: 'staff_divya', name: 'Divya', email: 'divya@dhankund.com', designation: 'Telecalling / Relationship Manager' },
+    profile: { basic_salary: 13000, date_of_joining: '2025-01-01' },
+    year: 2026,
+    month: 4,
+    attendanceRows: fullAtt,
+    leaveRows: [],
+    todayIst: '2026-05-01',
+    disbursement: { unsecured_disbursement: 3000000, secured_disbursement: 0 },
+  });
+  assert.equal(divyaSlip.incentive_category, 'telecaller');
+  assert.equal(divyaSlip.salary_justified, 1);
+  assert.equal(divyaSlip.bumper_incentive, 3000);
+  assert.equal(divyaSlip.extra_incentive, 10500);
+  assert.equal(divyaSlip.total_incentive, 13500);
+  assert.equal(divyaSlip.net_salary, 26500);
+
+  // Operations Head Mayank: ₹13,000 base + ₹5Cr (2.5Cr unsec + 2.5Cr sec) => ₹38,500 net salary
+  const mayankSlip = computeMonthlySalarySlip({
+    employee: { id: 'staff_mayank', name: 'Mayank', email: 'mayank@dhankund.com', designation: 'Operations Head' },
+    profile: { basic_salary: 13000, date_of_joining: '2025-01-01' },
+    year: 2026,
+    month: 4,
+    attendanceRows: fullAtt,
+    leaveRows: [],
+    todayIst: '2026-05-01',
+    disbursement: { unsecured_disbursement: 25000000, secured_disbursement: 25000000 },
+  });
+  assert.equal(mayankSlip.incentive_category, 'operations_head');
+  assert.equal(mayankSlip.net_salary, 38500);
+
+  // Marketing/Support Anil: ₹13,000 base + ₹2Cr HL/LAP => ₹46,000 net salary
+  const anilSlip = computeMonthlySalarySlip({
+    employee: { id: 'staff_anil', name: 'Anil', email: 'anil@dhankund.com', designation: 'Customer Support Manager' },
+    profile: { basic_salary: 13000, date_of_joining: '2025-01-01' },
+    year: 2026,
+    month: 4,
+    attendanceRows: fullAtt,
+    leaveRows: [],
+    todayIst: '2026-05-01',
+    disbursement: { unsecured_disbursement: 0, secured_disbursement: 20000000 },
+  });
+  assert.equal(anilSlip.incentive_category, 'marketing_support');
+  assert.equal(anilSlip.net_salary, 46000);
+
+  // Below-target employee still receives attendance-based Basic Salary with ₹0 incentive
+  const belowSlip = computeMonthlySalarySlip({
+    employee: { id: 'staff_preeti', name: 'Preeti', email: 'preeti@dhankund.com', designation: 'Telecalling / Relationship Manager' },
+    profile: { basic_salary: 13000, date_of_joining: '2025-01-01' },
+    year: 2026,
+    month: 4,
+    attendanceRows: fullAtt,
+    leaveRows: [],
+    todayIst: '2026-05-01',
+    disbursement: { unsecured_disbursement: 1000000, secured_disbursement: 0 },
+  });
+  assert.equal(belowSlip.salary_justified, 0);
+  assert.equal(belowSlip.total_incentive, 0);
+  assert.equal(belowSlip.net_salary, 13000);
+
+  const html = renderSalarySlipHtml(mayankSlip, null);
+  assert.ok(html.includes('Bumper Incentive'));
+  assert.ok(html.includes('Extra Disbursement Incentive'));
+  assert.ok(html.includes('TARGET MET • SALARY JUSTIFIED'));
+});
+
+test('Incentive structure schema, R2 protection, CRM bundled posters, and routes are wired properly', () => {
+  assert.ok(schemaSql.includes('CREATE TABLE IF NOT EXISTS employee_incentive_structures'));
+  assert.ok(schemaSql.includes('bumper_incentive REAL NOT NULL DEFAULT 0'));
+  assert.ok(schemaSql.includes('total_incentive REAL NOT NULL DEFAULT 0'));
+  assert.equal(Object.keys(DEFAULT_INCENTIVE_STRUCTURES).length, 3);
+  assert.equal(isAdminOnlyDownloadKey('incentive_posters/telecaller_123.jpg'), true);
+
+  assert.ok(hrWorkerSrc.includes("app.get('/api/v1/salary/incentive-structures', requireAdmin"));
+  assert.ok(hrWorkerSrc.includes("app.put('/api/v1/salary/incentive-structures/:category', requireAdmin, requireStrictAdmin"));
+
+  // All 3 uploaded official poster images must be bundled in CRM assets
+  assert.ok(existsSync(join(root, 'dhankund_crm/assets/incentives/telecaller_incentive.jpg')));
+  assert.ok(existsSync(join(root, 'dhankund_crm/assets/incentives/operations_head_incentive.jpg')));
+  assert.ok(existsSync(join(root, 'dhankund_crm/assets/incentives/marketing_support_incentive.jpg')));
+
+  assert.ok(crmSalarySrc.includes('Incentive Structure & Posters'));
+  assert.ok(crmSalarySrc.includes('_showGenerateWithIncentiveDialog'));
+  assert.ok(crmSalarySrc.includes('_showEditStructureDialog'));
 });
